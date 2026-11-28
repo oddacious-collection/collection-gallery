@@ -22,7 +22,8 @@ const count = await countSheetItems(env.DB);
     <h2 id="sheet-download-h">1. Download</h2>
     <p>
       {count} item{count === 1 ? '' : 's'}, with every field, including the private ones (price,
-      purchase date, the original caption). Keep the file somewhere safe.
+      purchase date, the original caption). Keep the file somewhere safe. Photos and other files
+      aren't in it: for those, <a href="/archive">download a full archive</a>.
     </p>
     <div class="actions">
       <a class="button-link" href="/api/items/sheet?format=csv" download>

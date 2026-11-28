@@ -949,3 +949,14 @@ a.button-link:hover {
 [data-sheet-progress].error {
   color: var(--danger);
 }
+
+/* Full archive download (M2 step 7, IMP-07). */
+.archive-parts {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0;
+}
+
+.archive-parts > li {
+  margin: 0.6rem 0;
+}

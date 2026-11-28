@@ -55,6 +55,12 @@ export function phaseChecks(
       { label: 'spreadsheet export (CSV)', path: '/api/items/sheet?format=csv' },
       { label: 'spreadsheet export (JSON)', path: '/api/items/sheet?format=json' },
       { label: 'spreadsheet page', path: '/items/sheet' },
+      // The full archive (IMP-07) is admin-only too.
+      { label: 'archive page', path: '/archive' },
+      {
+        label: 'archive download',
+        path: '/api/archive?part=1&at=2026-01-01T00:00:00.000Z&fp=0123456789abcdef',
+      },
     ],
     must200: [
       '/item/leak-test-public-item',
