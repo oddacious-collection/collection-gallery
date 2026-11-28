@@ -130,7 +130,7 @@ if (
           : r.action === 'create'
             ? applied
               ? 'Created'
-              : 'New draft'
+              : 'New item'
             : applied
               ? 'Saved'
               : 'Changes';
@@ -245,7 +245,7 @@ if (
         say(progress, '');
         heading.textContent = '3. Done';
         show(results, true);
-        // Applying twice would create new drafts twice: preview again first.
+        // Applying twice would create new items twice: preview again first.
         applyButton.hidden = true;
         toApply = [];
       } catch (err) {

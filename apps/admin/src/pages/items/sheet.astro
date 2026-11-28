@@ -43,7 +43,8 @@ const count = await countSheetItems(env.DB);
     <ul class="hint">
       <li>
         Rows are matched by <code>id</code>, or by <code>slug</code> when there is no id. A row with
-        neither (or a new slug) becomes a new draft, and needs a title.
+        neither (or a new slug) becomes a new item, and needs a title. New items are drafts unless
+        the row's <code>status</code> says otherwise.
       </li>
       <li>
         Only the columns in your file are changed. You can delete the columns you don't need. An
