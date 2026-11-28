@@ -201,6 +201,15 @@ const cellList = (v: string | string[] | undefined) =>
   (Array.isArray(v) ? v : (v ?? '').split(';')).map((s) => s.trim()).filter(Boolean);
 const showList = (l: readonly string[]) => l.join(LIST_SEPARATOR);
 
+/** "/meteorites/pallasites/" → "meteorites/pallasites" (a loop: no slow regex). */
+function trimSlashes(p: string): string {
+  let start = 0;
+  let end = p.length;
+  while (start < end && p[start] === '/') start++;
+  while (end > start && p[end - 1] === '/') end--;
+  return p.slice(start, end);
+}
+
 function parseBool(s: string): boolean | null {
   const t = s.trim().toLowerCase();
   if (['yes', 'true', '1', 'y'].includes(t)) return true;
@@ -344,7 +353,7 @@ function planCells(
       wanted.patch.suggestedTags = v.length ? v : null;
   }
   if (has('categories')) {
-    const paths = cellList(cells.categories).map((p) => p.replace(/^\/+|\/+$/g, ''));
+    const paths = cellList(cells.categories).map(trimSlashes);
     const ids: string[] = [];
     for (const p of paths) {
       const id = idOf.get(p.toLowerCase());

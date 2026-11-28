@@ -508,3 +508,22 @@ describe('request size (D1 allows 1,000 queries per request)', () => {
     ).toHaveLength(SHEET_APPLY_BATCH + 1);
   });
 });
+
+describe('category paths', () => {
+  it('ignores slashes around a path, quickly even for a cell full of slashes', async () => {
+    const cat = await category();
+    const it1 = await item();
+    const r = await one('preview', ['id', 'categories'], {
+      id: it1.id,
+      categories: `//${cat.slug}/`,
+    });
+    expect(r).toMatchObject({ action: 'update', errors: [] });
+    const started = Date.now();
+    const bad = await one('preview', ['id', 'categories'], {
+      id: it1.id,
+      categories: `${'/'.repeat(19_000)}x`,
+    });
+    expect(bad.action).toBe('error');
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+});
