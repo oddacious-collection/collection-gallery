@@ -1,0 +1,57 @@
+---
+/**
+ * Full archive download (IMP-07, D-72): everything, as one or more zip files
+ * built while they download. The parts are planned here, once, so every
+ * link names the same snapshot of the files.
+ */
+import { env } from 'cloudflare:workers';
+import { planArchive } from '@cg/core/admin';
+import Admin from '../layouts/Admin.astro';
+
+const plan = await planArchive(env.DB, env.MEDIA_PRIVATE, new Date());
+const size = (bytes: number) =>
+  bytes >= 1024 ** 3
+    ? `${(bytes / 1024 ** 3).toFixed(1)} GB`
+    : bytes >= 1024 ** 2
+      ? `${(bytes / 1024 ** 2).toFixed(0)} MB`
+      : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+const href = (n: number) =>
+  `/api/archive?${new URLSearchParams({ part: String(n), at: plan.at, fp: plan.fingerprint })}`;
+const many = plan.parts.length > 1;
+---
+
+<Admin title="Archive · Admin">
+  <h1>Download everything</h1>
+  <p class="hint">
+    A complete copy to keep on your own computer: the whole database (every item, field, revision
+    and setting) and every original file as uploaded: photo and video masters, caption files,
+    documents and inbox photos. It doesn't depend on the nightly backup, and nothing is changed.
+  </p>
+
+  <section class="card" aria-labelledby="archive-h">
+    <h2 id="archive-h">{many ? `${plan.parts.length} parts` : 'One zip file'}</h2>
+    <p>
+      {plan.fileCount} file{plan.fileCount === 1 ? '' : 's'}, {size(plan.totalBytes)} in all.
+      {many &&
+        ' Each part is at most 2 GB; download every one of them. Part 1 also holds the database and a list of every file.'}
+    </p>
+    <ul class="archive-parts">
+      {plan.parts.map((p) => (
+        <li>
+          <a class="button-link" href={href(p.n)} download>
+            {many ? `Download part ${p.n} of ${plan.parts.length}` : 'Download the archive'}
+          </a>{' '}
+          <span class="hint">
+            {p.files.length} file{p.files.length === 1 ? '' : 's'}, {size(p.bytes)}
+            {p.n === 1 ? ' + the database' : ''}
+          </span>
+        </li>
+      ))}
+    </ul>
+    <p class="hint">
+      The zip is built as it downloads, so your browser can't show how long is left. Files added
+      after you opened this page aren't included: reload the page to include them. If a download
+      stops part way, start that part again.
+    </p>
+  </section>
+</Admin>
