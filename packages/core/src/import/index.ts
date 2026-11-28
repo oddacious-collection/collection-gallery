@@ -4,6 +4,9 @@
  * admin's browser (which does the work) and tests. Never imported by the
  * public site.
  */
+// First, before any schema is created (see the file).
+import './zod-jitless.ts';
+
 export * from './plan.ts';
 export * from './instagram.ts';
 export * from './zip.ts';
