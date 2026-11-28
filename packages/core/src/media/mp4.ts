@@ -62,6 +62,7 @@ const LEAVES = new Set([
   'esds',
   'stts',
   'ctts',
+  'cslg', // frame-reordering (B-frame) timing: five numbers, size-checked in readLeaf
   'stsc',
   'stsz',
   'stco',
@@ -240,6 +241,17 @@ function readLeaf(
       track.handler = r.type(b.body + 8);
       if (!r.plainText(b.body + 24, b.end, 64)) throw new Mp4Error('has_metadata', 'handler name');
       return;
+    case 'cslg': {
+      // Composition-to-decode timing, written when the encoder uses B-frames
+      // (Mediabunny, from some browsers' H.264 encoders): exactly five numbers
+      // (32-bit in version 0, 64-bit in version 1), no flags, nothing else.
+      if (!track) throw new Mp4Error('malformed', 'cslg');
+      const flags = r.u32(b.body) & 0xffffff;
+      if (v > 1 || flags !== 0 || b.end - b.body !== (v === 1 ? 44 : 24)) {
+        throw new Mp4Error('has_metadata', 'cslg size');
+      }
+      return;
+    }
     case 'stsz': {
       if (!track) throw new Mp4Error('malformed', 'stsz');
       const fixed = r.u32(b.body + 4);

@@ -48,7 +48,13 @@ async function sha256(bytes: Uint8Array): Promise<string> {
 
 function reasonOf(err: unknown): string {
   if (err instanceof PhotoError) return PHOTO_ERROR_TEXT[err.code];
-  if (err instanceof VideoError) return VIDEO_ERROR_TEXT[err.code];
+  if (err instanceof VideoError) {
+    // The check's own reason (e.g. "wrong_codec: audio"), so a failure can be diagnosed.
+    const detail = err.message.slice(err.code.length + 2);
+    return detail
+      ? `${VIDEO_ERROR_TEXT[err.code]} (Details: ${detail})`
+      : VIDEO_ERROR_TEXT[err.code];
+  }
   if (err instanceof SendError) return err.message;
   if (err instanceof ZipError) return `The export file is damaged here (${err.reason}).`;
   return 'Something went wrong with this one.';
@@ -378,7 +384,8 @@ function init(root: HTMLElement): void {
       post,
       title,
       outcome,
-      [what, ...notes].join('; ') + (failedFiles ? '. Run the import again to retry.' : '.'),
+      [what, ...notes].join('; ').replace(/\.$/, '') +
+        (failedFiles ? '. Run the import again to retry.' : '.'),
       target.itemId,
     );
   }

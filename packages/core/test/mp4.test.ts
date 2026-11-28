@@ -17,6 +17,16 @@ function reason(fn: () => unknown): string {
   return 'ok';
 }
 
+function detailOf(fn: () => unknown): string | undefined {
+  try {
+    fn();
+  } catch (err) {
+    if (err instanceof Mp4Error) return err.detail;
+    throw err;
+  }
+  return 'ok';
+}
+
 function indexOf(bytes: Uint8Array, type: string, from = 0): number {
   for (let i = from; i < bytes.length - 4; i++) {
     if (String.fromCharCode(...bytes.subarray(i, i + 4)) === type) return i - 4;
@@ -36,6 +46,43 @@ describe('video header check (D-60)', () => {
     // Portrait and silent videos too.
     const tall = await makeMp4({ width: 1080, height: 1920, audio: false });
     expect(verifyMp4Header(tall, tall.length)).toMatchObject({ width: 1080, hasAudio: false });
+  });
+
+  it('accepts B-frame timing (ctts + cslg), but only a cslg of the standard size', async () => {
+    // Some browsers' H.264 encoders reorder frames; Mediabunny then writes
+    // cslg (owner's Instagram import, 2026-11-28: "has_metadata: box cslg").
+    const file = await makeMp4({ seconds: 2, bFrames: true });
+    const cslg = indexOf(file, 'cslg');
+    expect(cslg).toBeGreaterThan(0);
+    expect(indexOf(file, 'ctts')).toBeGreaterThan(0);
+    expect(verifyMp4Header(file, file.length)).toMatchObject({ width: 1920, hasAudio: true });
+    // An odd-length frame count too (the last frame keeps its place).
+    const odd = await makeMp4({ seconds: 61 / 30, bFrames: true, audio: false });
+    expect(reason(() => verifyMp4Header(odd, odd.length))).toBe('ok');
+    // Flags set, or a version that doesn't exist: refused.
+    const flagged = file.slice();
+    flagged[cslg + 8 + 3] = 1;
+    expect(detailOf(() => verifyMp4Header(flagged, flagged.length))).toBe('cslg size');
+    const v2 = file.slice();
+    v2[cslg + 8] = 2;
+    expect(detailOf(() => verifyMp4Header(v2, v2.length))).toBe('cslg size');
+    // A cslg that's been made longer to carry extra bytes: refused. The stbl
+    // box is rebuilt with a cslg grown by 8 bytes (every parent grows too).
+    const grown = new Uint8Array(file.length + 8);
+    const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+    const cslgEnd = cslg + view.getUint32(cslg);
+    grown.set(file.subarray(0, cslgEnd));
+    grown.set(file.subarray(cslgEnd), cslgEnd + 8);
+    const gv = new DataView(grown.buffer);
+    for (const type of ['moov', 'trak', 'mdia', 'minf', 'stbl', 'cslg']) {
+      // The enclosing box of each type that starts before the cslg.
+      let at = -1;
+      for (let i = indexOf(grown, type); i >= 0 && i <= cslg; i = indexOf(grown, type, i + 5)) {
+        if (i + gv.getUint32(i) >= cslgEnd) at = i;
+      }
+      if (at >= 0) gv.setUint32(at, gv.getUint32(at) + 8);
+    }
+    expect(detailOf(() => verifyMp4Header(grown, grown.length))).toBe('cslg size');
   });
 
   it('refuses descriptive metadata and real timestamps', async () => {
