@@ -250,7 +250,7 @@ The owner's rule: **no reply means the recommendation is accepted.** These becom
 - **8 (shuffle):** the random pick works without JavaScript, from the server. The owner asked whether simple cookies would be better for "no repeats".
   - _Recommended: no cookies._ They would break the "no cookies on the public site" rule (invariant 3), and could need a cookie notice.
   - _Recommended instead:_ a **shuffle code in the address**, e.g. `/shuffle/k7q2?n=5`. Each "Shuffle" press picks a new random code, and the server works out the same shuffled order from it every time. So there are no repeats until everything has been shown, even after a reload and even without JavaScript. Nothing is stored anywhere. The code identifies a shuffle, not a visitor, and a shared link shows the recipient the same order.
-  - This amends PUB-09's "in memory only". Waiting on the owner.
+  - **Owner decision (2026-11-29): the shuffle code in the address.** This amends PUB-09's "in memory only" and is recorded in §13 at the M3 kickoff. No cookies.
 - **Tags (2026-11-29):** words in Latin-alphabet languages only, no emoji, no Hindi. This has been built: tag names allow Latin letters with accents, digits, spaces and `- ' ’ & . / ( ) +`, and need a letter or digit. Anything else is refused with a message, never dropped silently. Titles, category names and tags refuse invisible characters.
 - **10 (admin value filters):** both. Filter by purchase price from M3; estimated value joins it in M6, when estimates can be entered.
 - **11 (bulk):**
