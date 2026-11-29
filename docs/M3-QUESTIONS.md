@@ -223,3 +223,33 @@ Each question comes with a recommendation, so "yes to the recommendation" is a f
 - **Public custom fields will be shown on the item page and in search.** That wasn't built in M1 because there was no field editor yet.
 - **The leak suite gets new checks** for every new field and list. That's M3's exit criterion.
 - **Cost:** everything stays within the included D1 reads, even for 5,000 items. Nothing needs a paid add-on.
+
+## Owner answers (2026-11-29)
+
+The owner's rule: **no reply means the recommendation is accepted.** These become §13 decisions at the M3 kickoff.
+
+**Accepted as recommended (no reply):**
+
+- **1:** retire fields, never delete them; values in revision history; confirm before making a field public; type changes only when every value converts; values that no longer apply are kept, hidden and private.
+- **7:** sort by category groups items by the category tree.
+- **9:** tags go to the trash for 30 days; merges recorded in history; rules follow renames; old tag links redirect.
+
+**Answered:**
+
+- **2 (field value types):**
+  - No date ranges.
+  - Units: the owner writes the unit, so it goes in the field's name, e.g. "Weight (g)". Numbers stay sortable.
+  - Several values: a book can have several authors.
+  - No dedicated "age of the object" field. Eras (contemporary, vintage, antique, antiquity) can be tags.
+- **3 (same name in two categories):** one box, not two. It's the same item. _Proposed:_ fields are defined once and shared, each category picks which fields apply, and an item shows each field once. Waiting on the owner.
+- **4 (wishlist photos):** a photo only if the owner wants one, and someone else's photo must never reach a post. The owner suggested making a new post and deleting the wishlist entry. _Proposed:_ "I got it" makes a new draft with the text and fields copied but **no photos**, and moves the wishlist entry to the trash. Waiting on the owner.
+- **5 (views):** the question wasn't clear; re-asked with examples.
+- **6 (filters):**
+  - Visitors can pick several categories.
+  - Re-asked with examples: two tags ("both" or "either"), the date range, and filtering by public custom fields. The owner sees no reason against filtering by public fields.
+- **8 (shuffle):** explained. The random pick works without JavaScript, from the server. JavaScript only adds "no repeats" and the spin.
+- **10 (admin value filters):** both. Filter by purchase price from M3; estimated value joins it in M6, when estimates can be entered.
+- **11 (bulk):**
+  - Bulk actions apply to the ticked items only; there's no "all matching" option.
+  - Renaming a category or tag updates it everywhere. Items link to it, so this already holds.
+- **12 (drag and drop):** both, so drag-and-drop on desktop as well as the ↑/↓ buttons. It must work with a keyboard too.
