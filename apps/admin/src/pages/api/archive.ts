@@ -31,7 +31,7 @@ export const GET: APIRoute = async ({ url, request }) => {
   if (plan.fingerprint !== q.data.fp) {
     return text(
       409,
-      'Files in the collection have changed since the Archive page was opened (something was deleted for good). Open the Archive page again and download every part from there.',
+      'Files in the collection have changed since the Archive page was opened (a file was deleted, renamed or moved). Open the Archive page again and download every part from there.',
     );
   }
   if (q.data.part > plan.parts.length) return text(404, 'There is no such part.');

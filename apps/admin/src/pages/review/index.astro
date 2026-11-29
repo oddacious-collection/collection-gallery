@@ -110,6 +110,13 @@ const qs = (f: QueueFilter) => (f === 'all' ? '/review' : `/review?filter=${f}`)
                   : `${flags.mentionsRemoved} @handles were removed: reread the caption`}
               </span>
             )}
+            {flags.captionEditsUnmatched && (
+              <span class="badge private">
+                {flags.captionEditsUnmatched === 1
+                  ? 'A planned caption edit didn’t apply: check the caption for names'
+                  : `${flags.captionEditsUnmatched} planned caption edits didn’t apply: check the caption for names`}
+              </span>
+            )}
           </p>
           {flags.note && <p>{flags.note}</p>}
           {siblings.length > 0 && (

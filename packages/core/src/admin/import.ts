@@ -35,6 +35,8 @@ export const ImportReview = z.strictObject({
     .regex(/^[a-z0-9-]{1,60}$/)
     .optional(),
   mentionsRemoved: z.int().min(0).max(1000),
+  /** Plan caption edits (they remove private details) that matched nothing. */
+  captionEditsUnmatched: z.int().min(1).max(100).optional(),
   /** The plan had no entry for this post (title made from the caption). */
   notInPlan: z.boolean().optional(),
   /** Set by the review queue (json_set writes 1) once the owner has dealt with it. */

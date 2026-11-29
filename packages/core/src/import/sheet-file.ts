@@ -64,14 +64,25 @@ export function readSheetCsv(text: string): SheetFile {
     if (KNOWN.has(n)) file.columns.push(n as SheetColumn);
     else if (n) file.unknownColumns.push(n);
   }
+  // A row with fewer or more cells than the header (a lost or extra comma)
+  // would shift or clear fields, so the file is refused, naming the rows.
+  const misshapen: number[] = [];
   body.forEach((cells, i) => {
     if (cells.every((c) => c.trim() === '')) return;
+    const extra = cells.slice(header.length);
+    if (cells.length < header.length || extra.some((c) => c.trim() !== '')) misshapen.push(i + 2);
     const row: SheetFileRow = { line: i + 2, cells: {} };
     names.forEach((n, j) => {
       if (KNOWN.has(n)) row.cells[n as SheetColumn] = cells[j] ?? '';
     });
     file.rows.push(row);
   });
+  if (misshapen.length) {
+    const shown = misshapen.slice(0, 10).join(', ') + (misshapen.length > 10 ? ', …' : '');
+    file.errors.push(
+      `${misshapen.length === 1 ? 'Row' : 'Rows'} ${shown} ${misshapen.length === 1 ? 'has' : 'have'} a different number of cells from the first row (a comma may be missing or extra). Fix ${misshapen.length === 1 ? 'it' : 'them'} and load the file again.`,
+    );
+  }
   return checkFile(file);
 }
 

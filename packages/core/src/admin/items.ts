@@ -346,6 +346,8 @@ export async function updateItem(
   const db = drizzle(d1);
   const at = nowIso(now);
   const current = await getRow(db, id);
+  // Items in the trash are never edited (restore first): a stale tab can't change them.
+  if (current.deletedAt !== null) throw new DomainError('conflict', { reasons: ['in_trash'] });
   const ops: Op[] = [];
 
   const { suggestedTags, ...plain } = data;
@@ -491,6 +493,8 @@ export async function setItemCategories(
   const db = drizzle(d1);
   const at = nowIso(now);
   const current = await getRow(db, id);
+  // Items in the trash are never edited (restore first): a stale tab can't change them.
+  if (current.deletedAt !== null) throw new DomainError('conflict', { reasons: ['in_trash'] });
   if (ids.length > 0) {
     const found = await db
       .select({ id: categories.id })
@@ -525,6 +529,8 @@ export async function setItemTags(
   const db = drizzle(d1);
   const at = nowIso(now);
   const current = await getRow(db, id);
+  // Items in the trash are never edited (restore first): a stale tab can't change them.
+  if (current.deletedAt !== null) throw new DomainError('conflict', { reasons: ['in_trash'] });
 
   const bySlug = new Map<string, string>();
   for (const name of cleaned) {

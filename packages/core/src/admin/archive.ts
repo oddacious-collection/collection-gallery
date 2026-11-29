@@ -83,6 +83,12 @@ export function safeFileName(name: string): string {
   let start = 0;
   while (start < s.length && (s[start] === '.' || s[start] === ' ')) start++;
   s = s.slice(start).trim();
+  // No trailing dots or spaces (Windows drops them), no reserved device names.
+  let end = s.length;
+  while (end > 0 && (s[end - 1] === '.' || s[end - 1] === ' ')) end--;
+  s = s.slice(0, end);
+  const stem = s.split('.')[0] ?? '';
+  if (/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(stem)) s = `_${s}`;
   if (s.length > 100) {
     const dot = s.lastIndexOf('.');
     const ext = dot > 0 && s.length - dot <= 10 ? s.slice(dot) : '';
@@ -133,8 +139,9 @@ async function listBucket(bucket: R2Bucket): Promise<R2Object[]> {
   return out;
 }
 
+/** Every file's place in the archive, key and size: if any of it changes, so do the parts. */
 async function fingerprintOf(files: readonly ArchiveFile[]): Promise<string> {
-  const text = files.map((f) => `${f.key}:${f.size}`).join('\n');
+  const text = files.map((f) => `${f.path}:${f.key}:${f.size}`).join('\n');
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(digest).slice(0, 8)]
     .map((b) => b.toString(16).padStart(2, '0'))
@@ -228,12 +235,16 @@ export async function planArchive(
       documentId: d.id,
       trashed,
       base: `${trashed ? 'trash/' : ''}items/${d.slug}/documents/${dot > 0 ? name.slice(0, dot) : name}`,
-      ...(dot > 0 ? { ext: name.slice(dot + 1) } : {}),
+      ...(dot > 0 && dot < name.length - 1 ? { ext: name.slice(dot + 1) } : {}),
     });
   }
   for (const p of inboxRows.results) {
     if (p.key && !known.has(p.key)) {
-      known.set(p.key, { key: p.key, role: 'inbox', base: `inbox/${p.id}-${p.key}` });
+      known.set(p.key, {
+        key: p.key,
+        role: 'inbox',
+        base: `inbox/${p.id}-${safeFileName(p.key.replace(/\//g, '_'))}`,
+      });
     }
   }
 
@@ -248,9 +259,11 @@ export async function planArchive(
       };
       const { base, ext: knownExt, ...rest } = k as Known;
       const ext = knownExt ?? extFor(o.httpMetadata?.contentType);
+      // Compared ignoring case: Windows and macOS would unpack "A.pdf" and
+      // "a.pdf" onto the same file, and one would overwrite the other.
       let path = `${base}.${ext}`;
-      for (let i = 2; used.has(path); i++) path = `${base}-${i}.${ext}`;
-      used.add(path);
+      for (let i = 2; used.has(path.toLowerCase()); i++) path = `${base}-${i}.${ext}`;
+      used.add(path.toLowerCase());
       return { ...rest, path, size: o.size, uploaded: o.uploaded };
     })
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));

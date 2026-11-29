@@ -109,6 +109,12 @@ describe('file names', () => {
     const long = safeFileName(`${'a'.repeat(300)}.pdf`);
     expect(long).toHaveLength(100);
     expect(long.endsWith('.pdf')).toBe(true);
+    // Windows drops trailing dots and spaces, and won't create device names.
+    expect(safeFileName('report.')).toBe('report');
+    expect(safeFileName('notes . ')).toBe('notes');
+    expect(safeFileName('CON.pdf')).toBe('_CON.pdf');
+    expect(safeFileName('nul')).toBe('_nul');
+    expect(safeFileName('console.pdf')).toBe('console.pdf');
   });
 });
 
@@ -189,6 +195,27 @@ describe('plan', () => {
       path: `trash/items/${fx.slug}/01-photo.jpg`,
       trashed: true,
     });
+  });
+
+  it('never gives two files names that differ only in case (one would overwrite the other)', async () => {
+    const fx = await fixture();
+    const keys: string[] = [];
+    for (const name of ['Receipt.PDF', 'receipt.pdf']) {
+      const key = randomKey();
+      keys.push(key);
+      await env.DB.prepare(
+        `INSERT INTO documents (id, item_id, key, filename, mime, size, created_at)
+         VALUES (?, ?, ?, ?, 'application/pdf', 5, ?)`,
+      )
+        .bind(ulid(), fx.item.id, key, name, new Date().toISOString())
+        .run();
+      await put(key, bytes(5, 4), 'application/pdf');
+    }
+    const files = (await planArchive(env.DB, env.MEDIA_PRIVATE, new Date())).parts.flatMap(
+      (p) => p.files,
+    );
+    const paths = keys.map((k) => fileByKey(files, k).path.toLowerCase());
+    expect(new Set(paths).size).toBe(2);
   });
 
   it('leaves out files uploaded after the snapshot; the fingerprint follows the files', async () => {

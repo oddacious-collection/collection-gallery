@@ -137,7 +137,7 @@ if (
       head.appendChild(document.createTextNode(`Row ${r.line} · ${label}: `));
       if (r.itemId) {
         const a = document.createElement('a');
-        a.href = `/items/${r.itemId}`;
+        a.href = `/items/${encodeURIComponent(r.itemId)}`;
         a.textContent = r.title;
         head.appendChild(a);
       } else {
@@ -183,6 +183,11 @@ if (
     const picked = fileInput.files?.[0];
     if (!picked) {
       say(message, 'Choose the file first.', false);
+      return;
+    }
+    // A spreadsheet of the whole collection is well under 1 MB; anything this big isn't one.
+    if (picked.size > 20 * 1024 * 1024) {
+      say(message, 'That file is too large to be a spreadsheet of the collection.', false);
       return;
     }
     previewButton.disabled = true;

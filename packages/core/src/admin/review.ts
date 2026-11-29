@@ -49,6 +49,7 @@ const FLAGGED = sql`(json_extract(items.import_review, '$.action') = 'maybe-skip
   OR json_extract(items.import_review, '$.titleConfidence') IN ('low', 'medium')
   OR json_extract(items.import_review, '$.duplicateGroup') IS NOT NULL
   OR json_extract(items.import_review, '$.mentionsRemoved') > 0
+  OR json_extract(items.import_review, '$.captionEditsUnmatched') > 0
   OR json_extract(items.import_review, '$.notInPlan') = 1)`;
 const REPEATS = sql`json_extract(items.import_review, '$.duplicateGroup') IS NOT NULL`;
 
@@ -182,6 +183,8 @@ export async function saveReview(
   if (!ULID_PATTERN.test(id)) throw new DomainError('not_found');
   const item = await getItem(d1, id);
   if (item.importKey === null) throw new DomainError('not_found');
+  // Trashed in another tab since this page was opened: nothing is changed.
+  if (item.deletedAt !== null) throw new DomainError('conflict', { reasons: ['in_trash'] });
   const at = now.toISOString();
   if (data.then === 'trash') {
     await trashItem(d1, id, actor, now);
@@ -325,10 +328,10 @@ export async function applyHashtagRules(
   actor: string,
   cursor: string | null = null,
   now: Date = new Date(),
-): Promise<{ processed: number; changed: number; nextCursor: string | null }> {
+): Promise<{ processed: number; changed: number; failed: number; nextCursor: string | null }> {
   const db = drizzle(d1);
   const rules = await db.select().from(hashtagRules);
-  if (rules.length === 0) return { processed: 0, changed: 0, nextCursor: null };
+  if (rules.length === 0) return { processed: 0, changed: 0, failed: 0, nextCursor: null };
   const byTag = new Map(rules.map((r) => [r.hashtag, r]));
   const batch = await db.all<{ id: string; suggested: string | null }>(sql`
     SELECT id, suggested_tags AS suggested FROM items
@@ -336,6 +339,7 @@ export async function applyHashtagRules(
       ${cursor && ULID_PATTERN.test(cursor) ? sql`AND id > ${cursor}` : sql``}
     ORDER BY id LIMIT ${APPLY_BATCH}`);
   let changed = 0;
+  let failed = 0;
   for (const row of batch) {
     let words: string[] = [];
     try {
@@ -361,14 +365,22 @@ export async function applyHashtagRules(
         dirtyTags = true;
       }
     }
-    if (dirtyCats) await setItemCategories(d1, row.id, [...cats], actor, now);
-    if (dirtyTags) await setItemTags(d1, row.id, tagNames, actor, now);
-    if (dirtyCats || dirtyTags) changed++;
+    // One draft that can't take more (50 categories or tags at most) is
+    // skipped and counted, so the batch always moves on.
+    try {
+      if (dirtyCats) await setItemCategories(d1, row.id, [...cats], actor, now);
+      if (dirtyTags) await setItemTags(d1, row.id, tagNames, actor, now);
+      if (dirtyCats || dirtyTags) changed++;
+    } catch (err) {
+      if (!(err instanceof z.ZodError) && !(err instanceof DomainError)) throw err;
+      failed++;
+    }
   }
   const last = batch[batch.length - 1];
   return {
     processed: batch.length,
     changed,
+    failed,
     nextCursor: batch.length === APPLY_BATCH && last ? last.id : null,
   };
 }

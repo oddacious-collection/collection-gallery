@@ -22,6 +22,18 @@ Kickoff approved 2026-11-27 with the recommended answers (D-69 to D-72): import 
    - Found in the owner's run (2026-11-28): every video failed the browser's final check with `has_metadata: box "cslg"`. The owner's browser's H.264 encoder uses B-frames (reordered frames), so Mediabunny writes a `cslg` box (composition-to-decode timing: five numbers). The MP4 check, shared by the browser and the server, didn't know it. It is now allowed only at its exact standard size, with no flags (tests: a B-frame file passes; flags, an unknown version or extra bytes are refused). The import report now shows the check's own reason after the plain message. Photos imported normally; the failed videos are added by re-running the import.
    - Checked locally while staging is unreachable (2026-11-29, owner in Firefox, with the 20-post trial): **CSV round trip passed** (a title, tags, a category and a status changed in the file; the preview showed exactly those four changes; applied and visible on the items) and **archive download passed** (README, manifest, database, one folder per item with its photos and videos).
    - Found in the archive check: the owner's videos were **blocky for seconds at a time**. Cause: Firefox's H.264 encoder (Firefox 161, Windows) puts most of a clip's data into the first one or two seconds, then starves the next several (ant colony clip: about 960 KB in second 1, then 35 to 50 KB a second, roughly a quarter of the original). No encoder setting avoids it (constant bitrate, real-time mode, quantizer, keyframe interval, software or hardware all tested in the owner's Firefox); Edge 158 encodes the same clip evenly. Fix (D-75): in Firefox the uploader uses **twice the bitrate, in constant mode**, still under the 100 MB file cap. The owner checked six of their Instagram videos (4 to 60 s) made this way in Firefox and judged them all fine. Tests: `packages/core/test/encoders.test.ts`. The trial's three videos on this computer were made before the fix; staging got none from the import (they all failed the old check), so nothing there needs redoing.
+   - **Code review of all of M2 (2026-11-29, while GitHub is suspended; two independent reviewers, server and browser):** no leak to the public site (the public data layer selects named columns only; no M2 column reaches it, the search index or the tags of private items) and every new route is behind the Access check. Fixed:
+     - **The importer reads only the export's posts and their media** (privacy): media paths must be inside `media/` (no other folder, no `..`); post lists are read only from `your_instagram_activity/media/` (the real export also has an unrelated `logged_information/…/reels.json`, which was being opened); a file is found by its exact path or under one extra top folder, nothing looser. So a changed or tampered export can't make it upload a private message's photo.
+     - **Plan caption edits that match nothing are flagged** (they remove names): counted, shown in the import report and on the review screen ("check the caption for names"), and the post goes into "Needs a look". Edits written with Windows line breaks now match.
+     - A reel's subtitles are matched by file name, or only when the folder holds exactly one video and one `.srt`; a subtitle upload that fails says how to add it in the editor (a re-run wouldn't retry it). One malformed JSON file is reported instead of stopping the check; the plan file has a size limit and its own error message.
+     - **The spreadsheet preview checks everything the save checks** (tag and category counts, the editor's field limits, dates that don't exist such as 2024-02-30, which `Date.parse` would have rolled over to 1 March), so a row can't fail half way through being applied; if one ever does after creating an item, the message gives the new item's ID. **Rows with a missing or extra comma are refused** instead of clearing fields.
+     - **Items in the trash are never edited**: the guard is inside the item update, category and tag functions, so a review page left open in another tab (or a bulk "add category") can't change a trashed draft.
+     - **Hashtag rules can't get stuck**: a draft that already has 50 tags or categories is skipped and counted, and the run carries on.
+     - **Archive file names**: two names differing only in case get different paths (Windows and macOS would unpack one over the other); no trailing dots or device names (CON, NUL…); inbox paths cleaned like the others; the part fingerprint covers each file's path, and the refusal says "deleted, renamed or moved".
+     - **Video check: every allowed box must be exactly the length its fields say** (M4 code): sample tables, edit lists, sample groups, `avcC`, `esds` (one ES descriptor, no URL), headers; `url ` must mean "in this file"; `colr` only the plain `nclx` form (no ICC profile); the encoder-name padding and `hdlr` reserved bytes must be zero. Nothing the uploader makes was affected (every video in the owner's archive and the seed video pass), but before this a crafted upload could hide bytes after an allowed box's fields.
+     - The zip reader checks that each entry's own header names the same file as the directory; the spreadsheet page refuses files over 20 MB and encodes item links.
+     - Tests for each (304 unit tests; WebKit e2e: 154 passed, 4 skipped).
+   - Left as follow-ups (low risk): a chunked admin request body is read whole before its size is checked (admin only); `database.json` is built in memory for the archive and the nightly backup, which will need a size check as revisions grow; within one spreadsheet batch, renaming item A from `x` to `y` and adding a new row with URL name `x` updates A (shown in the preview); a tag name containing `;` splits on a CSV round trip (shown in the preview); hashtags containing emoji are split; upload-start requests are retried after a network error (a re-run recovers); fullwidth formula characters aren't treated as formula starts.
 
 **Blocked (2026-11-28): GitHub suspended the `oddacious-collection` account** right after step 8 was pushed (PR #52). GitHub gave no reason and sent no email; the owner can't sign in and has appealed through the "Unable to sign in" support form. The repository 404s publicly, and CI, deploys, the scheduled scans and the weekly `backup:verify` Action are stopped. Not affected: staging (steps 1 to 7) and the nightly backup Worker to B2, which run on Cloudflare (D-47). Step 8 is on the local `m2-tests` branch; CI's checks were run locally instead (all except CodeQL, gitleaks and the Chromium e2e project, which need GitHub or a Chromium download) and it waits for CI and merge once the account is back. Step 8 changes only tests and a console warning, so the exit test can run on staging as it is.
 
@@ -29,10 +41,53 @@ The suspension also locked the owner out of admin and all of staging, because Gi
 
 ### Owner tasks for M2
 
-- [ ] Keep the original Instagram export zip and tell Claude where it is.
+- [x] Keep the original Instagram export zip (in Downloads: the 2026-11-23 export).
 - [ ] Review the import plan file (step 2), especially uncertain titles.
 - [ ] Run the import from the desktop on staging (step 9), then the exit test.
-- [ ] Add Google as a second Access login method (D-74, `docs/runbooks/access-setup.md`), so staging can be reached while GitHub is suspended.
+- [ ] Add Google as a second Access login method (D-74, `docs/runbooks/access-setup.md`), so staging can be reached while GitHub is suspended. Postponed by the owner (2026-11-29).
+
+### M2 review summary (draft, 2026-11-29; final once the staging exit test is done)
+
+**Built** (steps 1 to 8: PRs #44 to #51 merged; step 8 and the fixes since are on the local `m2-tests` branch until GitHub is back):
+
+- **Instagram importer** (`/import`): reads the export zip in the browser, piece by piece. Only the posts' captions, dates and media are read; never messages, comments, location or camera data. Every photo and video goes through the same pipelines as uploads (all metadata stripped). Posts become drafts, titled from the import plan. Re-running adds only what's missing, trashed drafts are left alone, and a trial run imports the first N posts.
+- **Review screens** (`/review`): imported drafts one at a time, with the plan's notes, hashtag suggestions and repeats; hashtag → category/tag rules; bulk publish / add a category / trash in the item list.
+- **Spreadsheet** (`/items/sheet`): every item as CSV or JSON, private fields included; edit it and load it back, with a preview of exactly what changes.
+- **Full archive** (`/archive`): every original file, caption file and document plus the database, as zip parts of at most 2 GB, streamed as they're built.
+
+**Exit criteria:**
+
+| Criterion                                                          | Evidence                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The owner's real export imports as drafts, no duplicates on re-run | Photos: the full export on staging (2026-11-28) and a 20-post trial locally. Re-runs: the e2e test (adds nothing, completes a half-imported post) and the local trial. **Still to do on staging:** the re-run that adds the videos, which also shows no duplicates. |
+| CSV round trip works                                               | Owner, locally (2026-11-29): four changes in three items, previewed exactly and applied. Unit and e2e tests.                                                                                                                                                        |
+| Full archive downloads                                             | Owner, locally (2026-11-29): README, manifest, database, every item's photos and videos. Unit tests read every part back with a CRC-checking reader.                                                                                                                |
+
+**Deviations:** D-69 to D-75 in §13:
+
+- The import goes into staging now and moves to production at M7 (D-69).
+- How the import runs: in the browser, resumable and plan-driven (D-70).
+- Spreadsheet rules (D-71); archive format and parts (D-72, D-73).
+- Google as a second admin login: written up, postponed (D-74).
+- Firefox gets twice the video bitrate (D-75).
+
+**Found and fixed along the way:**
+
+- **B-frame videos:** some browsers' videos were refused because of the `cslg` box.
+- **Firefox videos:** blocky (D-75).
+- **Zod and Trusted Types:** Zod's speed-up check tripped Trusted Types.
+- **Code review:** the findings above, two of them privacy-related, are fixed.
+
+**New dependency:** `fflate` (zip reading and writing, D-72).
+
+**Owner follow-ups:**
+
+- When GitHub is back: Claude pushes, CI runs, the PR is merged, staging deploys.
+- Then re-run the staging import, in any browser, to add the videos, and check that the report shows no new posts.
+- Review this summary.
+- Optional: the Google login (D-74).
+
+**Next:** M3, after the M2 review.
 
 ## Design milestone (complete 2026-11-27; before M2, owner request)
 

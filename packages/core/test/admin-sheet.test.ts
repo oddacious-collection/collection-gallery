@@ -226,6 +226,46 @@ describe('preview', () => {
     });
     expect(wish.errors).toEqual(['a wishlist item can’t be public']);
   });
+
+  it('refuses in the preview whatever the save would refuse, so no row fails half way', async () => {
+    const tooMany = Array.from({ length: 51 }, (_, i) => `tag ${i}`).join('; ');
+    const newRow = await one('preview', ['title', 'tags'], { title: 'New', tags: tooMany });
+    expect(newRow.action).toBe('error');
+    expect(newRow.errors).toEqual(['at most 50 tags, each up to 50 characters']);
+    // Applying it creates nothing.
+    const before = await count('items');
+    expect((await one('apply', ['title', 'tags'], { title: 'New', tags: tooMany })).applied).toBe(
+      undefined,
+    );
+    expect(await count('items')).toBe(before);
+
+    const it1 = await item();
+    // Dates that don't exist: Date.parse would quietly roll them over to the next month.
+    for (const [column, value] of [
+      ['purchase_date', '2024-02-30'],
+      ['posted_at', '2023-02-29'],
+      ['posted_at', '2024-04-31T10:00:00Z'],
+    ] as const) {
+      const r = await one('preview', ['id', column], { id: it1.id, [column]: value });
+      expect(r.errors, `${column} ${value}`).toEqual([
+        column === 'purchase_date'
+          ? 'purchase_date is not a date (like 2024-05-31)'
+          : 'posted_at is not a date',
+      ]);
+    }
+    const leap = await one('preview', ['id', 'posted_at'], { id: it1.id, posted_at: '2024-02-29' });
+    expect(leap.errors).toEqual([]);
+    expect(leap.changes).toEqual([
+      { field: 'posted_at', from: '', to: '2024-02-29T00:00:00.000Z' },
+    ]);
+    // The editor's own limits, such as the source caption's length.
+    const long = await one('preview', ['id', 'source_caption'], {
+      id: it1.id,
+      source_caption: 'x'.repeat(10_001),
+    });
+    expect(long.errors).toHaveLength(1);
+    expect(long.errors[0]).toMatch(/^sourceCaption is not valid/);
+  });
 });
 
 describe('apply', () => {

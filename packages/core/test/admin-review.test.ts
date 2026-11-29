@@ -6,7 +6,7 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { startImportedItem, type ImportedItemInput } from '../src/admin/import.ts';
-import { getItem } from '../src/admin/items.ts';
+import { getItem, setItemTags, trashItem, updateItem } from '../src/admin/items.ts';
 import {
   APPLY_BATCH,
   applyHashtagRules,
@@ -229,5 +229,66 @@ describe('bulk actions', () => {
     await expect(
       bulkItems(env.DB, { ids: [ready], action: 'add-category' }, ACTOR),
     ).rejects.toThrow();
+  });
+});
+
+describe('items in the trash are never edited', () => {
+  it('refuses review saves, bulk category adds and direct edits of a trashed draft', async () => {
+    const id = await imported();
+    const cat = await insertCategory('Trash test', `trash-${uniq()}`);
+    await trashItem(env.DB, id, ACTOR);
+    // The review page was still open in another tab.
+    await expect(
+      saveReview(
+        env.DB,
+        id,
+        { title: 'Changed', description: 'Changed.', categoryIds: [], tags: ['x'], then: 'save' },
+        ACTOR,
+      ),
+    ).rejects.toMatchObject({ code: 'conflict', details: { reasons: ['in_trash'] } });
+    const [bulk] = await bulkItems(
+      env.DB,
+      { ids: [id], action: 'add-category', categoryId: cat },
+      ACTOR,
+    );
+    expect(bulk).toEqual({ id, ok: false, reasons: ['in_trash'] });
+    await expect(updateItem(env.DB, id, { title: 'Changed' }, ACTOR)).rejects.toMatchObject({
+      code: 'conflict',
+    });
+    await expect(setItemTags(env.DB, id, ['x'], ACTOR)).rejects.toMatchObject({ code: 'conflict' });
+    const after = await getItem(env.DB, id);
+    expect(after.title).not.toBe('Changed');
+    expect(after.categoryIds).toEqual([]);
+    expect(after.tagNames).toEqual([]);
+  });
+});
+
+describe('hashtag rules never get stuck on one draft', () => {
+  it('skips a draft that already has 50 tags and carries on to the next batch', async () => {
+    const word = `full${uniq()}`;
+    const full = await imported({ suggestedTags: [word] });
+    await setItemTags(
+      env.DB,
+      full,
+      Array.from({ length: 50 }, (_, i) => `t${i}`),
+      ACTOR,
+    );
+    const later = await imported({ suggestedTags: [word] });
+    await setHashtagRule(
+      env.DB,
+      { hashtag: word, categoryId: null, tagName: `tag-${word}` },
+      ACTOR,
+    );
+    let cursor: string | null = null;
+    let failed = 0;
+    do {
+      const r = await applyHashtagRules(env.DB, ACTOR, cursor);
+      failed += r.failed;
+      cursor = r.nextCursor;
+    } while (cursor);
+    expect(failed).toBeGreaterThanOrEqual(1);
+    expect((await getItem(env.DB, full)).tagNames).toHaveLength(50);
+    expect((await getItem(env.DB, later)).tagNames).toEqual([`tag-${word}`]);
+    await setHashtagRule(env.DB, { hashtag: word, categoryId: null, tagName: null }, ACTOR);
   });
 });

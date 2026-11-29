@@ -85,6 +85,133 @@ describe('video header check (D-60)', () => {
     expect(detailOf(() => verifyMp4Header(grown, grown.length))).toBe('cslg size');
   });
 
+  it('refuses any allowed box carrying bytes beyond its own fields', async () => {
+    // Boxes we descend into, and how many bytes of fields come before their children.
+    const CONTAINERS: Record<string, number> = {
+      moov: 0,
+      trak: 0,
+      edts: 0,
+      mdia: 0,
+      minf: 0,
+      dinf: 0,
+      stbl: 0,
+      dref: 8,
+      stsd: 8,
+      avc1: 78,
+      mp4a: 28,
+    };
+    /** Every box in the file: [type, start, end, depth path of parents]. */
+    const boxes = (file: Uint8Array) => {
+      const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+      const out: Array<{ type: string; start: number; end: number; parents: number[] }> = [];
+      const walk = (from: number, to: number, parents: number[]) => {
+        for (let at = from; at + 8 <= to;) {
+          const size = view.getUint32(at);
+          const type = String.fromCharCode(...file.subarray(at + 4, at + 8));
+          out.push({ type, start: at, end: at + size, parents });
+          if (type in CONTAINERS)
+            walk(at + 8 + (CONTAINERS[type] ?? 0), at + size, [...parents, at]);
+          at += size;
+        }
+      };
+      walk(0, file.length, []);
+      return out;
+    };
+    /** The file with `extra` bytes appended inside the first `type` box (`nth` of them), parents grown. */
+    const pad = (file: Uint8Array, type: string, extra: Uint8Array, nth = 0) => {
+      const target = boxes(file).filter((b) => b.type === type)[nth];
+      if (!target) throw new Error(`no ${type}`);
+      const out = new Uint8Array(file.length + extra.length);
+      out.set(file.subarray(0, target.end));
+      out.set(extra, target.end);
+      out.set(file.subarray(target.end), target.end + extra.length);
+      const v = new DataView(out.buffer);
+      for (const at of [...target.parents, target.start])
+        v.setUint32(at, v.getUint32(at) + extra.length);
+      // Chunk offsets point into mdat, which moved: shift them too.
+      for (const b of boxes(out).filter((x) => x.type === 'stco')) {
+        const n = v.getUint32(b.start + 12);
+        for (let i = 0; i < n; i++) {
+          const at = b.start + 16 + 4 * i;
+          v.setUint32(at, v.getUint32(at) + extra.length);
+        }
+      }
+      return out;
+    };
+    const file = await makeMp4({ seconds: 2, bFrames: true });
+    const present = new Set(boxes(file).map((b) => b.type));
+    const four = new Uint8Array([0x53, 0x45, 0x43, 0x52]); // "SECR"
+    // The unpadded file passes, so each refusal below is down to the padding.
+    expect(reason(() => verifyMp4Header(file, file.length))).toBe('ok');
+    const checked: string[] = [];
+    for (const type of [
+      'mvhd',
+      'tkhd',
+      'mdhd',
+      'hdlr',
+      'vmhd',
+      'smhd',
+      'url ',
+      'avcC',
+      'btrt',
+      'pasp',
+      'esds',
+      'stts',
+      'ctts',
+      'cslg',
+      'stsc',
+      'stsz',
+      'stco',
+      'stss',
+      'sgpd',
+      'sbgp',
+      'elst',
+    ]) {
+      if (!present.has(type)) continue;
+      checked.push(type);
+      const padded = pad(file, type, four);
+      const err = (() => {
+        try {
+          verifyMp4Header(padded, padded.length);
+          return 'accepted';
+        } catch (e) {
+          return e instanceof Mp4Error ? `${e.reason}: ${e.detail ?? ''}` : String(e);
+        }
+      })();
+      // The handler name is free text, so extra printable bytes there are a longer name;
+      // non-printable ones are refused as before.
+      expect(err, type).toMatch(type === 'hdlr' ? /has_metadata: handler name/ : /^has_metadata: /);
+    }
+    // Most of them are in every file the uploader makes.
+    expect(checked).toEqual(
+      expect.arrayContaining([
+        'mvhd',
+        'tkhd',
+        'mdhd',
+        'avcC',
+        'esds',
+        'stts',
+        'ctts',
+        'cslg',
+        'stsz',
+        'stco',
+        'stss',
+      ]),
+    );
+  });
+
+  it('refuses a data reference to another place and a filled encoder-name field', async () => {
+    const file = await makeMp4({ seconds: 2 });
+    const url = indexOf(file, 'url ');
+    const local = file.slice();
+    local[url + 11] = 0; // flags 0: "the media is somewhere else"
+    expect(detailOf(() => verifyMp4Header(local, local.length))).toBe('url flags');
+    const avc1 = indexOf(file, 'avc1', indexOf(file, 'stsd'));
+    const named = file.slice();
+    named[avc1 + 8 + 43 + 20] = 0x41; // a byte after the encoder name, in its padding
+    expect(detailOf(() => verifyMp4Header(named, named.length))).toBe('encoder name');
+  });
+
   it('refuses descriptive metadata and real timestamps', async () => {
     const titled = await makeMp4({ title: 'SENTINEL-LOCATION' });
     expect(reason(() => verifyMp4Header(titled, titled.length))).toBe('has_metadata');

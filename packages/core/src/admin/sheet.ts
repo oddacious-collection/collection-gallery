@@ -52,7 +52,13 @@ import {
 } from './items.ts';
 import {
   DESCRIPTION_MAX,
+  IdList,
+  ItemCreate,
+  ItemUpdate,
+  MAX_CATEGORIES_PER_ITEM,
+  MAX_TAGS_PER_ITEM,
   TAG_NAME_MAX,
+  TagNames,
   TITLE_MAX,
   type ItemCreateInput,
   type ItemUpdateInput,
@@ -217,19 +223,55 @@ function parseBool(s: string): boolean | null {
   return null;
 }
 
+/**
+ * A calendar date that really exists: Date.parse rolls "2024-02-30" over to
+ * 1 March, so the date is checked by reading it back.
+ */
+function realDate(t: string): boolean {
+  const ms = Date.parse(`${t}T00:00:00Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === t;
+}
+
 function parseDateTime(s: string): string | null | 'bad' {
   const t = s.trim();
   if (t === '') return null;
-  const ms = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(t) ? `${t}T00:00:00Z` : t);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return realDate(t) ? `${t}T00:00:00.000Z` : 'bad';
+  const day = /^(\d{4}-\d{2}-\d{2})T/.exec(t)?.[1];
+  if (day && !realDate(day)) return 'bad';
+  const ms = Date.parse(t);
   return Number.isNaN(ms) ? 'bad' : new Date(ms).toISOString();
 }
 
 function parseDate(s: string): string | null | 'bad' {
   const t = s.trim();
   if (t === '') return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(t) && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))) return t;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return realDate(t) ? t : 'bad';
   const ms = Date.parse(t);
   return Number.isNaN(ms) ? 'bad' : new Date(ms).toISOString().slice(0, 10);
+}
+
+/** The editor's own checks (D-71: "the same schemas as the editor"), as row errors. */
+function editorChecks(wanted: Wanted, isNew: boolean, title: string): string[] {
+  const errors: string[] = [];
+  const parsed = isNew
+    ? ItemCreate.safeParse({ ...wanted.patch, title })
+    : ItemUpdate.safeParse(wanted.patch);
+  if (!parsed.success) {
+    for (const issue of parsed.error.issues) {
+      const field = String(issue.path[0] ?? 'a value');
+      errors.push(`${field} is not valid (${issue.message})`);
+    }
+  }
+  if (wanted.tagNames && !TagNames.safeParse(wanted.tagNames).success) {
+    errors.push(`at most ${MAX_TAGS_PER_ITEM} tags, each up to ${TAG_NAME_MAX} characters`);
+  }
+  if (
+    wanted.categoryIds &&
+    !IdList(MAX_CATEGORIES_PER_ITEM).safeParse(wanted.categoryIds).success
+  ) {
+    errors.push(`at most ${MAX_CATEGORIES_PER_ITEM} categories`);
+  }
+  return errors;
 }
 
 function parsePrice(s: string): number | null | 'bad' {
@@ -451,6 +493,9 @@ export async function processSheetRows(
     const title =
       (planned.wanted.patch.title ?? current?.title ?? cellText(row.cells.title).trim()) ||
       '(no title)';
+    // Anything the save would refuse is an error in the preview, so a row
+    // never fails half way through being applied.
+    if (planned.errors.length === 0) errors.push(...editorChecks(planned.wanted, !current, title));
     const action: SheetRowResult['action'] = errors.length
       ? 'error'
       : !current
@@ -491,12 +536,19 @@ export async function processSheetRows(
       } catch (err) {
         if (!(err instanceof DomainError) && !(err instanceof z.ZodError)) throw err;
         result.applied = false;
+        // A new item created before the error is reported with its ID, so the
+        // owner can put the ID in the row instead of creating it again.
+        const partly =
+          !current && result.itemId
+            ? `the item was created (ID ${result.itemId}: put it in the row before loading the file again), but `
+            : '';
         result.errors.push(
-          err instanceof DomainError
-            ? err.code === 'slug_taken'
-              ? 'that URL name is used by another item'
-              : `${err.code.replace(/_/g, ' ')}${Array.isArray(err.details['reasons']) ? `: ${(err.details['reasons'] as string[]).join(', ')}` : ''}`
-            : 'a value is not valid',
+          partly +
+            (err instanceof DomainError
+              ? err.code === 'slug_taken'
+                ? 'that URL name is used by another item'
+                : `${err.code.replace(/_/g, ' ')}${Array.isArray(err.details['reasons']) ? `: ${(err.details['reasons'] as string[]).join(', ')}` : ''}`
+              : 'a value is not valid'),
         );
       }
     }

@@ -153,7 +153,12 @@ export async function readZipEntry(src: RandomAccess, entry: ZipEntry): Promise<
   }
   const header = await src.read(entry.localHeaderOffset, 30);
   if (u32(header, 0) !== 0x04034b50) throw new ZipError('damaged', entry.name);
-  const start = entry.localHeaderOffset + 30 + u16(header, 26) + u16(header, 28);
+  // The entry's own header must name the same file as the directory: a zip
+  // can't make one name read another entry's bytes.
+  const nameLen = u16(header, 26);
+  const localName = await src.read(entry.localHeaderOffset + 30, nameLen);
+  if (utf8.decode(localName) !== entry.name) throw new ZipError('damaged', entry.name);
+  const start = entry.localHeaderOffset + 30 + nameLen + u16(header, 28);
   if (start + entry.compressedSize > src.size) throw new ZipError('damaged', entry.name);
   const raw = await src.read(start, entry.compressedSize);
   let out: Uint8Array;
