@@ -23,11 +23,14 @@ Kickoff approved 2026-11-27 with the recommended answers (D-69 to D-72): import 
 
 **Blocked (2026-11-28): GitHub suspended the `oddacious-collection` account** right after step 8 was pushed (PR #52). GitHub gave no reason and sent no email; the owner can't sign in and has appealed through the "Unable to sign in" support form. The repository 404s publicly, and CI, deploys, the scheduled scans and the weekly `backup:verify` Action are stopped. Not affected: staging (steps 1 to 7) and the nightly backup Worker to B2, which run on Cloudflare (D-47). Step 8 is on the local `m2-tests` branch; CI's checks were run locally instead (all except CodeQL, gitleaks and the Chromium e2e project, which need GitHub or a Chromium download) and it waits for CI and merge once the account is back. Step 8 changes only tests and a console warning, so the exit test can run on staging as it is.
 
+The suspension also locked the owner out of admin and all of staging, because GitHub was the only Access login method. **D-74 (owner decision 2026-11-29):** Google is added as a second login method, same single-email policy, passkey and 2-Step Verification on the Google account; setup steps are in `docs/runbooks/access-setup.md` ("Second login method: Google"). Docs only, no code change; committed locally on `m2-tests`.
+
 ### Owner tasks for M2
 
 - [ ] Keep the original Instagram export zip and tell Claude where it is.
 - [ ] Review the import plan file (step 2), especially uncertain titles.
 - [ ] Run the import from the desktop on staging (step 9), then the exit test.
+- [ ] Add Google as a second Access login method (D-74, `docs/runbooks/access-setup.md`), so staging can be reached while GitHub is suspended.
 
 ## Design milestone (complete 2026-11-27; before M2, owner request)
 
