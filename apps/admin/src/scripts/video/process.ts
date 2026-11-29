@@ -20,6 +20,7 @@ import {
   Input,
   Mp4OutputFormat,
   Output,
+  Quality,
   canEncodeAudio,
   type InputVideoTrack,
 } from 'mediabunny';
@@ -28,6 +29,7 @@ import {
   VIDEO_MAX_DURATION_S,
   VIDEO_MAX_LONG_EDGE,
   VIDEO_MAX_SHORT_EDGE,
+  encoderTuning,
   verifyMp4Header,
   type Mp4Info,
 } from '@cg/core/media';
@@ -185,9 +187,10 @@ export async function convertVideo(
   const ratio = (size.width * size.height) / (1920 * 1080);
   const sourceBps = (src.file.size * 8) / src.durationS;
   const capBps = (MAX_FILE_BYTES * 8) / length - AUDIO_BPS;
-  const bitrate = Math.round(
-    Math.max(500_000, Math.min(BITRATE[which] * Math.max(ratio, 0.25), sourceBps * 1.1, capBps)),
-  );
+  // Firefox's encoder starves parts of a clip unless it gets more data (D-75).
+  const tuning = encoderTuning(navigator.userAgent);
+  const wanted = Math.min(BITRATE[which] * Math.max(ratio, 0.25), sourceBps * 1.1);
+  const bitrate = Math.round(Math.max(500_000, Math.min(wanted * tuning.bitrateFactor, capBps)));
   const trimStart = choices.start > 0.05;
   const keepAudio = src.hasAudio && !choices.removeAudio;
   if (keepAudio && trimStart && !(await canEncodeAudio('aac', { bitrate: AUDIO_BPS }))) {
@@ -204,7 +207,7 @@ export async function convertVideo(
       codec: 'avc',
       ...size,
       fit: 'contain',
-      bitrate,
+      quality: new Quality({ bitrate, bitrateMode: tuning.bitrateMode }),
       forceTranscode: true,
       allowRotationMetadata: false,
     },

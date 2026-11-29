@@ -67,3 +67,4 @@ export {
   type Captions,
   type CaptionsErrorReason,
 } from './vtt.ts';
+export { encoderTuning, type EncoderTuning } from './encoders.ts';
