@@ -21,7 +21,7 @@ import { items, media } from '../db/schema.ts';
 import { IMPORT_KEY_PATTERN } from '../import/instagram.ts';
 import { PostAction, TitleConfidence } from '../import/plan.ts';
 import { createItem } from './items.ts';
-import { DESCRIPTION_MAX, TAG_NAME_MAX, TITLE_MAX } from './validation.ts';
+import { DESCRIPTION_MAX, TAG_NAME_MAX, TITLE_MAX, singleLine } from './validation.ts';
 
 export const SOURCE_HASH_PATTERN = /^[0-9a-f]{64}$/;
 
@@ -46,7 +46,7 @@ export type ImportReview = z.infer<typeof ImportReview>;
 
 export const ImportedItem = z.strictObject({
   importKey: z.string().regex(IMPORT_KEY_PATTERN),
-  title: z.string().trim().min(1).max(TITLE_MAX),
+  title: singleLine(TITLE_MAX),
   description: z.string().max(DESCRIPTION_MAX),
   postedAt: z.iso.datetime({ offset: false }),
   sourceCaption: z.string().max(10_000),

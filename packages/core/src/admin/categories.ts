@@ -16,12 +16,13 @@ import { SLUG_MAX_LENGTH, SLUG_PATTERN, slugify, uniqueSlug } from '../slug.ts';
 import { audit, run, type Db, type Op } from './db-util.ts';
 import { DomainError } from './domain-error.ts';
 import { reindexCategoryOps } from './search-index.ts';
+import { singleLine } from './validation.ts';
 
 export type CategoryRow = typeof categories.$inferSelect;
 
 const id = z.string().min(1).max(32);
 const fields = {
-  name: z.string().trim().min(1).max(100),
+  name: singleLine(100),
   slug: z.string().max(SLUG_MAX_LENGTH).regex(SLUG_PATTERN),
   description: z.string().max(5_000),
   defaultLicense: z.enum(LICENSES).nullable(),

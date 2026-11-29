@@ -243,11 +243,15 @@ The owner's rule: **no reply means the recommendation is accepted.** These becom
   - No dedicated "age of the object" field. Eras (contemporary, vintage, antique, antiquity) can be tags.
 - **3 (same name in two categories):** one box, not two. It's the same item. _Proposed:_ fields are defined once and shared, each category picks which fields apply, and an item shows each field once. Waiting on the owner.
 - **4 (wishlist photos):** a photo only if the owner wants one, and someone else's photo must never reach a post. The owner suggested making a new post and deleting the wishlist entry. _Proposed:_ "I got it" makes a new draft with the text and fields copied but **no photos**, and moves the wishlist entry to the trash. Waiting on the owner.
-- **5 (views):** the question wasn't clear; re-asked with examples.
+- **5 (views):** all four: Feed, Grid, List and Masonry. The defaults stay as they are.
 - **6 (filters):**
   - Visitors can pick several categories.
   - Re-asked with examples: two tags ("both" or "either"), the date range, and filtering by public custom fields. The owner sees no reason against filtering by public fields.
-- **8 (shuffle):** explained. The random pick works without JavaScript, from the server. JavaScript only adds "no repeats" and the spin.
+- **8 (shuffle):** the random pick works without JavaScript, from the server. The owner asked whether simple cookies would be better for "no repeats".
+  - _Recommended: no cookies._ They would break the "no cookies on the public site" rule (invariant 3), and could need a cookie notice.
+  - _Recommended instead:_ a **shuffle code in the address**, e.g. `/shuffle/k7q2?n=5`. Each "Shuffle" press picks a new random code, and the server works out the same shuffled order from it every time. So there are no repeats until everything has been shown, even after a reload and even without JavaScript. Nothing is stored anywhere. The code identifies a shuffle, not a visitor, and a shared link shows the recipient the same order.
+  - This amends PUB-09's "in memory only". Waiting on the owner.
+- **Tags (2026-11-29):** words in Latin-alphabet languages only, no emoji, no Hindi. This has been built: tag names allow Latin letters with accents, digits, spaces and `- ' ’ & . / ( ) +`, and need a letter or digit. Anything else is refused with a message, never dropped silently. Titles, category names and tags refuse invisible characters.
 - **10 (admin value filters):** both. Filter by purchase price from M3; estimated value joins it in M6, when estimates can be entered.
 - **11 (bulk):**
   - Bulk actions apply to the ticked items only; there's no "all matching" option.

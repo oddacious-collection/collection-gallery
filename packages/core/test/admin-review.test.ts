@@ -205,6 +205,15 @@ describe('hashtag rules (D-62 (3))', () => {
     expect((await hashtagOverview(env.DB, { q: word })).rows[0]?.categoryId).toBeNull();
     expect((await getItem(env.DB, ids[0] ?? '')).categoryIds).toContain(cat);
   });
+
+  it('refuses a rule whose tag isn’t a valid tag name', async () => {
+    await expect(
+      setHashtagRule(env.DB, { hashtag: 'ants', categoryId: null, tagName: '🐜' }, ACTOR),
+    ).rejects.toThrow();
+    await expect(
+      setHashtagRule(env.DB, { hashtag: 'ants', categoryId: null, tagName: 'Ants' }, ACTOR),
+    ).resolves.toBeUndefined();
+  });
 });
 
 describe('bulk actions', () => {

@@ -187,6 +187,8 @@ describe('titles and import keys', () => {
       'Glass plate X-ray of a bullet in the shoulder, 1912',
     );
     expect(fallbackTitle('#onlytags #here', 1_700_000_000)).toBe('Instagram post 2023-11-14');
+    // Instagram's invisible separators become spaces (titles can't contain them).
+    expect(fallbackTitle('Pyrite⁣cube​ on matrix', 1)).toBe('Pyrite cube on matrix');
   });
 
   it('builds import keys in the stored form', () => {

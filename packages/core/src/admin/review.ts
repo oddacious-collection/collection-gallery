@@ -34,6 +34,7 @@ import {
   MAX_CATEGORIES_PER_ITEM,
   TAG_NAME_MAX,
   TITLE_MAX,
+  TagName,
   TagNames,
 } from './validation.ts';
 
@@ -256,12 +257,14 @@ export const HashtagRule = z.strictObject({
     .transform((s) => s.replace(/^#/, '').toLowerCase())
     .pipe(z.string().min(1).max(100)),
   categoryId: z.string().regex(ULID_PATTERN).nullable(),
+  // Empty means no tag; otherwise the same rules as any tag name.
   tagName: z
     .string()
     .trim()
     .max(TAG_NAME_MAX)
     .nullable()
-    .transform((s) => (s ? s : null)),
+    .transform((s) => (s ? s : null))
+    .pipe(TagName.nullable()),
 });
 export type HashtagRuleInput = z.input<typeof HashtagRule>;
 

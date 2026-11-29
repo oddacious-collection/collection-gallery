@@ -319,6 +319,9 @@ export function cleanCaption(raw: string, edits: Array<{ remove: string }> = [])
  */
 export function fallbackTitle(caption: string, timestamp: number): string {
   const words = fixMojibake(caption)
+    // Invisible characters (Instagram uses some as line breaks) become spaces:
+    // titles can't contain them. The emoji joiner stays.
+    .replace(/[\p{Cc}\p{Cf}]/gu, (c) => (c === '‍' ? c : ' '))
     .replace(/#[^\s#]*/g, '')
     .replace(/@[A-Za-z0-9._]+/g, '')
     .split(/\s+/)
