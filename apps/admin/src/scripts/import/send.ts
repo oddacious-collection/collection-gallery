@@ -29,6 +29,10 @@ export async function send(
   body: BodyInit,
   contentType = 'application/json',
 ): Promise<Record<string, unknown>> {
+  // After a lost response the server may have done the work already: a
+  // finish then answers 404 (the upload is used up), which must not read as
+  // "nothing was added".
+  let uncertain = false;
   for (let attempt = 1; ; attempt++) {
     let res: Response;
     try {
@@ -41,13 +45,20 @@ export async function send(
     } catch {
       if (attempt >= RETRIES) throw new SendError('Network error. Check the connection.');
       await new Promise((r) => setTimeout(r, 1500 * attempt));
+      uncertain = true;
       continue;
     }
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (res.ok) return data;
     if (res.status >= 500 && attempt < RETRIES) {
       await new Promise((r) => setTimeout(r, 1500 * attempt));
+      uncertain = true;
       continue;
+    }
+    if (uncertain && method === 'POST' && res.status === 404) {
+      throw new SendError(
+        'The connection dropped while this was being sent, so it may have been added after all. Run the import again: it skips anything already there.',
+      );
     }
     throw new SendError(serverMessage(res.status, data));
   }

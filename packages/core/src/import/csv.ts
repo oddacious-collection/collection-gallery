@@ -4,14 +4,15 @@
  * ends; a UTF-8 byte-order mark so Excel reads accents correctly.
  *
  * Formula safety (OWASP CSV injection): a cell that starts with `=`, `+`, `-`,
- * `@`, a tab or a carriage return gets a leading `'` on export, so no
+ * `@`, a tab or a carriage return (or the full-width `＝ ＋ － ＠`, which some
+ * spreadsheets read as formulas too) gets a leading `'` on export, so no
  * spreadsheet runs it; import removes that `'` again, so the round trip keeps
  * the text exactly.
  *
  * The reader is a single linear pass (no backtracking regexes).
  */
 
-const FORMULA_START = new Set(['=', '+', '-', '@', '\t', '\r']);
+const FORMULA_START = new Set(['=', '+', '-', '@', '\t', '\r', '＝', '＋', '－', '＠']);
 
 /** How many `'` the text starts with, and whether a formula character follows them. */
 function leadingQuotes(value: string): { quotes: number; formula: boolean } {

@@ -26,7 +26,7 @@ export * from './import.ts';
 export * from './review.ts';
 export * from './sheet.ts';
 export * from './archive.ts';
-export { api, json, readJson, MAX_JSON_BYTES } from './http.ts';
+export { api, json, readBody, readJson, MAX_JSON_BYTES } from './http.ts';
 export { DomainError, type DomainErrorCode } from './domain-error.ts';
 export {
   ItemCreate,

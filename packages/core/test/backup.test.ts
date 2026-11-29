@@ -11,6 +11,8 @@ import {
   isRetryable,
   retryPolicy,
   alertText,
+  ExportTooLargeError,
+  MAX_EXPORT_BYTES,
   exportDatabase,
   exportableTables,
   gunzip,
@@ -162,6 +164,14 @@ describe('database export', () => {
     expect(items?.rows.some((r) => r[titleCol] === 'Exported item')).toBe(true);
     expect(parseExport(JSON.stringify(data)).exportedAt).toBe('2026-12-01T03:30:00.000Z');
     expect(() => parseExport('{"format":"other"}')).toThrow();
+  });
+
+  it('stops with a clear error when the export would be too large to build in memory', async () => {
+    await createItem(env.DB, { title: 'A'.repeat(200) }, ACTOR);
+    await expect(exportDatabase(env.DB, new Date(), 100)).rejects.toBeInstanceOf(
+      ExportTooLargeError,
+    );
+    expect(MAX_EXPORT_BYTES).toBeGreaterThanOrEqual(16 * 1024 * 1024);
   });
 });
 

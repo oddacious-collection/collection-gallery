@@ -42,6 +42,10 @@ async function request(
   body: BodyInit,
   contentType: string,
 ): Promise<Record<string, unknown>> {
+  // After a lost response the server may have done the work already: a
+  // finish then answers 404 (the upload is used up), which must not read as
+  // "nothing was added".
+  let uncertain = false;
   for (let attempt = 1; ; attempt++) {
     let res: Response;
     try {
@@ -55,13 +59,20 @@ async function request(
       if (attempt >= RETRIES)
         throw new UploadError('Network error. Check your connection and try again.');
       await new Promise((r) => setTimeout(r, 1000 * attempt));
+      uncertain = true;
       continue;
     }
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (res.ok) return data;
     if (res.status >= 500 && attempt < RETRIES) {
       await new Promise((r) => setTimeout(r, 1000 * attempt));
+      uncertain = true;
       continue;
+    }
+    if (uncertain && method === 'POST' && res.status === 404) {
+      throw new UploadError(
+        'The connection dropped while this was being sent, so it may have been added after all. Reload the page and check before trying again.',
+      );
     }
     throw new UploadError(serverMessage(res.status, data));
   }

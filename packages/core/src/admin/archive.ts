@@ -339,7 +339,8 @@ export function archivePartStream(
   bucket: R2Bucket,
   plan: ArchivePlan,
   n: number,
-  opts: { siteName: string; now?: Date },
+  /** `database`: part 1's database.json, if already built (so a failure can be answered plainly). */
+  opts: { siteName: string; now?: Date; database?: string },
 ): ReadableStream<Uint8Array> {
   const part = plan.parts.find((p) => p.n === n);
   if (!part) throw new DomainError('not_found', { part: n });
@@ -371,7 +372,10 @@ export function archivePartStream(
       if (n === 1) {
         await addText('README.txt', readme(plan, opts.siteName));
         await addText('manifest.json', manifest(plan));
-        await addText('database.json', JSON.stringify(await exportDatabase(d1, now)));
+        await addText(
+          'database.json',
+          opts.database ?? JSON.stringify(await exportDatabase(d1, now)),
+        );
       }
       const missing: string[] = [];
       for (const f of part.files) {

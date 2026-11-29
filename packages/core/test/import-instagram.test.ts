@@ -133,6 +133,27 @@ describe('captions (D-42, D-62)', () => {
     expect(hashtagsIn('C# and a#b are not hashtags, #real is')).toEqual(['real']);
   });
 
+  it('keeps emoji and combining marks inside a hashtag', () => {
+    expect(hashtagsIn('Look #ant🐜hill and #👍🏽 and #❤️meteorites')).toEqual([
+      'ant🐜hill',
+      '👍🏽',
+      '❤️meteorites',
+    ]);
+    // Hindi, and an accent written as e + combining acute: not cut short.
+    expect(hashtagsIn('#पत्थर #café #rock')).toEqual(['पत्थर', 'café', 'rock']);
+    // A keycap is not a hashtag; one right after an emoji is.
+    expect(hashtagsIn('#️⃣ 1️⃣ 🐜#ant')).toEqual(['ant']);
+    const c = cleanCaption('An #ant🐜hill by the road.\n#rocks');
+    expect(c.description).toBe('An ant🐜hill by the road.');
+    expect(c.hashtags).toEqual(['ant🐜hill', 'rocks']);
+  });
+
+  it('removes an @handle right after an emoji', () => {
+    const c = cleanCaption('Photo 📷@someone.');
+    expect(c.description).toBe('Photo 📷.');
+    expect(c.mentionsRemoved).toBe(1);
+  });
+
   it('removes @handles, tidying the spaces they leave', () => {
     const c = cleanCaption('Thanks to @alaskapicker for these. From @artemmortis.\n#clown');
     expect(c.description).toBe('Thanks to for these. From.');

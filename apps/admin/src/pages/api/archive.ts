@@ -8,6 +8,7 @@ import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
 import { z } from 'zod';
 import { actorOf, archivePartStream, planArchive, recordArchiveDownload } from '@cg/core/admin';
+import { ExportTooLargeError, exportDatabase } from '@cg/core/backup';
 
 const Query = z.strictObject({
   part: z.coerce.number().int().min(1).max(1000),
@@ -36,6 +37,21 @@ export const GET: APIRoute = async ({ url, request }) => {
   }
   if (q.data.part > plan.parts.length) return text(404, 'There is no such part.');
 
+  // Part 1 carries the database: build it first, so a database too large to
+  // build in memory gets a clear answer instead of a broken download.
+  let database: string | undefined;
+  if (q.data.part === 1) {
+    try {
+      database = JSON.stringify(await exportDatabase(env.DB));
+    } catch (err) {
+      if (!(err instanceof ExportTooLargeError)) throw err;
+      return text(
+        507,
+        'The database has grown too large to put in the archive in one go. The files in the other parts are fine. This needs a code change (a streamed export): tell Claude.',
+      );
+    }
+  }
+
   await recordArchiveDownload(env.DB, plan, q.data.part, actorOf(request));
   const stamp = plan.at.slice(0, 10);
   const name =
@@ -45,6 +61,7 @@ export const GET: APIRoute = async ({ url, request }) => {
   return new Response(
     archivePartStream(env.DB, env.MEDIA_PRIVATE, plan, q.data.part, {
       siteName: `${env.OWNER_NAME}'s collection`,
+      ...(database === undefined ? {} : { database }),
     }),
     {
       headers: {

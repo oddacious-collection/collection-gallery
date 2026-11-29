@@ -171,26 +171,58 @@ export interface CleanedCaption {
 }
 
 const TAG_MAX = 50;
-const isTagChar = (c: string) => /[\p{L}\p{N}_]/u.test(c);
+/**
+ * A character a hashtag can contain, as Instagram's are: letters with their
+ * combining marks (so Hindi or decomposed accents aren't cut short), digits,
+ * `_`, and emoji with their skin tones, joiners and variation selectors.
+ * Takes one code point (emoji are two UTF-16 units).
+ */
+const TAG_CHAR = /^(?:[\p{L}\p{M}\p{N}_\p{Extended_Pictographic}\p{Emoji_Modifier}]|‍|️)$/u;
+const isTagChar = (c: string) => TAG_CHAR.test(c);
+/** A hashtag needs at least one letter, digit or emoji (not just marks, as in a keycap #️⃣). */
+const TAG_CORE = /[\p{L}\p{N}\p{Extended_Pictographic}]/u;
 const isDigits = (s: string) => /^\d+$/.test(s);
+const isHashtagWord = (w: string) => w !== '' && !isDigits(w) && TAG_CORE.test(w);
 /** A whitespace-separated token that is only a hashtag (plus trailing punctuation). */
 const tagToken = (t: string) => /^#[^\s#]*[.,!]*$/.test(t) && !/^#\d+[.,!]*$/.test(t);
 const fillerToken = (t: string) => t === '' || /^[.•·\-_]+$/.test(t);
+
+/** The whole code point that ends just before UTF-16 index `i` ('' at the start). */
+function charBefore(text: string, i: number): string {
+  if (i <= 0) return '';
+  const low = text.charCodeAt(i - 1);
+  return low >= 0xdc00 && low <= 0xdfff && i >= 2 ? text.slice(i - 2, i) : (text[i - 1] ?? '');
+}
+
+/** A letter, mark, digit or `_`: a `#` or `@` right after one is inside a word (C#, a@b.com). */
+const isWordChar = (c: string) => /^[\p{L}\p{M}\p{N}_]$/u.test(c);
+
+/** A `#` at `i` that starts a hashtag (not inside a word): its word, and where it ends. */
+function hashtagAt(text: string, i: number): { word: string; end: number } | null {
+  if (text[i] !== '#' || isWordChar(charBefore(text, i))) return null;
+  let j = i + 1;
+  while (j < text.length) {
+    const c = String.fromCodePoint(text.codePointAt(j) ?? 0);
+    if (!isTagChar(c)) break;
+    j += c.length;
+  }
+  const word = text.slice(i + 1, j);
+  return isHashtagWord(word) ? { word, end: j } : null;
+}
 
 /** Hashtags anywhere in the text, in order, lower case, without duplicates. */
 export function hashtagsIn(text: string): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   for (let i = 0; i < text.length; i++) {
-    if (text[i] !== '#' || (i > 0 && isTagChar(text[i - 1] ?? ''))) continue;
-    let j = i + 1;
-    while (j < text.length && isTagChar(text[j] ?? '')) j++;
-    const word = text.slice(i + 1, j).toLowerCase();
-    if (word && !isDigits(word) && word.length <= TAG_MAX && !seen.has(word)) {
+    const tag = hashtagAt(text, i);
+    if (!tag) continue;
+    const word = tag.word.toLowerCase();
+    if (word.length <= TAG_MAX && !seen.has(word)) {
       seen.add(word);
       out.push(word);
     }
-    i = j - 1;
+    i = tag.end - 1;
   }
   return out;
 }
@@ -240,14 +272,8 @@ export function cleanCaption(raw: string, edits: Array<{ remove: string }> = [])
   // 4. Inline hashtags become words; numbering stays.
   let out = '';
   for (let i = 0; i < text.length; i++) {
-    const ch = text[i] ?? '';
-    if (ch === '#' && !(i > 0 && isTagChar(text[i - 1] ?? ''))) {
-      let j = i + 1;
-      while (j < text.length && isTagChar(text[j] ?? '')) j++;
-      const word = text.slice(i + 1, j);
-      if (word && !isDigits(word)) continue; // drop the '#', keep the word
-    }
-    out += ch;
+    if (hashtagAt(text, i)) continue; // drop the '#', keep the word
+    out += text[i] ?? '';
   }
 
   // 5. @handles removed.
@@ -255,7 +281,9 @@ export function cleanCaption(raw: string, edits: Array<{ remove: string }> = [])
   let cleaned = '';
   for (let i = 0; i < out.length; i++) {
     const ch = out[i] ?? '';
-    if (ch === '@' && !(i > 0 && isTagChar(out[i - 1] ?? ''))) {
+    // Not after a letter or digit (an email address); an emoji right before
+    // a handle doesn't protect it.
+    if (ch === '@' && !isWordChar(charBefore(out, i))) {
       let j = i + 1;
       while (j < out.length && /[A-Za-z0-9._]/.test(out[j] ?? '')) j++;
       // A handle can't end with a dot: that's the sentence's full stop.

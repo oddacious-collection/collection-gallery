@@ -153,6 +153,12 @@ describe('tags', () => {
     expect((await getItem(env.DB, item.id)).tagNames).toEqual(['Meteorite']);
     expect(await count('tags')).toBe(2);
   });
+
+  it('refuses a tag name with “;” (it separates tags in the spreadsheet)', async () => {
+    const item = await createItem(env.DB, { title: 'Semicolon' }, ACTOR);
+    await expect(setItemTags(env.DB, item.id, ['iron; nickel'], ACTOR)).rejects.toThrow();
+    expect((await getItem(env.DB, item.id)).tagNames).toEqual([]);
+  });
 });
 
 describe('revisions (ADM-05)', () => {

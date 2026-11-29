@@ -66,7 +66,15 @@ export const TagNames = z
       .string()
       .trim()
       .transform((s) => s.replace(/\s+/g, ' '))
-      .pipe(z.string().min(1).max(TAG_NAME_MAX)),
+      .pipe(
+        z
+          .string()
+          .min(1)
+          .max(TAG_NAME_MAX)
+          // `;` separates tags in the spreadsheet (D-71): one in a name would
+          // split it in two on the way back.
+          .refine((s) => !s.includes(';'), 'A tag name can’t contain “;”.'),
+      ),
   )
   .max(MAX_TAGS_PER_ITEM);
 

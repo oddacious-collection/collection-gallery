@@ -33,7 +33,16 @@ Kickoff approved 2026-11-27 with the recommended answers (D-69 to D-72): import 
      - **Video check: every allowed box must be exactly the length its fields say** (M4 code): sample tables, edit lists, sample groups, `avcC`, `esds` (one ES descriptor, no URL), headers; `url ` must mean "in this file"; `colr` only the plain `nclx` form (no ICC profile); the encoder-name padding and `hdlr` reserved bytes must be zero. Nothing the uploader makes was affected (every video in the owner's archive and the seed video pass), but before this a crafted upload could hide bytes after an allowed box's fields.
      - The zip reader checks that each entry's own header names the same file as the directory; the spreadsheet page refuses files over 20 MB and encodes item links.
      - Tests for each (304 unit tests; WebKit e2e: 154 passed, 4 skipped).
-   - Left as follow-ups (low risk): a chunked admin request body is read whole before its size is checked (admin only); `database.json` is built in memory for the archive and the nightly backup, which will need a size check as revisions grow; within one spreadsheet batch, renaming item A from `x` to `y` and adding a new row with URL name `x` updates A (shown in the preview); a tag name containing `;` splits on a CSV round trip (shown in the preview); hashtags containing emoji are split; upload-start requests are retried after a network error (a re-run recovers); fullwidth formula characters aren't treated as formula starts.
+   - **Review follow-ups, fixed the same day:**
+     - **Admin request bodies** are counted as they arrive and stopped as soon as they go over the limit (`readBody`). This covers JSON and the photo, video and caption uploads, and a chunked body without a declared length.
+     - **The database export stops with a clear error past 24 MB** (`ExportTooLargeError`), long before a Worker's 128 MB runs out. That's the nightly backup and the archive, and today's database is well under 1 MB. The archive builds it before the download starts, so you'd get a plain message, not a broken zip. A streamed export would be needed if it ever gets there.
+     - **Tag names can't contain `;`**, because it separates tags in the spreadsheet.
+     - **Hashtags keep their emoji and combining marks** (`#ant🐜hill`, Hindi), and a keycap `#️⃣` isn't a hashtag. An @handle right after an emoji is still removed.
+     - **The full-width `＝ ＋ － ＠` are protected in CSV** like `= + - @`.
+     - **A finish request after a dropped connection.** When an upload's finish is retried and the server answers "not found", the work may already have been done. The message now says it may have been added (the importer: run again, it skips what's there), instead of "Nothing was added", which could lead to a duplicate.
+     - **Tests:** 313 unit tests. e2e now runs **all three browser projects locally**, because Chromium was installed for Playwright on 2026-11-29: 230 passed, 7 skipped (79 tests × Chromium, WebKit, iPhone WebKit).
+   - **Repository backup restore test (2026-11-29).** The OneDrive git bundle was cloned into an empty folder: same latest commit, same 314 files. `npm ci`, typecheck and the 304 unit tests of that commit all passed. So if GitHub never came back, the full history and a working project could be rebuilt from OneDrive alone. Refreshed after each commit.
+   - **Still a follow-up:** within one spreadsheet batch, renaming item A from `x` to `y` and adding a new row with URL name `x` updates A. The preview shows this.
 
 **Blocked (2026-11-28): GitHub suspended the `oddacious-collection` account** right after step 8 was pushed (PR #52). GitHub gave no reason and sent no email; the owner can't sign in and has appealed through the "Unable to sign in" support form. The repository 404s publicly, and CI, deploys, the scheduled scans and the weekly `backup:verify` Action are stopped. Not affected: staging (steps 1 to 7) and the nightly backup Worker to B2, which run on Cloudflare (D-47). Step 8 is on the local `m2-tests` branch; CI's checks were run locally instead (all except CodeQL, gitleaks and the Chromium e2e project, which need GitHub or a Chromium download) and it waits for CI and merge once the account is back. Step 8 changes only tests and a console warning, so the exit test can run on staging as it is.
 
@@ -85,6 +94,7 @@ The suspension also locked the owner out of admin and all of staging, because Gi
 - When GitHub is back: Claude pushes, CI runs, the PR is merged, staging deploys.
 - Then re-run the staging import, in any browser, to add the videos, and check that the report shows no new posts.
 - Review this summary.
+- Answer the M3 questions in `docs/M3-QUESTIONS.md` (12 choices, each with a recommendation).
 - Optional: the Google login (D-74).
 
 **Next:** M3, after the M2 review.

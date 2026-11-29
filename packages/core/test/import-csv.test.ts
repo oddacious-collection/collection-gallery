@@ -32,7 +32,18 @@ describe('CSV', () => {
   });
 
   it('protects cells a spreadsheet would run as formulas, and restores them on read', () => {
-    for (const bad of ['=SUM(A1:A2)', '+1', '-2', '@cmd', '\tx', '\rx']) {
+    for (const bad of [
+      '=SUM(A1:A2)',
+      '+1',
+      '-2',
+      '@cmd',
+      '\tx',
+      '\rx',
+      '＝1+1',
+      '＋1',
+      '－2',
+      '＠x',
+    ]) {
       expect(protectCell(bad)).toBe(`'${bad}`);
       expect(unprotectCell(protectCell(bad))).toBe(bad);
     }
