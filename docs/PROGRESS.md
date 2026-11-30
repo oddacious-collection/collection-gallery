@@ -61,22 +61,47 @@ The suspension also locked the owner out of admin and all of staging, because Gi
 - [ ] Run the import from the desktop on staging (step 9), then the exit test.
 - [ ] Add Google as a second Access login method (D-74, `docs/runbooks/access-setup.md`), so staging can be reached while GitHub is suspended. Postponed by the owner (2026-11-29).
 
-### M2 review summary (draft, 2026-11-29; final once the staging exit test is done)
+### M2 review summary (draft, 2026-11-29; final once the staging checks are done)
 
-**Built** (steps 1 to 8: PRs #44 to #51 merged; step 8 and the fixes since are on the local `m2-tests` branch until GitHub is back):
+**Where it stands:** all the code is done and reviewed. Two of the three exit criteria are met. The third, a re-run on staging, waits for GitHub: it needs the latest code deployed, and staging is reachable only with a GitHub login. Fill in the "Still to do" items below once it's done.
 
-- **Instagram importer** (`/import`): reads the export zip in the browser, piece by piece. Only the posts' captions, dates and media are read; never messages, comments, location or camera data. Every photo and video goes through the same pipelines as uploads (all metadata stripped). Posts become drafts, titled from the import plan. Re-running adds only what's missing, trashed drafts are left alone, and a trial run imports the first N posts.
-- **Review screens** (`/review`): imported drafts one at a time, with the plan's notes, hashtag suggestions and repeats; hashtag → category/tag rules; bulk publish / add a category / trash in the item list.
-- **Spreadsheet** (`/items/sheet`): every item as CSV or JSON, private fields included; edit it and load it back, with a preview of exactly what changes.
-- **Full archive** (`/archive`): every original file, caption file and document plus the database, as zip parts of at most 2 GB, streamed as they're built.
+**Built** (steps 1 to 8: PRs #44 to #51 merged; step 8 and everything since is on the local `m2-tests` branch until GitHub is back):
 
-**Exit criteria:**
+- **Instagram importer** (`/import`):
+  - It reads the export zip in the browser, piece by piece, so a multi-gigabyte export never has to fit in memory.
+  - Only the posts' captions, dates and media are read. It never reads messages, comments, location or camera data, and only files inside the export's `media/` folder.
+  - Every photo and video goes through the same checks as a normal upload, and all metadata is stripped.
+  - Posts become drafts, titled from the import plan. A re-run adds only what's missing, leaves trashed drafts alone, and can be a trial of the first N posts.
+- **Review screens** (`/review`):
+  - Imported drafts are shown one at a time, with the plan's notes, hashtag suggestions and repeats.
+  - Hashtag rules map a hashtag to a category or tag.
+  - The item list has bulk actions: publish, add a category, and trash.
+- **Spreadsheet** (`/items/sheet`): every item as CSV or JSON, private fields included. You edit it, load it back, and see a preview of exactly what will change before anything is saved.
+- **Full archive** (`/archive`): every original file, caption file and document, plus the database, as zip parts of at most 2 GB, built while they download.
+- **Hardening from the code review:**
+  - Admin requests are cut off as soon as they go over their size limit.
+  - The database export stops with a clear message past 24 MB. Today's database is under 1 MB.
+  - Tag names are Latin-alphabet words. Titles, category names and tags refuse invisible characters. Anything refused gets a message; nothing is dropped silently.
+
+**Exit criteria:** two of three met. The third is waiting on staging.
 
 | Criterion                                                          | Evidence                                                                                                                                                                                                                                                            |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The owner's real export imports as drafts, no duplicates on re-run | Photos: the full export on staging (2026-11-28) and a 20-post trial locally. Re-runs: the e2e test (adds nothing, completes a half-imported post) and the local trial. **Still to do on staging:** the re-run that adds the videos, which also shows no duplicates. |
 | CSV round trip works                                               | Owner, locally (2026-11-29): four changes in three items, previewed exactly and applied. Unit and e2e tests.                                                                                                                                                        |
 | Full archive downloads                                             | Owner, locally (2026-11-29): README, manifest, database, every item's photos and videos. Unit tests read every part back with a CRC-checking reader.                                                                                                                |
+
+**Tests** (run locally on 2026-11-29, because CI needs GitHub):
+
+- lint, typecheck, build and the bundle check pass;
+- 315 unit tests pass, including the privacy-leak suite, which now forbids every import key, source hash and hashtag-rule value, and checks that the spreadsheet and archive don't exist on the public host;
+- e2e in all three browser projects (Chromium, WebKit, iPhone WebKit): 230 passed, 7 skipped.
+
+**Still to do once GitHub is back:**
+
+- CI on the last commits, including CodeQL and gitleaks, which only run on GitHub; then merge.
+- The staging deploy, smoke test and ZAP scan.
+- The staging re-run that adds the videos (exit criterion 1).
 
 **Deviations:** D-69 to D-75 in §13:
 
@@ -91,17 +116,43 @@ The suspension also locked the owner out of admin and all of staging, because Gi
 - **B-frame videos:** some browsers' videos were refused because of the `cslg` box.
 - **Firefox videos:** blocky (D-75).
 - **Zod and Trusted Types:** Zod's speed-up check tripped Trusted Types.
-- **Code review:** the findings above, two of them privacy-related, are fixed.
+- **Code review:** two independent reviews of all of M2 found no leak to the public site. Their findings are fixed, two of them privacy-related: the importer could be pointed at files outside the posts, and unmatched caption edits could leave names in.
+- **Video check (M4 code):** a crafted upload could have hidden bytes after an allowed box. Nothing the uploader makes was affected.
+- **Silent tag drop:** a tag with no A–Z letter or digit was thrown away without a word. It's now refused with a message.
+
+**Known limits** (none of these block M2):
+
+- In one spreadsheet batch, renaming item A from `x` to `y` and adding a new row named `x` updates A instead of creating a new item. The preview shows this before anything is saved. I suggest fixing it in M3, alongside the other list work.
+- Past 24 MB, the database export would need to be streamed. That's thousands of items away.
+- The import e2e test has no videos, because Playwright's browsers can't encode H.264. The uploader tests and your real run cover them.
+
+**What happened during M2:** GitHub suspended the account on 2026-11-28, which stopped CI and deploys and locked you out of staging. Nothing was lost:
+
+- the nightly backup to Backblaze kept running on Cloudflare;
+- the code is committed locally and in a git bundle on OneDrive;
+- a restore test rebuilt a working project from the bundle alone.
 
 **New dependency:** `fflate` (zip reading and writing, D-72).
+
+**Decisions for you at the review:**
+
+- **Keep Google as a second login once GitHub is back (D-74)?** I recommend yes. The suspension showed that a single login provider can lock you out of your own site. It's free, and the only cost is protecting a second account with a passkey.
+- **The spreadsheet rename case above:** fix it in M3 (recommended), or now.
 
 **Owner follow-ups:**
 
 - When GitHub is back: Claude pushes, CI runs, the PR is merged, staging deploys.
 - Then re-run the staging import, in any browser, to add the videos, and check that the report shows no new posts.
 - Review this summary.
+- If you haven't finished it: the import plan review (step 2).
 - ~~Answer the M3 questions~~ Done 2026-11-29: all twelve answered in `docs/M3-QUESTIONS.md`; they go into §13 at the M3 kickoff.
 - Optional: the Google login (D-74).
+- Dependabot PR #30 and this week's small package updates, which Dependabot will propose once GitHub is back.
+
+**Carried into later milestones:**
+
+- **M3:** the twelve answered questions, including the shuffle code in the address, which amends PUB-09.
+- **M7:** move the real collection from staging to production with the restore tooling (D-69).
 
 **Next:** M3, after the M2 review.
 
