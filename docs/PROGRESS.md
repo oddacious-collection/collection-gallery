@@ -100,7 +100,7 @@ The suspension also locked the owner out of admin and all of staging, because Gi
 - When GitHub is back: Claude pushes, CI runs, the PR is merged, staging deploys.
 - Then re-run the staging import, in any browser, to add the videos, and check that the report shows no new posts.
 - Review this summary.
-- Answer the M3 questions in `docs/M3-QUESTIONS.md` (12 choices, each with a recommendation).
+- ~~Answer the M3 questions~~ Done 2026-11-29: all twelve answered in `docs/M3-QUESTIONS.md`; they go into §13 at the M3 kickoff.
 - Optional: the Google login (D-74).
 
 **Next:** M3, after the M2 review.

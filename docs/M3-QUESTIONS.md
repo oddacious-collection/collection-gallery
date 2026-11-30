@@ -1,4 +1,4 @@
-# M3 questions for the owner (draft, 2026-11-29)
+# M3 questions for the owner (answered, 2026-11-29)
 
 M3 is "Organization & discovery" (§12):
 
@@ -7,7 +7,7 @@ M3 is "Organization & discovery" (§12):
 
 These are the points where the requirements leave a real choice. Please answer them at the M2 review, before M3 starts.
 
-Each question comes with a recommendation, so "yes to the recommendation" is a fine answer. Your answers become decisions in §13. Nothing here changes a settled decision.
+**All twelve are answered (2026-11-29).** Each came with a recommendation, so "yes to the recommendation" was a fine answer. Your answers become decisions in §13. Nothing here changes a settled decision.
 
 **What exists already.** The database has tables for custom fields: seven types, private by default. Nothing reads or writes them yet. Tags can be added to and removed from an item. Bulk actions can publish, add a category and trash. The public lists have the Feed and Grid views, with newest first.
 
@@ -241,12 +241,15 @@ The owner's rule: **no reply means the recommendation is accepted.** These becom
   - Units: the owner writes the unit, so it goes in the field's name, e.g. "Weight (g)". Numbers stay sortable.
   - Several values: a book can have several authors.
   - No dedicated "age of the object" field. Eras (contemporary, vintage, antique, antiquity) can be tags.
-- **3 (same name in two categories):** one box, not two. It's the same item. _Proposed:_ fields are defined once and shared, each category picks which fields apply, and an item shows each field once. Waiting on the owner.
-- **4 (wishlist photos):** a photo only if the owner wants one, and someone else's photo must never reach a post. The owner suggested making a new post and deleting the wishlist entry. _Proposed:_ "I got it" makes a new draft with the text and fields copied but **no photos**, and moves the wishlist entry to the trash. Waiting on the owner.
+- **3 (same name in two categories):** one box, not two. It's the same item. **Accepted (2026-11-29):** fields are defined once and shared, each category picks which fields apply, and an item shows each field once.
+- **4 (wishlist photos):** a photo only if the owner wants one, and someone else's photo must never reach a post. The owner suggested making a new post and deleting the wishlist entry. **Accepted (2026-11-29):** "I got it" makes a new draft with the text and fields copied but **no photos**, and moves the wishlist entry to the trash.
 - **5 (views):** all four: Feed, Grid, List and Masonry. The defaults stay as they are.
 - **6 (filters):**
-  - Visitors can pick several categories.
-  - Re-asked with examples: two tags ("both" or "either"), the date range, and filtering by public custom fields. The owner sees no reason against filtering by public fields.
+  - Visitors can pick several categories; an item matches if it's in any of them.
+  - **Accepted (2026-11-29):**
+    - **Two tags** mean "both": picking more narrows the list.
+    - **The posted-date range** stays, as PUB-03 asks, month to month.
+    - **Public custom fields** can be filtered when they have a list of choices or are numbers. Private fields are never offered.
 - **8 (shuffle):** the random pick works without JavaScript, from the server. The owner asked whether simple cookies would be better for "no repeats".
   - _Recommended: no cookies._ They would break the "no cookies on the public site" rule (invariant 3), and could need a cookie notice.
   - _Recommended instead:_ a **shuffle code in the address**, e.g. `/shuffle/k7q2?n=5`. Each "Shuffle" press picks a new random code, and the server works out the same shuffled order from it every time. So there are no repeats until everything has been shown, even after a reload and even without JavaScript. Nothing is stored anywhere. The code identifies a shuffle, not a visitor, and a shared link shows the recipient the same order.
