@@ -12,6 +12,29 @@ import { PUBLIC } from './helpers.ts';
 
 const GIBEON = '/item/gibeon-iron-meteorite?in=meteorites';
 
+// Silence. The seeded clip has sound and the player loops, so the tests that
+// turn sound on beeped through the speakers on every local run. Volume 0 is
+// not `muted` (what the tests check). The one volumechange it fires is
+// stopped before the player's own listener, which would take it for the
+// visitor pressing mute.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    const create = Document.prototype.createElement;
+    Document.prototype.createElement = function (
+      this: Document,
+      tag: string,
+      options?: ElementCreationOptions,
+    ) {
+      const el = create.call(this, tag, options);
+      if (el instanceof HTMLMediaElement) {
+        el.addEventListener('volumechange', (e) => e.stopImmediatePropagation(), { once: true });
+        el.volume = 0;
+      }
+      return el;
+    } as typeof Document.prototype.createElement;
+  });
+});
+
 const playing = (video: Locator) =>
   video.evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0);
 const muted = (video: Locator) => video.evaluate((v: HTMLVideoElement) => v.muted);
