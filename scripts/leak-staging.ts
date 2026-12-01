@@ -31,7 +31,9 @@ const headers = {
   'CF-Access-Client-Id': env('CF_ACCESS_CLIENT_ID'),
   'CF-Access-Client-Secret': env('CF_ACCESS_CLIENT_SECRET'),
 };
-env('CLOUDFLARE_API_TOKEN');
+// CI authenticates wrangler with an API token. A local run (D-76) may use
+// the owner's own `wrangler login` instead.
+if (process.env['CI']) env('CLOUDFLARE_API_TOKEN');
 env('CLOUDFLARE_ACCOUNT_ID');
 const staging = { kind: 'staging' } as const;
 
