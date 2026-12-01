@@ -1,6 +1,37 @@
 # Progress
 
-## Status: M2 Import / export — kickoff approved 2026-11-27 (M1 complete 2026-11-25; M4 complete 2026-11-26; SBOM and scans D-67 and the design milestone D-68 done 2026-11-27).
+## Status: M2 review pending (owner exit test and two decisions); M3 kickoff drafted 2026-12-01. Deploys run from the owner's computer while GitHub is suspended (D-76). (M1 complete 2026-11-25; M4 complete 2026-11-26; SBOM and scans D-67 and the design milestone D-68 done 2026-11-27.)
+
+## M3 Organization & discovery (kickoff draft 2026-12-01, awaiting the owner's go-ahead and the M2 review)
+
+**Scope (§12):** PUB-02/03 layouts, filters and sorts; ADM-07 to ADM-12 (tags, custom fields, bulk, admin filters, wishlist, parting); PUB-09/10 Surprise me and shuffle. **Exit criteria:** all ACs pass; the leak suite covers the new fields.
+
+**Decided already:** the twelve M3 questions (answered 2026-11-29, `docs/M3-QUESTIONS.md`) are D-78 to D-86; the name rules from the same day are D-77.
+
+**Two questions before step 2:**
+
+- **A. Several values (e.g. several authors).** _Recommended:_ text fields get a "several values" option. The editor shows one box per value with "+ add another", lists show them joined ("Austen; Brontë"), and search and filters see each value. The alternative is one text box with values separated by "; ", which is simpler but each author isn't a separate value.
+- **B. Private notes.** Question 10 mentions searching "private notes", but items have no notes field. _Recommended:_ a built-in **Notes** box on every item (long text, admin-only, never public, in revisions, admin search and the spreadsheet). The alternative is an admin-only custom field "Notes" that each top-level category picks.
+
+**Not needed from the owner:** no accounts, DNS or payments. Optional: once step 3 is live, set up your fields (which categories use "Author", "Weight (g)" and so on) in the new editor.
+
+**Cost:** within the included D1 reads and Worker requests even at 5,000 items (filters and the shuffle read one list per request; admin search scans at most a few thousand rows). No new paid feature.
+
+### Plan (one local branch per step while GitHub is down; each deploys to staging per D-76 and gets a leak-suite run)
+
+1. [ ] Kickoff docs: D-77 to D-86, this plan.
+2. [ ] Custom field data (migration 0009): fields defined once with a retired flag; `category_fields` (category picks a field, inherited by subcategories); number (decimal), date (day, month or year precision) and several-values support per answer A; field values in revision snapshots; leak sentinels for an admin field, a retired public field and a value that no longer applies. Staging holds only the leak suite's one test field, so the table can be rebuilt safely.
+3. [ ] Field editor (ADM-08, D-78/79): define, rename, retire, change type (only when every value converts), make public (confirm with a count); each category picks its fields and their order. Item editor shows each applicable field once; values that no longer apply are kept, hidden, private. Spreadsheet (IMP-06) gains one column per field.
+4. [ ] Public custom fields: on the item page and in the public search index (PUB-04, PUB-08), re-indexed when a field changes visibility, is retired or a category's picks change. Leak suite: admin, retired and no-longer-applying values never appear.
+5. [ ] Tag manager (ADM-07, D-84): rename (old address redirects), merge (in each item's history), trash for 30 days with the daily purge; hashtag rules follow renames and merges.
+6. [ ] Admin list (ADM-10/11/12, D-80, D-85): every filter and sort from D-85, admin text search (a plain admin-only query, no second search index), the "missing alt text" report (ADM-03), the wishlist section and "I got it", open to parting.
+7. [ ] Bulk actions (ADM-09, D-85): add and remove tags and categories, set status, watermark and licence overrides (saved, effective in M5), trash; ticked items only, 50 per request.
+8. [ ] Public views (PUB-02, D-81): List and Masonry next to Feed and Grid; lazy images with no layout shift.
+9. [ ] Public filters and sorts (PUB-03, D-82): several categories (any) and tags (all), posted month range, public choice and number fields; the sorts including category grouping and "best match" on search; the tag list; all in the address.
+10. [ ] Surprise me and shuffle (PUB-09/10, D-83): `/shuffle/{code}`, seeded order over the scope's public URL names, no-JS path, rate limit, never cached, the spin.
+11. [ ] Desktop drag-and-drop for categories and photos (D-86); the buttons stay as the keyboard path.
+12. [ ] Tests: every AC as an automated test where feasible; e2e and axe for the new views, filters and admin screens; the leak suite covers every new field, list, filter option, tag-list entry and shuffle order (exit criterion).
+13. [ ] Owner exit test on staging and the M3 review.
 
 ## M2 Import / export (in progress)
 
