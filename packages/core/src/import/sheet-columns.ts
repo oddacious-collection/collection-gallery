@@ -15,6 +15,7 @@ export const SHEET_COLUMNS = [
   'purchase_price_usd',
   'purchase_date',
   'open_to_parting',
+  'notes',
   'categories',
   'tags',
   'source_caption',

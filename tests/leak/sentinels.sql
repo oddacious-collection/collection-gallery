@@ -82,11 +82,28 @@ INSERT OR IGNORE INTO media_variants (key, media_id, role, width, height, format
   ('0sentkey0000000000000000a3', '01SENTM0000000000000000001', 'og', 400, 300, 'image/jpeg', 1);
 
 -- ------------------------------------------------------------------ admin-only records of the PUBLIC item
-INSERT OR IGNORE INTO field_definitions (id, category_id, key, label, type, options, visibility, position) VALUES
-  ('01SENTF0000000000000000001', '01SENTC0000000000000000001', 'sentinel_admin_field',
-   'SENTINEL-SQL-ADMIN-FIELD-LABEL', 'text', NULL, 'admin', 0);
-INSERT OR IGNORE INTO item_field_values (item_id, field_id, value) VALUES
-  ('01SENTP0000000000000000001', '01SENTF0000000000000000001', 'SENTINEL-SQL-ADMIN-FIELD-VALUE');
+-- D-87: private notes (an UPDATE, so rows made before the column existed get it too).
+UPDATE items SET notes = 'SENTINEL-SQL-NOTES' WHERE id = '01SENTP0000000000000000001';
+-- Custom fields (D-78/D-79), all picked by or relevant to the "Leak test" category:
+-- F1 admin-only, several values; F2 public but retired; F3 public but not
+-- picked by any of the item's categories (a value that no longer applies).
+-- None of their values or the admin and retired labels may ever appear.
+INSERT OR IGNORE INTO field_definitions (id, key, label, type, options, visibility, multiple, retired_at, created_at, updated_at) VALUES
+  ('01SENTF0000000000000000001', 'sentinel_admin_field', 'SENTINEL-SQL-ADMIN-FIELD-LABEL', 'text', NULL,
+   'admin', 1, NULL, '1901-02-03T04:05:06.000Z', '1901-02-03T04:05:06.000Z'),
+  ('01SENTF0000000000000000002', 'sentinel_retired_field', 'SENTINEL-SQL-RETIRED-FIELD-LABEL', 'text', NULL,
+   'public', 0, '1901-02-03T04:05:06.000Z', '1901-02-03T04:05:06.000Z', '1901-02-03T04:05:06.000Z'),
+  ('01SENTF0000000000000000003', 'sentinel_unpicked_field', 'Leak test unpicked field', 'text', NULL,
+   'public', 0, NULL, '1901-02-03T04:05:06.000Z', '1901-02-03T04:05:06.000Z');
+INSERT OR IGNORE INTO category_fields (category_id, field_id, position) VALUES
+  ('01SENTC0000000000000000001', '01SENTF0000000000000000001', 0),
+  ('01SENTC0000000000000000001', '01SENTF0000000000000000002', 1),
+  ('01SENTC0000000000000000002', '01SENTF0000000000000000003', 0);
+INSERT OR IGNORE INTO item_field_values (item_id, field_id, position, value) VALUES
+  ('01SENTP0000000000000000001', '01SENTF0000000000000000001', 0, 'SENTINEL-SQL-ADMIN-FIELD-VALUE'),
+  ('01SENTP0000000000000000001', '01SENTF0000000000000000001', 1, 'SENTINEL-SQL-ADMIN-FIELD-VALUE-2'),
+  ('01SENTP0000000000000000001', '01SENTF0000000000000000002', 0, 'SENTINEL-SQL-RETIRED-FIELD-VALUE'),
+  ('01SENTP0000000000000000001', '01SENTF0000000000000000003', 0, 'SENTINEL-SQL-UNPICKED-FIELD-VALUE');
 INSERT OR IGNORE INTO valuations (id, item_id, date, value_cents, currency, source, note, created_at) VALUES
   ('01SENTQ0000000000000000001', '01SENTP0000000000000000001', '1901-02-03', 987654322, 'ZQX',
    'SENTINEL-SQL-VALUATION-SOURCE', 'SENTINEL-SQL-VALUATION-NOTE', '1901-02-03T04:05:06.000Z');

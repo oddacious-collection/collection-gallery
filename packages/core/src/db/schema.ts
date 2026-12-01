@@ -79,6 +79,8 @@ export const items = sqliteTable(
     purchaseCurrency: text('purchase_currency'), // ADMIN
     purchaseDate: text('purchase_date'), // ADMIN
     openToParting: integer('open_to_parting', { mode: 'boolean' }).notNull().default(false), // ADMIN
+    /** D-87: the owner's private notes. ADMIN. */
+    notes: text('notes').notNull().default(''),
     /** D-42: the imported caption exactly as posted. ADMIN. */
     sourceCaption: text('source_caption'),
     /** D-42: JSON array of hashtag words offered as one-click tags. ADMIN. */
@@ -388,27 +390,59 @@ export const hashtagRules = sqliteTable(
 
 // ------------------------------------------------------------------- custom fields (§4.4)
 
+/**
+ * D-79: a field is defined once and categories pick it (`category_fields`).
+ * `key` is its stable name in addresses (public filters) and the spreadsheet.
+ * D-78: a field that holds values is never deleted, only retired; the
+ * database enforces it (values RESTRICT the delete).
+ */
 export const fieldDefinitions = sqliteTable(
   'field_definitions',
   {
     id: text('id').primaryKey(),
-    categoryId: text('category_id')
-      .notNull()
-      .references(() => categories.id, { onDelete: 'cascade' }),
     key: text('key').notNull(),
     label: text('label').notNull(),
     type: text('type', { enum: FIELD_TYPES }).notNull(),
-    options: text('options'), // JSON array for `select`
+    options: text('options'), // JSON array of choices for `select`
     visibility: text('visibility', { enum: FIELD_VISIBILITIES }).notNull().default('admin'),
-    position: integer('position').notNull().default(0),
+    /** D-79: several values (text fields only), e.g. a book's authors. */
+    multiple: integer('multiple', { mode: 'boolean' }).notNull().default(false),
+    /** D-78: retired fields keep their values and are never shown publicly. */
+    retiredAt: text('retired_at'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
   },
   (t) => [
-    uniqueIndex('field_definitions_category_key_unique').on(t.categoryId, t.key),
+    uniqueIndex('field_definitions_key_unique').on(t.key),
     check('field_definitions_type_check', inList(t.type, FIELD_TYPES)),
     check('field_definitions_visibility_check', inList(t.visibility, FIELD_VISIBILITIES)),
+    check('field_definitions_multiple_check', sql`${t.multiple} = 0 OR ${t.type} = 'text'`),
   ],
 );
 
+/** D-79: the fields a category picks, in its order; subcategories inherit them (CNT-04). */
+export const categoryFields = sqliteTable(
+  'category_fields',
+  {
+    categoryId: text('category_id')
+      .notNull()
+      .references(() => categories.id, { onDelete: 'cascade' }),
+    fieldId: text('field_id')
+      .notNull()
+      .references(() => fieldDefinitions.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.categoryId, t.fieldId] }),
+    index('category_fields_field_idx').on(t.fieldId),
+  ],
+);
+
+/**
+ * One row per value; a single-value field uses position 0 only. Values are
+ * stored as text in a canonical form: numbers as plain decimals, dates as
+ * YYYY, YYYY-MM or YYYY-MM-DD, yes/no as 1 or 0.
+ */
 export const itemFieldValues = sqliteTable(
   'item_field_values',
   {
@@ -417,10 +451,14 @@ export const itemFieldValues = sqliteTable(
       .references(() => items.id, { onDelete: 'cascade' }),
     fieldId: text('field_id')
       .notNull()
-      .references(() => fieldDefinitions.id, { onDelete: 'cascade' }),
+      .references(() => fieldDefinitions.id, { onDelete: 'restrict' }),
+    position: integer('position').notNull().default(0),
     value: text('value').notNull(),
   },
-  (t) => [primaryKey({ columns: [t.itemId, t.fieldId] })],
+  (t) => [
+    primaryKey({ columns: [t.itemId, t.fieldId, t.position] }),
+    index('item_field_values_field_idx').on(t.fieldId, t.value),
+  ],
 );
 
 // ------------------------------------------------------------------- collector records (§4.5, ADMIN)

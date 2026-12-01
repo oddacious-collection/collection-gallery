@@ -140,6 +140,7 @@ export async function exportSheet(d1: D1Database): Promise<SheetRecord[]> {
     purchase_price_usd: cents(r.purchasePriceCents),
     purchase_date: r.purchaseDate ?? '',
     open_to_parting: r.openToParting ? 'yes' : 'no',
+    notes: r.notes,
     categories: (catsOf.get(r.id) ?? []).sort(),
     tags: (tagsOf.get(r.id) ?? []).sort((a, b) => a.localeCompare(b)),
     source_caption: r.sourceCaption ?? '',
@@ -378,6 +379,10 @@ function planCells(
     else if (change('open_to_parting', current?.openToParting ? 'yes' : 'no', v ? 'yes' : 'no')) {
       wanted.patch.openToParting = v;
     }
+  }
+  if (has('notes')) {
+    const v = text('notes');
+    if (change('notes', current?.notes ?? '', v)) wanted.patch.notes = v;
   }
   if (has('source_caption')) {
     const v = text('source_caption');

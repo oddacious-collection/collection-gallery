@@ -239,6 +239,8 @@ const REASON: Record<string, string> = {
       <input type="checkbox" name="openToParting" data-type="bool" checked={item.openToParting} />
       Open to parting with
     </label>
+    <label for="notes">Notes</label>
+    <textarea id="notes" name="notes" rows="4" maxlength="20000" set:text={item.notes}></textarea>
     <p data-api-message role="status"></p>
     <div class="actions">
       <button class="primary" type="submit">

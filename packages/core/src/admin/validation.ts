@@ -63,6 +63,8 @@ const itemFields = {
     .nullable(),
   purchaseDate: isoDate.nullable(),
   openToParting: z.boolean(),
+  /** D-87: private notes (admin-only). */
+  notes: z.string().max(DESCRIPTION_MAX),
   sourceCaption: z.string().max(10_000).nullable(),
   suggestedTags: z.array(z.string().trim().min(1).max(TAG_NAME_MAX)).max(200).nullable(),
 };
@@ -79,6 +81,7 @@ export const ItemCreate = z.strictObject({
   purchaseCurrency: itemFields.purchaseCurrency.default(null),
   purchaseDate: itemFields.purchaseDate.default(null),
   openToParting: itemFields.openToParting.default(false),
+  notes: itemFields.notes.default(''),
   sourceCaption: itemFields.sourceCaption.default(null),
   suggestedTags: itemFields.suggestedTags.default(null),
 });

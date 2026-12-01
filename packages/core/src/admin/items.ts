@@ -16,7 +16,9 @@ import {
   LICENSES,
   WATERMARK_OVERRIDES,
   categories,
+  fieldDefinitions,
   itemCategories,
+  itemFieldValues,
   itemRevisions,
   itemTags,
   items,
@@ -93,14 +95,18 @@ async function slugTaken(db: Db, candidate: string, exceptItemId?: string): Prom
   return redirect !== undefined && redirect.itemId !== exceptItemId;
 }
 
+/** An item's custom field values by field id, each in position order (D-78). */
+export type FieldValues = Record<string, string[]>;
+
 interface Relations {
   categoryIds: string[];
   tagIds: string[];
   mediaIds: string[];
+  fieldValues: FieldValues;
 }
 
 async function readRelations(db: Db, itemId: string): Promise<Relations> {
-  const [cats, tagRows, mediaRows] = await db.batch([
+  const [cats, tagRows, mediaRows, values] = await db.batch([
     db
       .select({ id: itemCategories.categoryId })
       .from(itemCategories)
@@ -111,17 +117,29 @@ async function readRelations(db: Db, itemId: string): Promise<Relations> {
       .from(media)
       .where(and(eq(media.itemId, itemId), isNull(media.deletedAt)))
       .orderBy(media.position),
+    db
+      .select()
+      .from(itemFieldValues)
+      .where(eq(itemFieldValues.itemId, itemId))
+      .orderBy(itemFieldValues.fieldId, itemFieldValues.position),
   ]);
+  const fieldValues: FieldValues = {};
+  for (const r of values) (fieldValues[r.fieldId] ??= []).push(r.value);
   return {
     categoryIds: cats.map((r) => r.id).sort(),
     tagIds: tagRows.map((r) => r.id).sort(),
     mediaIds: mediaRows.map((r) => r.id),
+    fieldValues,
   };
 }
 
 // ------------------------------------------------------------------ revisions
 
-/** Revision snapshot format (version 1). Stored as JSON in item_revisions. */
+/**
+ * Revision snapshot format (version 1). Stored as JSON in item_revisions.
+ * `notes` (D-87) and `fieldValues` (D-78) were added in M3: older snapshots
+ * lack them, and restoring one of those leaves both as they are now.
+ */
 export const RevisionSnapshot = z.object({
   v: z.literal(1),
   item: z.object({
@@ -137,6 +155,7 @@ export const RevisionSnapshot = z.object({
     purchaseCurrency: z.string().nullable(),
     purchaseDate: z.string().nullable(),
     openToParting: z.boolean(),
+    notes: z.string().optional(),
     sourceCaption: z.string().nullable(),
     suggestedTags: z.string().nullable(),
     deletedAt: z.string().nullable(),
@@ -144,6 +163,7 @@ export const RevisionSnapshot = z.object({
   categoryIds: z.array(z.string()),
   tagIds: z.array(z.string()),
   mediaIds: z.array(z.string()),
+  fieldValues: z.record(z.string(), z.array(z.string())).optional(),
 });
 export type RevisionSnapshot = z.infer<typeof RevisionSnapshot>;
 
@@ -163,6 +183,7 @@ function snapshotOf(row: ItemRow, rel: Relations): RevisionSnapshot {
       purchaseCurrency: row.purchaseCurrency,
       purchaseDate: row.purchaseDate,
       openToParting: row.openToParting,
+      notes: row.notes,
       sourceCaption: row.sourceCaption,
       suggestedTags: row.suggestedTags,
       deletedAt: row.deletedAt,
@@ -170,6 +191,7 @@ function snapshotOf(row: ItemRow, rel: Relations): RevisionSnapshot {
     categoryIds: rel.categoryIds,
     tagIds: rel.tagIds,
     mediaIds: rel.mediaIds,
+    fieldValues: rel.fieldValues,
   };
 }
 
@@ -317,6 +339,7 @@ export async function createItem(
     purchaseCurrency: withCurrency(data.purchasePriceCents, data.purchaseCurrency),
     purchaseDate: data.purchaseDate,
     openToParting: data.openToParting,
+    notes: data.notes,
     sourceCaption: data.sourceCaption,
     suggestedTags: data.suggestedTags ? JSON.stringify(data.suggestedTags) : null,
     // Set only by the Instagram importer (D-70); hand-made items have none.
@@ -326,7 +349,7 @@ export async function createItem(
     updatedAt: at,
     deletedAt: null,
   };
-  const empty: Relations = { categoryIds: [], tagIds: [], mediaIds: [] };
+  const empty: Relations = { categoryIds: [], tagIds: [], mediaIds: [], fieldValues: {} };
   await run(db, [
     db.insert(items).values(row),
     revisionOp(db, row, empty, at),
@@ -582,6 +605,25 @@ export async function restoreRevision(
   const itemId = rev.itemId;
   const current = await getRow(db, itemId);
 
+  // Field values first (D-78), so the revision updateItem writes below
+  // includes them. Only fields that still exist; a snapshot from before M3
+  // has none, and then today's values stay.
+  if (snap.fieldValues !== undefined && current.deletedAt === null) {
+    // Every field id (a short list), so no IN (...) list is needed.
+    const live = new Set(
+      (await db.select({ id: fieldDefinitions.id }).from(fieldDefinitions)).map((f) => f.id),
+    );
+    const rows = Object.entries(snap.fieldValues)
+      .filter(([fieldId]) => live.has(fieldId))
+      .flatMap(([fieldId, values]) =>
+        values.map((value, position) => ({ itemId, fieldId, position, value })),
+      );
+    await run(db, [
+      db.delete(itemFieldValues).where(eq(itemFieldValues.itemId, itemId)),
+      ...rows.map((r) => db.insert(itemFieldValues).values(r)),
+    ]);
+  }
+
   const slugFree = !(await slugTaken(db, snap.item.slug, itemId));
   const patch: ItemUpdateInput = {
     title: snap.item.title,
@@ -595,6 +637,7 @@ export async function restoreRevision(
     purchaseCurrency: snap.item.purchaseCurrency,
     purchaseDate: snap.item.purchaseDate,
     openToParting: snap.item.openToParting,
+    ...(snap.item.notes !== undefined ? { notes: snap.item.notes } : {}),
     sourceCaption: snap.item.sourceCaption,
   };
   const restored = await updateItem(d1, itemId, patch, actor, now);

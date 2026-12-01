@@ -17,7 +17,7 @@
 ### Plan (one local branch per step while GitHub is down; each deploys to staging per D-76 and gets a leak-suite run)
 
 1. [x] Kickoff docs: D-77 to D-87, this plan (2026-12-01).
-2. [ ] Custom field data (migration 0009): fields defined once with a retired flag; `category_fields` (category picks a field, inherited by subcategories); number (decimal), date (day, month or year precision) and several values for text fields (D-79); the private `items.notes` column (D-87); field values in revision snapshots; leak sentinels for an admin field, a retired public field, a value that no longer applies and the notes column. Staging holds only the leak suite's one test field, so the table can be rebuilt safely.
+2. [x] Custom field data (migration 0009, 2026-12-01): fields defined once with a retired flag; `category_fields` (category picks a field, inherited by subcategories); number (decimal), date (day, month or year precision) and several values for text fields (D-79); the private `items.notes` column (D-87); field values in revision snapshots; leak sentinels for an admin field, a retired public field, a value that no longer applies and the notes column. Staging holds only the leak suite's one test field, so the table can be rebuilt safely.
 3. [ ] Field editor (ADM-08, D-78/79): define, rename, retire, change type (only when every value converts), make public (confirm with a count); each category picks its fields and their order. Item editor shows each applicable field once; values that no longer apply are kept, hidden, private. Spreadsheet (IMP-06) gains one column per field, and the M2 rename case is fixed (renaming `x` to `y` and adding a new `x` in one batch must create the new item).
 4. [ ] Public custom fields: on the item page and in the public search index (PUB-04, PUB-08), re-indexed when a field changes visibility, is retired or a category's picks change. Leak suite: admin, retired and no-longer-applying values never appear.
 5. [ ] Tag manager (ADM-07, D-84): rename (old address redirects), merge (in each item's history), trash for 30 days with the daily purge; hashtag rules follow renames and merges.
@@ -29,6 +29,8 @@
 11. [ ] Desktop drag-and-drop for categories and photos (D-86); the buttons stay as the keyboard path.
 12. [ ] Tests: every AC as an automated test where feasible; e2e and axe for the new views, filters and admin screens; the leak suite covers every new field, list, filter option, tag-list entry and shuffle order (exit criterion).
 13. [ ] Owner exit test on staging and the M3 review.
+
+**Step 2 notes (2026-12-01):** migration 0009 is hand-written: D1 enforces foreign keys during migrations and dropping `field_definitions` would cascade into the values, so both tables are copied aside, dropped dependent-first and rebuilt. Tried on old-style data (two categories with the same field key): every field, pick and value kept, the clashing key got the field id appended, `foreign_key_check` clean. Values now RESTRICT deleting their field (D-78 in the database). Revision snapshots stay version 1 with optional `notes` and `fieldValues`, so older revisions still load; restoring one from before M3 leaves notes and values alone. Notes are in the item editor (Private records), revisions and the spreadsheet (`notes` column). Leak sentinels: a notes marker, an admin field with two values, a retired public field and a public field the item's categories don't pick. Owner override (2026-12-01): M3 started before the M2 exit test, which can run any time.
 
 ## M2 Import / export (in progress)
 

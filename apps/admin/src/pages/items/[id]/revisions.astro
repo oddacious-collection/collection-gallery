@@ -31,6 +31,7 @@ const FIELD_LABEL: Record<string, string> = {
   purchaseCurrency: 'Currency',
   purchaseDate: 'Purchase date',
   openToParting: 'Open to parting with',
+  notes: 'Notes',
   deletedAt: 'Trash',
 };
 
@@ -50,7 +51,7 @@ function changes(prev: RevisionSnapshot | undefined, cur: RevisionSnapshot): str
     const b = cur.item[key as keyof RevisionSnapshot['item']];
     if (JSON.stringify(a) !== JSON.stringify(b)) {
       out.push(
-        key === 'description'
+        key === 'description' || key === 'notes'
           ? `${label} changed`
           : `${label}: ${short(a, key)} → ${short(b, key)}`,
       );
@@ -63,6 +64,13 @@ function changes(prev: RevisionSnapshot | undefined, cur: RevisionSnapshot): str
   }
   if (prev.tagIds.join() !== cur.tagIds.join()) out.push('Tags changed');
   if (prev.mediaIds.join() !== cur.mediaIds.join()) out.push('Photos changed');
+  // Field values are in snapshots from M3 on (D-78); older ones have none.
+  if (
+    prev.fieldValues !== undefined &&
+    JSON.stringify(prev.fieldValues) !== JSON.stringify(cur.fieldValues ?? {})
+  ) {
+    out.push('Custom fields changed');
+  }
   return out.length > 0 ? out : ['No visible change'];
 }
 // Oldest first for diffing, shown newest first.
