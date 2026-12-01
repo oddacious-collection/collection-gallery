@@ -67,7 +67,8 @@ Find your team name first: Zero Trust → **Settings → Team name and domain**.
 
 1. Zero Trust → **Integrations → Identity providers → Add new identity provider
    → Google**.
-2. Paste the Client ID into **App ID** and the secret into **Client Secret**.
+2. Paste the Client ID into **Client ID** (older dashboards called it **App
+   ID**) and the secret into **Client Secret**.
    Turn on **Proof Key for Code Exchange (PKCE)**. **Save**.
 3. Select **Test** next to Google and sign in with the passkey. It should succeed
    and show your address.
