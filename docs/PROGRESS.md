@@ -54,6 +54,8 @@ Kickoff approved 2026-11-27 with the recommended answers (D-69 to D-72): import 
 
 The suspension also locked the owner out of admin and all of staging, because GitHub was the only Access login method. **D-74 (owner decision 2026-11-29):** Google is added as a second login method, same single-email policy, passkey and 2-Step Verification on the Google account; setup steps are in `docs/runbooks/access-setup.md` ("Second login method: Google"). Docs only, no code change; committed locally on `m2-tests`. The owner postponed the dashboard steps (2026-11-29), so staging stays unreachable until GitHub is back or they're done.
 
+**Backup alert (2026-12-01):** the 16:15 UTC staging run failed with an R2 error while listing `media-private` ("internal error … (10001)", a Cloudflare-side hiccup; nothing was lost or deleted). The 21:15 UTC run, watched live, was clean: today's daily and monthly database copies were already in B2, and all 765 media files were backed up with 0 pending. Fix, local until GitHub is back: the backup job now retries an R2 listing up to 4 times (1 s, 2 s, 4 s), like the B2 calls. If it keeps failing, the run still fails and emails. Test added; 316 unit tests pass.
+
 ### Owner tasks for M2
 
 - [x] Keep the original Instagram export zip (in Downloads: the 2026-11-23 export).
