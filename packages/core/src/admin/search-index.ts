@@ -11,51 +11,17 @@
  * item filed under Meteorites › Pallasites). Nothing admin-only.
  */
 import { sql, type SQL } from 'drizzle-orm';
-import { searchIndex } from '../db/search.ts';
+import { SEARCH_ROW_SELECT, SEARCH_ROW_VISIBLE, searchIndex } from '../db/search.ts';
 import type { Db, Op } from './db-util.ts';
 
 /** Rewrites the index rows of the items matched by `itemIdsSql` (a subquery or list). */
 function reindexOps(db: Db, itemIdsSql: SQL): Op[] {
   return [
     db.delete(searchIndex).where(sql`item_id IN (${itemIdsSql})`),
-    db.insert(searchIndex).select(sql`
-      SELECT
-        i.id,
-        i.title,
-        i.description,
-        coalesce((
-          SELECT group_concat(t.name, ' ')
-          FROM item_tags it JOIN tags t ON t.id = it.tag_id
-          WHERE it.item_id = i.id
-        ), ''),
-        coalesce((
-          SELECT group_concat(c.name, ' ')
-          FROM categories c
-          WHERE c.id IN (
-            SELECT cc.ancestor_id
-            FROM item_categories ic
-            JOIN category_closure cc ON cc.descendant_id = ic.category_id
-            WHERE ic.item_id = i.id
-          )
-        ), ''),
-        -- D-79: only PUBLIC, live fields that apply to the item; no yes/no.
-        coalesce((
-          SELECT group_concat(v.value, ' ')
-          FROM item_field_values v
-          JOIN field_definitions f ON f.id = v.field_id
-          WHERE v.item_id = i.id
-            AND f.visibility = 'public' AND f.retired_at IS NULL AND f.type <> 'bool'
-            AND EXISTS (
-              SELECT 1
-              FROM item_categories ic
-              JOIN category_closure cc ON cc.descendant_id = ic.category_id
-              JOIN category_fields cf ON cf.category_id = cc.ancestor_id AND cf.field_id = v.field_id
-              WHERE ic.item_id = i.id
-            )
-        ), '')
-      FROM items i
-      WHERE i.id IN (${itemIdsSql})
-        AND i.status = 'public' AND i.kind = 'owned' AND i.deleted_at IS NULL`),
+    db.insert(searchIndex).select(
+      sql`SELECT ${sql.raw(SEARCH_ROW_SELECT)} FROM items i
+            WHERE i.id IN (${itemIdsSql}) AND ${sql.raw(SEARCH_ROW_VISIBLE)}`,
+    ),
   ];
 }
 

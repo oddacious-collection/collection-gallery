@@ -21,3 +21,47 @@ export const searchIndex = sqliteTable('search_index', {
   /** D-79: values of public, live fields that apply to the item (0010). */
   fields: text('fields').notNull(),
 });
+
+/**
+ * The one definition of what an item's search row holds, as plain SQL over
+ * `items i` (no parameters). Used by the live updates
+ * (admin/search-index.ts) and by the restore's rebuild (backup/restore.ts),
+ * so the two can't drift apart. INV-1: callers add the public-visibility
+ * condition on `i`; every column here is public text only.
+ */
+export const SEARCH_ROW_SELECT = `
+  i.id,
+  i.title,
+  i.description,
+  coalesce((
+    SELECT group_concat(t.name, ' ')
+    FROM item_tags it JOIN tags t ON t.id = it.tag_id
+    WHERE it.item_id = i.id
+  ), ''),
+  coalesce((
+    SELECT group_concat(c.name, ' ')
+    FROM categories c
+    WHERE c.id IN (
+      SELECT cc.ancestor_id
+      FROM item_categories ic
+      JOIN category_closure cc ON cc.descendant_id = ic.category_id
+      WHERE ic.item_id = i.id
+    )
+  ), ''),
+  coalesce((
+    SELECT group_concat(v.value, ' ')
+    FROM item_field_values v
+    JOIN field_definitions f ON f.id = v.field_id
+    WHERE v.item_id = i.id
+      AND f.visibility = 'public' AND f.retired_at IS NULL AND f.type <> 'bool'
+      AND EXISTS (
+        SELECT 1
+        FROM item_categories ic
+        JOIN category_closure cc ON cc.descendant_id = ic.category_id
+        JOIN category_fields cf ON cf.category_id = cc.ancestor_id AND cf.field_id = v.field_id
+        WHERE ic.item_id = i.id
+      )
+  ), '')`;
+
+/** The public-visibility condition on `items i` (as in public/catalog.ts). */
+export const SEARCH_ROW_VISIBLE = `i.status = 'public' AND i.kind = 'owned' AND i.deleted_at IS NULL`;

@@ -19,6 +19,7 @@ import {
   updateField,
 } from '../src/admin/fields.ts';
 import { createItem, setItemCategories, setItemStatus } from '../src/admin/items.ts';
+import { REBUILD_SEARCH_INDEX } from '../src/backup/restore.ts';
 import { getPublicItemDetail, listContextCards } from '../src/public/catalog.ts';
 import { ACTOR, insertMedia } from './db-helpers.ts';
 
@@ -158,5 +159,31 @@ describe('public fields on the item page and in search', () => {
     expect(await fieldsOn(item.slug)).toEqual([[weight.label, ['71234']]]);
     expect(await found('71234')).toEqual([item.slug]);
     expect(await found('0071234')).toEqual([]);
+  });
+});
+
+describe('the restore rebuilds search exactly as the live updates do', () => {
+  it('same rows after REBUILD_SEARCH_INDEX (tags, categories, public fields)', async () => {
+    const cat = await createCategory(env.DB, { name: uniq('Pub rebuild') }, ACTOR);
+    const maker = await createField(env.DB, { label: uniq('Maker'), type: 'text' }, ACTOR);
+    await setCategoryFields(env.DB, cat.id, [maker.id], ACTOR);
+    const item = await publicItem('Rebuilt item', [cat.id]);
+    await setItemFieldValues(env.DB, item.id, { [maker.id]: 'Vbnmaker' }, ACTOR);
+    await makePublic(maker.id);
+
+    const rows = async () =>
+      (
+        await env.DB.prepare(
+          'SELECT item_id, title, body, tags, categories, fields FROM search_index ORDER BY item_id',
+        ).all()
+      ).results;
+    const live = await rows();
+    expect(JSON.stringify(live)).toContain('Vbnmaker');
+    // D1's exec runs one statement per line: split the rebuild into its two.
+    const [del, ...ins] = REBUILD_SEARCH_INDEX.split(';')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    await env.DB.batch([env.DB.prepare(del ?? ''), env.DB.prepare(ins.join(';'))]);
+    expect(await rows()).toEqual(live);
   });
 });
