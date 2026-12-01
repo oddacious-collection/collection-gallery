@@ -15,7 +15,8 @@
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { type Page, type Route } from '@playwright/test';
+import { expect, test } from './test.ts';
 import { securityHeaders } from '../../packages/core/src/headers.ts';
 import { uploadPlan, verifyPart, type PlannedPart } from '../../packages/core/src/media/index.ts';
 import { SENTINELS } from './fixtures/make-photo-fixture.ts';

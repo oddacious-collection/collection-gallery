@@ -4,7 +4,7 @@
  * NFR-03 accessibility (axe), SEC-07 CSP with no violations.
  */
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test.ts';
 import { PUBLIC, expectNoCookies, expectSecurityHeaders } from './helpers.ts';
 
 test.describe('public site', () => {

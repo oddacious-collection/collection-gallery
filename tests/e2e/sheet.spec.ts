@@ -8,7 +8,8 @@
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { type Page, type Route } from '@playwright/test';
+import { expect, test } from './test.ts';
 import { securityHeaders } from '../../packages/core/src/headers.ts';
 import { SHEET_APPLY_BATCH, SHEET_BATCH, writeCsv } from '../../packages/core/src/import/index.ts';
 

@@ -20,7 +20,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { type Page, type Route } from '@playwright/test';
+import { expect, test } from './test.ts';
 import { zipSync } from 'fflate';
 import { securityHeaders } from '../../packages/core/src/headers.ts';
 import { IMPORT_KEY_PATTERN, importKey } from '../../packages/core/src/import/instagram.ts';
