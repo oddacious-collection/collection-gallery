@@ -25,7 +25,26 @@ export interface SeedItem {
   secret?: { sourceCaption: string; purchasePriceCents: number };
   /** Created with this slug, then renamed to `slug` (old link → 301). */
   oldSlug?: string;
+  /** Custom field values by field label (SEED_FIELDS; D-79). */
+  fields?: Record<string, string | string[]>;
+  /** Private notes (D-87): must never leak. */
+  notes?: string;
 }
+
+/**
+ * Custom fields (M3, D-79), picked by these categories. The admin-only one
+ * is a leak marker in name and value.
+ */
+export const SEED_FIELDS = [
+  { label: 'Classification', type: 'text', visibility: 'public', categories: ['meteorites'] },
+  { label: 'Weight (g)', type: 'number', visibility: 'public', categories: ['meteorites'] },
+  {
+    label: 'SENTINEL-ADMIN-FIELD-LABEL',
+    type: 'text',
+    visibility: 'admin',
+    categories: ['meteorites'],
+  },
+] as const;
 
 export const SEED_CATEGORIES = [
   { slug: 'meteorites', name: 'Meteorites', parent: null, description: 'Rocks from **space**.' },
@@ -44,6 +63,8 @@ export const SEED_ITEMS: SeedItem[] = [
     title: 'Seymchan pallasite slice',
     slug: 'seymchan-pallasite-slice',
     categories: ['pallasites'],
+    // Inherited from Meteorites (CNT-04).
+    fields: { Classification: 'Pallasite, PMG' },
     tags: ['Olivine', 'Iron'],
     description: 'Etched slice showing **olivine** crystals.\n\n- Found 1967\n- Magadan, Russia',
     postedAt: '2026-01-05T12:00:00.000Z',
@@ -55,6 +76,12 @@ export const SEED_ITEMS: SeedItem[] = [
     title: 'Gibeon iron meteorite',
     slug: 'gibeon-iron-meteorite',
     categories: ['meteorites'],
+    fields: {
+      Classification: 'Iron, IVA',
+      'Weight (g)': '123.4',
+      'SENTINEL-ADMIN-FIELD-LABEL': 'SENTINEL-ADMIN-FIELD-VALUE',
+    },
+    notes: 'SENTINEL-NOTES',
     tags: ['Iron'],
     postedAt: '2026-01-04T12:00:00.000Z',
     photos: [1],

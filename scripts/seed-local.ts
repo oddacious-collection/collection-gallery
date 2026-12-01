@@ -16,10 +16,13 @@ import {
   beginUpload,
   beginVideoUpload,
   createCategory,
+  createField,
   createItem,
   finalizeInboxUpload,
   finalizeUpload,
+  setCategoryFields,
   setItemCategories,
+  setItemFieldValues,
   setItemStatus,
   setItemTags,
   setVideoCaptions,
@@ -31,6 +34,7 @@ import {
 import { verifyMp4Header } from '../packages/core/src/media/index.ts';
 import {
   SEED_CATEGORIES,
+  SEED_FIELDS,
   SEED_ITEMS,
   SEED_MANIFEST,
   SEED_VIDEO,
@@ -77,6 +81,20 @@ try {
       catIds.set(c.slug, row.id);
     }
 
+    // Custom fields (D-79): defined once, picked by their categories.
+    const fieldIds = new Map<string, string>();
+    const picks = new Map<string, string[]>();
+    for (const f of SEED_FIELDS) {
+      const row = await createField(
+        env.DB,
+        { label: f.label, type: f.type, visibility: f.visibility },
+        ACTOR,
+      );
+      fieldIds.set(f.label, row.id);
+      for (const c of f.categories) picks.set(c, [...(picks.get(c) ?? []), row.id]);
+    }
+    for (const [c, ids] of picks) await setCategoryFields(env.DB, catIds.get(c) ?? '', ids, ACTOR);
+
     const manifest: SeedManifest = { mediaKeys: {}, inbox: { variants: [], original: '' } };
     for (const s of SEED_ITEMS) {
       const item = await createItem(
@@ -87,6 +105,7 @@ try {
           description: s.description ?? '',
           postedAt: s.postedAt,
           kind: s.kind ?? 'owned',
+          ...(s.notes ? { notes: s.notes } : {}),
           ...(s.secret ?? {}),
           ...(s.secret ? { purchaseCurrency: 'USD' } : {}),
         },
@@ -170,6 +189,16 @@ try {
         ACTOR,
       );
       if (s.tags) await setItemTags(env.DB, item.id, s.tags, ACTOR);
+      if (s.fields) {
+        await setItemFieldValues(
+          env.DB,
+          item.id,
+          Object.fromEntries(
+            Object.entries(s.fields).map(([label, v]) => [fieldIds.get(label) ?? label, v]),
+          ),
+          ACTOR,
+        );
+      }
       if (s.status !== 'draft') await setItemStatus(env.DB, item.id, s.status, ACTOR);
       if (s.trashed) await trashItem(env.DB, item.id, ACTOR);
     }

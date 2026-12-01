@@ -29,6 +29,16 @@ const hasVideo = item.media.some((m) => m.video !== null);
 const kindOf = (m: (typeof item.media)[number]) => (m.video ? 'Video' : 'Photo');
 const viewHref = (i: number) => `/item/${encodeURIComponent(item.slug)}/photo/${i + 1}`;
 const SIZES = '(min-width: 46rem) 44rem, 100vw';
+/** A link field shown as its host and path, without "https://" (the href stays whole). */
+const linkText = (url: string) => {
+  try {
+    const u = new URL(url);
+    const text = u.host + (u.pathname === '/' ? '' : u.pathname);
+    return text.length > 60 ? `${text.slice(0, 57)}…` : text;
+  } catch {
+    return url;
+  }
+};
 ---
 
 <article
@@ -106,6 +116,29 @@ const SIZES = '(min-width: 46rem) 44rem, 100vw';
     )}
     {item.description && (
       <div class="prose" set:html={renderMarkdown(item.description, { headingBase: 3 })} />
+    )}
+    {item.fields.length > 0 && (
+      <dl class="item-fields">
+        {item.fields.map((f) => (
+          <>
+            <dt>{f.label}</dt>
+            <dd class={f.type === 'long_text' ? 'long' : undefined}>
+              {f.type === 'bool'
+                ? f.values.map((v) => (v === '1' ? 'Yes' : 'No')).join(', ')
+                : f.type === 'url'
+                  ? f.values.map((v, i) => (
+                      <>
+                        {i > 0 && ', '}
+                        <a href={v} rel="nofollow noopener noreferrer">
+                          {linkText(v)}
+                        </a>
+                      </>
+                    ))
+                  : f.values.join(', ')}
+            </dd>
+          </>
+        ))}
+      </dl>
     )}
     {item.categories.length > 0 && (
       <ul class="item-cats" aria-label="Categories">

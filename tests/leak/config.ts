@@ -83,6 +83,11 @@ export function phaseChecks(
       'counterparty',
       'grantee',
       'inbox',
+      // Custom fields and notes (M3, D-78/79/87): retired, admin-only and
+      // no-longer-applying values must not be in the search index.
+      'retired',
+      'unpicked',
+      'notes',
     ],
   };
 }

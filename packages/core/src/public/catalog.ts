@@ -82,6 +82,18 @@ export interface PublicItemDetail {
   /** Each category the item is filed in, with its path from the top level. */
   categories: Array<{ trail: Array<{ slug: string; name: string }> }>;
   tags: string[];
+  /**
+   * Public custom fields (PUB-04, D-79): only fields that are public, not
+   * retired and apply to the item, in the editor's order. Values are as
+   * stored (yes/no as "1"/"0"; several values in order).
+   */
+  fields: PublicField[];
+}
+
+export interface PublicField {
+  label: string;
+  type: 'text' | 'long_text' | 'number' | 'date' | 'bool' | 'select' | 'url';
+  values: string[];
 }
 
 /** Which list an item page or feed belongs to (PUB-05). */
@@ -164,7 +176,7 @@ async function contextIds(
       WHERE search_index MATCH ${match} AND ${publiclyVisible} AND ${cond}`;
     const [rows, count] = await Promise.all([
       db.all<{ id: string }>(sql`SELECT items.id AS id ${from}
-        ORDER BY bm25(search_index, 0.0, 10.0, 3.0, 4.0, 2.0), items.posted_at DESC, items.slug DESC
+        ORDER BY bm25(search_index, 0.0, 10.0, 3.0, 4.0, 2.0, 2.0), items.posted_at DESC, items.slug DESC
         LIMIT ${lim} OFFSET ${off}`),
       db.get<{ n: number }>(sql`SELECT count(*) AS n ${from}`),
     ]);
@@ -437,7 +449,7 @@ export async function contextPosition(
 async function details(d1: D1Database, db: Db, rows: ItemRowLite[]): Promise<PublicItemDetail[]> {
   if (rows.length === 0) return [];
   const ids = idList(rows.map((r) => r.id));
-  const [media, cats, tagRows, allCats] = await Promise.all([
+  const [media, cats, tagRows, allCats, fieldRows, picks] = await Promise.all([
     mediaFor(db, rows),
     db.all<{ itemId: string; slug: string }>(sql`
       SELECT ic.item_id AS itemId, c.slug AS slug
@@ -448,7 +460,65 @@ async function details(d1: D1Database, db: Db, rows: ItemRowLite[]): Promise<Pub
       FROM item_tags it JOIN tags t ON t.id = it.tag_id
       WHERE it.item_id IN (${ids}) ORDER BY t.name`),
     listPublicCategories(d1),
+    // INV-1: public, live fields that apply to the item (one of its
+    // categories, or one above, picks the field). Nothing else is selected.
+    db.all<{
+      itemId: string;
+      fieldId: string;
+      label: string;
+      type: PublicField['type'];
+      value: string;
+    }>(sql`
+      SELECT v.item_id AS itemId, f.id AS fieldId, f.label AS label, f.type AS type, v.value AS value
+      FROM item_field_values v
+      JOIN field_definitions f ON f.id = v.field_id
+      WHERE v.item_id IN (${ids})
+        AND f.visibility = 'public' AND f.retired_at IS NULL
+        AND EXISTS (
+          SELECT 1
+          FROM item_categories ic
+          JOIN category_closure cc ON cc.descendant_id = ic.category_id
+          JOIN category_fields cf ON cf.category_id = cc.ancestor_id AND cf.field_id = v.field_id
+          WHERE ic.item_id = v.item_id)
+      ORDER BY v.item_id, v.field_id, v.position`),
+    // The order of those fields: the item's categories in tree order, each
+    // category's ancestors' picks first, then its own (as in the editor).
+    db.all<{ itemId: string; fieldId: string; slug: string; depth: number; position: number }>(sql`
+      SELECT ic.item_id AS itemId, cf.field_id AS fieldId, c.slug AS slug,
+             cc.depth AS depth, cf.position AS position
+      FROM item_categories ic
+      JOIN categories c ON c.id = ic.category_id
+      JOIN category_closure cc ON cc.descendant_id = ic.category_id
+      JOIN category_fields cf ON cf.category_id = cc.ancestor_id
+      WHERE ic.item_id IN (${ids})`),
   ]);
+  const order = categoryOrder(allCats);
+  const fieldsOf = (itemId: string): PublicField[] => {
+    const byField = new Map<string, PublicField>();
+    for (const f of fieldRows) {
+      if (f.itemId !== itemId) continue;
+      const cur = byField.get(f.fieldId) ?? { label: f.label, type: f.type, values: [] };
+      cur.values.push(f.value);
+      byField.set(f.fieldId, cur);
+    }
+    const ranked = picks
+      .filter((p) => p.itemId === itemId)
+      .sort(
+        (a, b) =>
+          (order.get(a.slug) ?? Infinity) - (order.get(b.slug) ?? Infinity) ||
+          b.depth - a.depth ||
+          a.position - b.position,
+      );
+    const out: PublicField[] = [];
+    for (const p of ranked) {
+      const f = byField.get(p.fieldId);
+      if (f) {
+        out.push(f);
+        byField.delete(p.fieldId);
+      }
+    }
+    return out;
+  };
   return rows.map((r) => ({
     slug: r.slug,
     title: r.title,
@@ -460,7 +530,24 @@ async function details(d1: D1Database, db: Db, rows: ItemRowLite[]): Promise<Pub
       .map((c) => ({ trail: categoryTrail(allCats, c.slug) }))
       .filter((c) => c.trail.length > 0),
     tags: tagRows.filter((t) => t.itemId === r.id).map((t) => t.name),
+    fields: fieldsOf(r.id),
   }));
+}
+
+/** Depth-first display position of each public category, by slug. */
+function categoryOrder(all: PublicCategory[]): Map<string, number> {
+  const children = new Map<string | null, string[]>();
+  for (const c of all) children.set(c.parentSlug, [...(children.get(c.parentSlug) ?? []), c.slug]);
+  const order = new Map<string, number>();
+  const walk = (parent: string | null) => {
+    for (const slug of children.get(parent) ?? []) {
+      if (order.has(slug)) continue;
+      order.set(slug, order.size);
+      walk(slug);
+    }
+  };
+  walk(null);
+  return order;
 }
 
 /** One public item's page data, or null (PUB-15: callers answer 404 or redirect). */

@@ -203,6 +203,26 @@ test.describe('search (PUB-08)', () => {
     expect(res.status()).toBe(200);
   });
 
+  test('public custom fields are on the item page and searchable; admin ones never (D-79)', async ({
+    page,
+    request,
+  }) => {
+    await page.goto(`${PUBLIC}/item/gibeon-iron-meteorite`);
+    // Scoped to the item's own article: the feed loads its neighbours below.
+    const facts = page.locator('article[data-slug="gibeon-iron-meteorite"] .item-fields');
+    await expect(facts.locator('dt')).toHaveText(['Classification', 'Weight (g)']);
+    await expect(facts.locator('dd')).toHaveText(['Iron, IVA', '123.4']);
+    // Inherited from Meteorites by a Pallasites item (CNT-04).
+    await page.goto(`${PUBLIC}/item/seymchan-pallasite-slice`);
+    await expect(
+      page.locator('article[data-slug="seymchan-pallasite-slice"] .item-fields dd'),
+    ).toHaveText(['Pallasite, PMG']);
+
+    const html = await (await request.get(`${PUBLIC}/search?q=IVA`)).text();
+    expect(html).toContain('/item/gibeon-iron-meteorite');
+    expect(html).not.toContain('/item/seymchan-pallasite-slice');
+  });
+
   test('the feed fragment never contains non-public items', async ({ request }) => {
     for (const ctx of [
       '',

@@ -649,6 +649,28 @@ main {
   font-size: 0.9rem;
 }
 
+/* Public custom fields (PUB-04, D-79): a small two-column list of facts. */
+.item-fields {
+  display: grid;
+  grid-template-columns: minmax(6rem, max-content) 1fr;
+  gap: 0.3rem 1rem;
+  margin: 0.9rem 0 0;
+  font-size: 0.95rem;
+}
+
+.item-fields dt {
+  color: var(--muted);
+}
+
+.item-fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.item-fields dd.long {
+  white-space: pre-line;
+}
+
 .item-cats,
 .item-tags {
   list-style: none;

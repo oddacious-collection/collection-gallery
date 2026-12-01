@@ -37,7 +37,7 @@ import { slugify, uniqueSlug } from '../slug.ts';
 import { audit, run, slices, type Db, type Op } from './db-util.ts';
 import { DomainError } from './domain-error.ts';
 import { itemFieldsChange, type FieldValues } from './items.ts';
-import { reindexItemOps } from './search-index.ts';
+import { reindexCategoryOps, reindexFieldOps, reindexItemOps } from './search-index.ts';
 import { DESCRIPTION_MAX, hasInvisible, singleLine } from './validation.ts';
 
 export { FIELD_TYPES } from '../db/schema.ts';
@@ -507,7 +507,11 @@ export async function updateField(
       })
       .where(eq(fieldDefinitions.id, fieldId)),
   );
-  ops.push(audit(db, 'field', actor, 'field.update', fieldId, { changed: Object.keys(data) }, at));
+  ops.push(
+    audit(db, 'field', actor, 'field.update', fieldId, { changed: Object.keys(data) }, at),
+    // A type change can rewrite values, and yes/no values aren't indexed.
+    ...(valuesChange ? reindexFieldOps(db, fieldId) : []),
+  );
   await run(db, ops);
   return next;
 }
@@ -541,6 +545,7 @@ export async function setFieldVisibility(
       .set({ visibility, updatedAt: at })
       .where(eq(fieldDefinitions.id, fieldId)),
     audit(db, 'field', actor, 'field.visibility', fieldId, { visibility }, at),
+    ...reindexFieldOps(db, fieldId),
   ]);
 }
 
@@ -561,6 +566,7 @@ export async function setFieldRetired(
       .set({ retiredAt: retired ? at : null, updatedAt: at })
       .where(eq(fieldDefinitions.id, fieldId)),
     audit(db, 'field', actor, retired ? 'field.retire' : 'field.restore', fieldId, {}, at),
+    ...reindexFieldOps(db, fieldId),
   ]);
 }
 
@@ -627,6 +633,8 @@ export async function setCategoryFields(
       db.insert(categoryFields).values({ categoryId, fieldId, position }),
     ),
     audit(db, 'category', actor, 'category.fields', categoryId, { fieldIds: ids }, at),
+    // Every item filed under this category may gain or lose fields.
+    ...reindexCategoryOps(db, categoryId),
   ]);
 }
 

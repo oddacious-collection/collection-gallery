@@ -37,6 +37,21 @@ function reindexOps(db: Db, itemIdsSql: SQL): Op[] {
             JOIN category_closure cc ON cc.descendant_id = ic.category_id
             WHERE ic.item_id = i.id
           )
+        ), ''),
+        -- D-79: only PUBLIC, live fields that apply to the item; no yes/no.
+        coalesce((
+          SELECT group_concat(v.value, ' ')
+          FROM item_field_values v
+          JOIN field_definitions f ON f.id = v.field_id
+          WHERE v.item_id = i.id
+            AND f.visibility = 'public' AND f.retired_at IS NULL AND f.type <> 'bool'
+            AND EXISTS (
+              SELECT 1
+              FROM item_categories ic
+              JOIN category_closure cc ON cc.descendant_id = ic.category_id
+              JOIN category_fields cf ON cf.category_id = cc.ancestor_id AND cf.field_id = v.field_id
+              WHERE ic.item_id = i.id
+            )
         ), '')
       FROM items i
       WHERE i.id IN (${itemIdsSql})
@@ -56,6 +71,17 @@ export function reindexCategoryOps(db: Db, categoryId: string): Op[] {
     sql`SELECT ic.item_id FROM item_categories ic
         JOIN category_closure cc ON cc.descendant_id = ic.category_id
         WHERE cc.ancestor_id = ${categoryId}`,
+  );
+}
+
+/**
+ * After a field changes visibility, is retired or brought back, or its
+ * values are rewritten by a type change: every item holding a value (D-79).
+ */
+export function reindexFieldOps(db: Db, fieldId: string): Op[] {
+  return reindexOps(
+    db,
+    sql`SELECT DISTINCT item_id FROM item_field_values WHERE field_id = ${fieldId}`,
   );
 }
 
