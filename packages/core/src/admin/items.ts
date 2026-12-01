@@ -225,6 +225,30 @@ export async function itemMediaChange(
   };
 }
 
+/**
+ * For changes to an item's custom field values (admin/fields.ts): the item
+ * row and its current values, plus the ops that bump its `updated_at` and
+ * snapshot it with the new values (D-78). Throws not_found for an unknown
+ * item and conflict for one in the trash.
+ */
+export async function itemFieldsChange(
+  db: Db,
+  itemId: string,
+  at: string,
+): Promise<{ item: ItemRow; values: FieldValues; ops: (values: FieldValues) => Op[] }> {
+  const item = await getRow(db, itemId);
+  if (item.deletedAt !== null) throw new DomainError('conflict', { reasons: ['in_trash'] });
+  const rel = await readRelations(db, itemId);
+  return {
+    item,
+    values: rel.fieldValues,
+    ops: (fieldValues) => [
+      db.update(items).set({ updatedAt: at }).where(eq(items.id, itemId)),
+      revisionOp(db, { ...item, updatedAt: at }, { ...rel, fieldValues }, at),
+    ],
+  };
+}
+
 function auditOp(
   db: Db,
   actor: string,

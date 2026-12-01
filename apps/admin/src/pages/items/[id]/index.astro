@@ -2,7 +2,10 @@
 import { env } from 'cloudflare:workers';
 import {
   DomainError,
+  displayFieldValue,
   getItem,
+  itemFieldsView,
+  parseOptions,
   countInbox,
   listItemMedia,
   listCategoryTree,
@@ -23,11 +26,12 @@ try {
   }
   throw err;
 }
-const [tree, blockers, photos, inboxCount] = await Promise.all([
+const [tree, blockers, photos, inboxCount, fieldsView] = await Promise.all([
   listCategoryTree(env.DB),
   publishBlockers(env.DB, id),
   listItemMedia(env.DB, id),
   countInbox(env.DB),
+  itemFieldsView(env.DB, id),
 ]);
 /** Thumbnail size within a square box, aspect kept. */
 /** 83 → "1:23". */
@@ -255,6 +259,7 @@ const REASON: Record<string, string> = {
     data-method="PUT"
     data-category-form
     data-label="Categories"
+    data-then="reload"
     data-item-id={id}
   >
     <h2>Categories</h2>
@@ -306,6 +311,105 @@ const REASON: Record<string, string> = {
         </button>
       </div>
     </details>
+  </form>
+
+  <form
+    class="card"
+    data-api={`/api/items/${id}/fields`}
+    data-method="PUT"
+    data-label="Fields"
+    data-then="reload"
+  >
+    <h2>Fields</h2>
+    {fieldsView.fields.length === 0 ? (
+      <p class="muted">
+        This item's categories have no fields. Pick fields for a category from its{' '}
+        <a href="/categories">Fields</a> link.
+      </p>
+    ) : (
+      fieldsView.fields.map(({ field: f, values }) => {
+        const fid = `field-${f.id}`;
+        const one = displayFieldValue(f, values[0] ?? '');
+        const badge = f.visibility === 'public' ? 'public' : 'private';
+        return (
+          <div class="field">
+            <label for={fid}>
+              {f.label}{' '}
+              <span class={`badge ${badge}`}>{badge === 'public' ? 'Public' : 'Private'}</span>
+            </label>
+            {f.type === 'text' && f.multiple ? (
+              <>
+                {[...values, ''].map((v, i) => (
+                  <input
+                    id={i === 0 ? fid : undefined}
+                    name={f.id}
+                    type="text"
+                    maxlength="500"
+                    data-type="multi"
+                    value={v}
+                    aria-label={i === 0 ? undefined : `${f.label} ${i + 1}`}
+                  />
+                ))}
+                <p class="hint">One per box. Save to get another empty box.</p>
+              </>
+            ) : f.type === 'text' ? (
+              <input id={fid} name={f.id} type="text" maxlength="500" value={one} />
+            ) : f.type === 'long_text' ? (
+              <textarea id={fid} name={f.id} maxlength="20000" set:text={one}></textarea>
+            ) : f.type === 'number' ? (
+              <input id={fid} name={f.id} type="text" inputmode="decimal" value={one} />
+            ) : f.type === 'date' ? (
+              <input
+                id={fid}
+                name={f.id}
+                type="text"
+                inputmode="numeric"
+                placeholder="1923, 1923-05 or 1923-05-31"
+                value={one}
+              />
+            ) : f.type === 'url' ? (
+              <input id={fid} name={f.id} type="url" maxlength="2000" value={one} />
+            ) : f.type === 'bool' ? (
+              <select id={fid} name={f.id}>
+                <option value="" selected={values.length === 0}>
+                  (not set)
+                </option>
+                <option value="yes" selected={values[0] === '1'}>
+                  Yes
+                </option>
+                <option value="no" selected={values[0] === '0'}>
+                  No
+                </option>
+              </select>
+            ) : (
+              <select id={fid} name={f.id}>
+                <option value="" selected={values.length === 0}>
+                  (not set)
+                </option>
+                {parseOptions(f.options).map((o) => (
+                  <option value={o} selected={values[0] === o}>
+                    {o}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        );
+      })
+    )}
+    {fieldsView.hiddenValueCount > 0 && (
+      <p class="hint">
+        {fieldsView.hiddenValueCount} value{fieldsView.hiddenValueCount === 1 ? '' : 's'} from
+        fields that no longer apply (or are retired){' '}
+        {fieldsView.hiddenValueCount === 1 ? 'is' : 'are'} kept, hidden and never public.
+      </p>
+    )}
+    <p data-api-message role="status"></p>
+    {fieldsView.fields.length > 0 && (
+      <div class="actions">
+        <button type="submit">Save fields</button>
+      </div>
+    )}
   </form>
 
   <form class="card" data-api={`/api/items/${id}/tags`} data-method="PUT" data-label="Tags">

@@ -11,6 +11,8 @@
  *     <input name="purchaseDate" data-type="nullable" />      "" → null
  *     <input name="tags" data-type="list" />                  "a, b" → ["a","b"]
  *     <input name="categoryIds" type="checkbox" value="ID" data-type="checks" />
+ *     <input name="FIELD_ID" data-type="multi" /> (repeated)   all non-empty → ["a","b"]
+ *     <textarea name="options" data-type="lines" />           one per line → [...], "" → null
  *     <p data-api-message role="status"></p>
  *   </form>
  *
@@ -41,6 +43,13 @@ function valueOf(el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement)
       const n = Number(t);
       return Number.isFinite(n) ? Math.round(n * 100) : NaN;
     }
+    case 'lines': {
+      const lines = raw
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      return lines.length ? lines : null;
+    }
     case 'list':
       return raw
         .split(',')
@@ -65,6 +74,12 @@ function formBody(form: HTMLFormElement): Record<string, Json> {
     ) {
       continue;
     }
+    if (el.dataset['type'] === 'multi') {
+      const list = (body[el.name] as Json[] | undefined) ?? [];
+      if (el.value.trim()) list.push(el.value.trim());
+      body[el.name] = list;
+      continue;
+    }
     if (el.dataset['type'] === 'checks') {
       const list = (body[el.name] as Json[] | undefined) ?? [];
       if ((el as HTMLInputElement).checked) list.push(el.value);
@@ -85,6 +100,11 @@ const REASONS: Record<string, string> = {
   has_items: 'items are still in it',
   cycle: "a category can't go inside itself or its own subcategories",
   order_mismatch: 'the photo list changed; reload the page',
+  values_dont_convert: "some values don't fit the new type",
+  several_values_in_use: 'some items have several values in this field',
+  has_values: 'items hold values in it; retire it instead',
+  confirm_count: 'the number of items changed; reload the page and try again',
+  unknown_or_retired_field: 'that field is retired or was deleted; reload the page',
 };
 
 function describeError(status: number, data: Record<string, unknown>): string {
@@ -94,7 +114,12 @@ function describeError(status: number, data: Record<string, unknown>): string {
   const words = [...reasons, ...reason].map((r) => REASONS[r] ?? r);
   if (code === 'slug_taken') return 'That URL name is already used by another entry.';
   if (code === 'cannot_publish') return `Can't publish yet: ${words.join('; ')}.`;
-  if (code === 'conflict') return `Can't do that: ${words.join('; ')}.`;
+  if (code === 'conflict') {
+    const examples = Array.isArray(data['examples'])
+      ? ` (for example: ${(data['examples'] as string[]).map((e) => `"${e}"`).join(', ')})`
+      : '';
+    return `Can't do that: ${words.join('; ')}${examples}.`;
+  }
   if (code === 'not_found') return 'Not found. It may have been deleted.';
   if (code === 'invalid') {
     const issues = Array.isArray(data['issues'])

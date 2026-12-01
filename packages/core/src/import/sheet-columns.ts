@@ -25,6 +25,29 @@ export const SHEET_COLUMNS = [
   'updated_at',
 ] as const;
 export type SheetColumn = (typeof SHEET_COLUMNS)[number];
+
+/**
+ * D-79: one more column per custom field, `field:<key>` (the field's address
+ * name). A field with several values is a list column. Retired fields aren't
+ * exported; their values stay in the database and the archive.
+ */
+export const FIELD_COLUMN_PREFIX = 'field:';
+export type FieldColumn = `field:${string}`;
+export type SheetKey = SheetColumn | FieldColumn;
+const KNOWN_COLUMNS = new Set<string>(SHEET_COLUMNS);
+const FIELD_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export function isFieldColumn(s: string): s is FieldColumn {
+  return (
+    s.startsWith(FIELD_COLUMN_PREFIX) &&
+    s.length <= 100 &&
+    FIELD_KEY.test(s.slice(FIELD_COLUMN_PREFIX.length))
+  );
+}
+export function isSheetKey(s: string): s is SheetKey {
+  return KNOWN_COLUMNS.has(s) || isFieldColumn(s);
+}
+/** Field columns are allowed besides the fixed ones, up to this many. */
+export const MAX_FIELD_COLUMNS = 200;
 /** Shown in exports, never changed by an import. */
 export const READ_ONLY_COLUMNS: readonly SheetColumn[] = ['import_key', 'created_at', 'updated_at'];
 /** Columns holding several values: arrays in JSON, "; "-separated in CSV. */

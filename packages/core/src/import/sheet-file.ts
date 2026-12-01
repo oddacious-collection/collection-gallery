@@ -5,16 +5,23 @@
  * anything is sent.
  */
 import { readCsv } from './csv.ts';
-import { LIST_COLUMNS, SHEET_BATCH, SHEET_COLUMNS, type SheetColumn } from './sheet-columns.ts';
+import {
+  LIST_COLUMNS,
+  SHEET_BATCH,
+  SHEET_COLUMNS,
+  isFieldColumn,
+  isSheetKey,
+  type SheetKey,
+} from './sheet-columns.ts';
 
 export interface SheetFileRow {
   /** The row number as a spreadsheet shows it (the header is row 1), or the record number in JSON. */
   line: number;
-  cells: Partial<Record<SheetColumn, string | string[]>>;
+  cells: Partial<Record<SheetKey, string | string[]>>;
 }
 
 export interface SheetFile {
-  columns: SheetColumn[];
+  columns: SheetKey[];
   rows: SheetFileRow[];
   /** Columns in the file this app doesn't know (ignored). */
   unknownColumns: string[];
@@ -22,7 +29,6 @@ export interface SheetFile {
   errors: string[];
 }
 
-const KNOWN = new Set<string>(SHEET_COLUMNS);
 const normHeader = (h: string) => h.trim().toLowerCase().replace(/\s+/g, '_');
 
 function checkFile(file: SheetFile): SheetFile {
@@ -61,7 +67,7 @@ export function readSheetCsv(text: string): SheetFile {
   if (dupes.length)
     file.errors.push(`These columns appear twice: ${[...new Set(dupes)].join(', ')}.`);
   for (const n of names) {
-    if (KNOWN.has(n)) file.columns.push(n as SheetColumn);
+    if (isSheetKey(n)) file.columns.push(n);
     else if (n) file.unknownColumns.push(n);
   }
   // A row with fewer or more cells than the header (a lost or extra comma)
@@ -73,7 +79,7 @@ export function readSheetCsv(text: string): SheetFile {
     if (cells.length < header.length || extra.some((c) => c.trim() !== '')) misshapen.push(i + 2);
     const row: SheetFileRow = { line: i + 2, cells: {} };
     names.forEach((n, j) => {
-      if (KNOWN.has(n)) row.cells[n as SheetColumn] = cells[j] ?? '';
+      if (isSheetKey(n)) row.cells[n] = cells[j] ?? '';
     });
     file.rows.push(row);
   });
@@ -86,8 +92,10 @@ export function readSheetCsv(text: string): SheetFile {
   return checkFile(file);
 }
 
-function jsonCell(column: SheetColumn, v: unknown): string | string[] | undefined {
-  if (v === null || v === undefined) return LIST_COLUMNS.includes(column) ? [] : '';
+function jsonCell(column: SheetKey, v: unknown): string | string[] | undefined {
+  if (v === null || v === undefined) {
+    return (LIST_COLUMNS as readonly string[]).includes(column) ? [] : '';
+  }
   if (typeof v === 'string') return v;
   if (typeof v === 'boolean') return v ? 'yes' : 'no';
   if (typeof v === 'number' && Number.isFinite(v)) return String(v);
@@ -114,7 +122,7 @@ export function readSheetJson(text: string): SheetFile {
     file.errors.push('The file should be a JSON export (with an "items" list).');
     return file;
   }
-  const columns = new Set<SheetColumn>();
+  const columns = new Set<SheetKey>();
   const unknown = new Set<string>();
   records.forEach((rec, i) => {
     const line = i + 1;
@@ -124,15 +132,15 @@ export function readSheetJson(text: string): SheetFile {
     }
     const row: SheetFileRow = { line, cells: {} };
     for (const [k, v] of Object.entries(rec as Record<string, unknown>)) {
-      if (!KNOWN.has(k)) {
+      if (!isSheetKey(k)) {
         unknown.add(k);
         continue;
       }
-      const col = k as SheetColumn;
+      const col = k;
       const cell = jsonCell(col, v);
       if (cell === undefined)
         file.errors.push(
-          `Record ${line}: "${k}" should be text${LIST_COLUMNS.includes(col) ? ' or a list of text' : ''}.`,
+          `Record ${line}: "${k}" should be text${(LIST_COLUMNS as readonly string[]).includes(col) || isFieldColumn(col) ? ' or a list of text' : ''}.`,
         );
       else {
         row.cells[col] = cell;
@@ -143,7 +151,10 @@ export function readSheetJson(text: string): SheetFile {
   });
   // A field left out of one record is left as it is for that item (only the
   // cells a row carries are applied); an empty string or [] clears it.
-  file.columns = SHEET_COLUMNS.filter((c) => columns.has(c));
+  file.columns = [
+    ...SHEET_COLUMNS.filter((c) => columns.has(c)),
+    ...[...columns].filter(isFieldColumn),
+  ];
   file.unknownColumns = [...unknown];
   return checkFile(file);
 }

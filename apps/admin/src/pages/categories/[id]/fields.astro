@@ -1,0 +1,170 @@
+---
+/**
+ * The fields a category picks, in order (D-79). Its subcategories use them
+ * too (CNT-04). Every button sends the whole new list, so the page needs no
+ * script of its own; ↑/↓ also work with a keyboard (D-86).
+ */
+import { env } from 'cloudflare:workers';
+import { FIELD_TYPE_LABEL, categoryFieldIds, listCategoryTree, listFields } from '@cg/core/admin';
+import Admin from '../../../layouts/Admin.astro';
+
+const id = String(Astro.params['id']);
+const [tree, fields, picked] = await Promise.all([
+  listCategoryTree(env.DB),
+  listFields(env.DB),
+  categoryFieldIds(env.DB, id),
+]);
+const category = tree.find((c) => c.id === id);
+if (!category) return new Response(null, { status: 404 });
+
+const byId = new Map(fields.map((f) => [f.id, f]));
+// Ancestors, top first, with the fields they pick (inherited here).
+const parentOf = new Map(tree.map((c) => [c.id, c.parentId]));
+const ancestors: string[] = [];
+for (let p = parentOf.get(id) ?? null; p !== null; p = parentOf.get(p) ?? null)
+  ancestors.unshift(p);
+const inherited = (
+  await Promise.all(
+    ancestors.map(async (a) => ({
+      name: tree.find((c) => c.id === a)?.name ?? '',
+      fields: (await categoryFieldIds(env.DB, a))
+        .map((f) => byId.get(f))
+        .filter((f) => f !== undefined && f.retiredAt === null),
+    })),
+  )
+).filter((a) => a.fields.length > 0);
+
+const live = picked.filter((f) => byId.get(f)?.retiredAt === null);
+const retiredPicks = picked.filter((f) => byId.get(f)?.retiredAt !== null);
+const available = fields.filter((f) => f.retiredAt === null && !live.includes(f.id));
+
+const put = (list: string[]) => JSON.stringify({ fieldIds: list });
+const moved = (from: number, to: number) => {
+  const list = [...live];
+  const [x] = list.splice(from, 1);
+  if (x !== undefined) list.splice(to, 0, x);
+  return list;
+};
+---
+
+<Admin title={`Fields for ${category.name} · Admin`}>
+  <p>
+    <a href="/categories">← Categories</a>
+  </p>
+  <h1>Fields for {category.name}</h1>
+  <p class="hint">
+    Items in {category.name} and its subcategories get these fields. An item shows each field once,
+    even if several of its categories pick it. Define new fields on the <a href="/fields">Fields</a>
+    page.
+  </p>
+
+  {inherited.length > 0 && (
+    <section class="card">
+      <h2>Already from parent categories</h2>
+      <ul>
+        {inherited.map((a) => (
+          <li>
+            {a.name}: {a.fields.map((f) => f?.label).join(', ')}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
+
+  <section class="card">
+    <h2>Picked</h2>
+    {live.length === 0 ? (
+      <p class="muted">None yet.</p>
+    ) : (
+      <ol class="item-list">
+        {live.map((fid, i) => {
+          const f = byId.get(fid);
+          return (
+            <li>
+              <a class="title" href={`/fields/${fid}`}>
+                {f?.label}
+              </a>
+              <span class="hint">
+                {f ? FIELD_TYPE_LABEL[f.type] : ''}
+                {f?.visibility === 'public' ? ' · public' : ' · private'}
+              </span>
+              <button
+                type="button"
+                class="small"
+                disabled={i === 0}
+                aria-label={`Move ${f?.label} up`}
+                data-api={`/api/categories/${id}/fields`}
+                data-method="PUT"
+                data-body={put(moved(i, i - 1))}
+                data-then="reload"
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                class="small"
+                disabled={i === live.length - 1}
+                aria-label={`Move ${f?.label} down`}
+                data-api={`/api/categories/${id}/fields`}
+                data-method="PUT"
+                data-body={put(moved(i, i + 1))}
+                data-then="reload"
+              >
+                ↓
+              </button>
+              <button
+                type="button"
+                class="small"
+                data-api={`/api/categories/${id}/fields`}
+                data-method="PUT"
+                data-body={put(live.filter((x) => x !== fid))}
+                data-then="reload"
+              >
+                Remove
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    )}
+    {retiredPicks.length > 0 && (
+      <p class="hint">
+        Also picked, but retired: {retiredPicks.map((f) => byId.get(f)?.label).join(', ')}.
+      </p>
+    )}
+    <p class="hint">
+      Removing a field here keeps the values items already have; they're just hidden (and never
+      public) until the field applies again.
+    </p>
+  </section>
+
+  <section class="card">
+    <h2>Add a field</h2>
+    {available.length === 0 ? (
+      <p class="muted">
+        Every field is picked. <a href="/fields">Define a new one</a>.
+      </p>
+    ) : (
+      <ul class="item-list">
+        {available.map((f) => (
+          <li>
+            <span class="title">{f.label}</span>
+            <span class="hint">
+              {FIELD_TYPE_LABEL[f.type]} · {f.visibility === 'public' ? 'public' : 'private'}
+            </span>
+            <button
+              type="button"
+              class="small"
+              data-api={`/api/categories/${id}/fields`}
+              data-method="PUT"
+              data-body={put([...live, f.id])}
+              data-then="reload"
+            >
+              Add
+            </button>
+          </li>
+        ))}
+      </ul>
+    )}
+  </section>
+</Admin>

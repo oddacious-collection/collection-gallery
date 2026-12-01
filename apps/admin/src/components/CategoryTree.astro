@@ -23,6 +23,9 @@ const indent = (depth: number) => ' '.repeat(depth);
           <span class="hint">
             /{c.slug} · {c.itemCount} item{c.itemCount === 1 ? '' : 's'}
           </span>
+          <a class="small" href={`/categories/${c.id}/fields`} aria-label={`Fields for ${c.name}`}>
+            Fields
+          </a>
           <button type="button" class="small" data-move="up" aria-label={`Move ${c.name} up`}>
             ↑
           </button>
