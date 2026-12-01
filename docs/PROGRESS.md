@@ -1,17 +1,14 @@
 # Progress
 
-## Status: M2 review pending (owner exit test and two decisions); M3 kickoff drafted 2026-12-01. Deploys run from the owner's computer while GitHub is suspended (D-76). (M1 complete 2026-11-25; M4 complete 2026-11-26; SBOM and scans D-67 and the design milestone D-68 done 2026-11-27.)
+## Status: M2 review pending (owner exit test and two decisions); M3 kickoff approved 2026-12-01 (D-77 to D-87). Deploys run from the owner's computer while GitHub is suspended (D-76). (M1 complete 2026-11-25; M4 complete 2026-11-26; SBOM and scans D-67 and the design milestone D-68 done 2026-11-27.)
 
-## M3 Organization & discovery (kickoff draft 2026-12-01, awaiting the owner's go-ahead and the M2 review)
+## M3 Organization & discovery (kickoff approved 2026-12-01; building starts after the M2 review)
 
 **Scope (§12):** PUB-02/03 layouts, filters and sorts; ADM-07 to ADM-12 (tags, custom fields, bulk, admin filters, wishlist, parting); PUB-09/10 Surprise me and shuffle. **Exit criteria:** all ACs pass; the leak suite covers the new fields.
 
-**Decided already:** the twelve M3 questions (answered 2026-11-29, `docs/M3-QUESTIONS.md`) are D-78 to D-86; the name rules from the same day are D-77.
+**Decided:** the twelve M3 questions (answered 2026-11-29, `docs/M3-QUESTIONS.md`) are D-78 to D-86; the name rules from the same day are D-77; the kickoff questions A and B are in D-79 and D-87.
 
-**Two questions before step 2:**
-
-- **A. Several values (e.g. several authors).** _Recommended:_ text fields get a "several values" option. The editor shows one box per value with "+ add another", lists show them joined ("Austen; Brontë"), and search and filters see each value. The alternative is one text box with values separated by "; ", which is simpler but each author isn't a separate value.
-- **B. Private notes.** Question 10 mentions searching "private notes", but items have no notes field. _Recommended:_ a built-in **Notes** box on every item (long text, admin-only, never public, in revisions, admin search and the spreadsheet). The alternative is an admin-only custom field "Notes" that each top-level category picks.
+**Answered 2026-12-01:** A, several values: yes, a "several values" option on text fields (in D-79). B, private notes: yes, a built-in admin-only Notes box on every item (D-87).
 
 **Not needed from the owner:** no accounts, DNS or payments. Optional: once step 3 is live, set up your fields (which categories use "Author", "Weight (g)" and so on) in the new editor.
 
@@ -19,8 +16,8 @@
 
 ### Plan (one local branch per step while GitHub is down; each deploys to staging per D-76 and gets a leak-suite run)
 
-1. [ ] Kickoff docs: D-77 to D-86, this plan.
-2. [ ] Custom field data (migration 0009): fields defined once with a retired flag; `category_fields` (category picks a field, inherited by subcategories); number (decimal), date (day, month or year precision) and several-values support per answer A; field values in revision snapshots; leak sentinels for an admin field, a retired public field and a value that no longer applies. Staging holds only the leak suite's one test field, so the table can be rebuilt safely.
+1. [x] Kickoff docs: D-77 to D-87, this plan (2026-12-01).
+2. [ ] Custom field data (migration 0009): fields defined once with a retired flag; `category_fields` (category picks a field, inherited by subcategories); number (decimal), date (day, month or year precision) and several values for text fields (D-79); the private `items.notes` column (D-87); field values in revision snapshots; leak sentinels for an admin field, a retired public field, a value that no longer applies and the notes column. Staging holds only the leak suite's one test field, so the table can be rebuilt safely.
 3. [ ] Field editor (ADM-08, D-78/79): define, rename, retire, change type (only when every value converts), make public (confirm with a count); each category picks its fields and their order. Item editor shows each applicable field once; values that no longer apply are kept, hidden, private. Spreadsheet (IMP-06) gains one column per field.
 4. [ ] Public custom fields: on the item page and in the public search index (PUB-04, PUB-08), re-indexed when a field changes visibility, is retired or a category's picks change. Leak suite: admin, retired and no-longer-applying values never appear.
 5. [ ] Tag manager (ADM-07, D-84): rename (old address redirects), merge (in each item's history), trash for 30 days with the daily purge; hashtag rules follow renames and merges.
