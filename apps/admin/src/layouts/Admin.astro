@@ -20,6 +20,7 @@ const nav = [
   },
   { href: '/categories', label: 'Categories', current: path === '/categories' },
   { href: '/fields', label: 'Fields', current: path.startsWith('/fields') },
+  { href: '/tags', label: 'Tags', current: path === '/tags' },
   { href: '/import', label: 'Import', current: path === '/import' },
   ...(toReview > 0 || path.startsWith('/review')
     ? [

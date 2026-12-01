@@ -66,6 +66,13 @@ INSERT OR IGNORE INTO tags (id, name, slug, created_at) VALUES
 INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES
   ('01SENTP0000000000000000001', '01SENTG0000000000000000001'),
   ('01SENTV0000000000000000001', '01SENTG0000000000000000002');
+-- D-84: a tag in the trash, still linked to the PUBLIC item: it must appear
+-- nowhere (page, tag list, search). Its own row, so older runs get it too.
+INSERT OR IGNORE INTO tags (id, name, slug, created_at, deleted_at) VALUES
+  ('01SENTG0000000000000000003', 'SENTINEL-SQL-TRASHED-TAG', 'sentinel-sql-trashed-tag',
+   '1901-02-03T04:05:06.000Z', '1901-02-03T04:05:06.000Z');
+INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES
+  ('01SENTP0000000000000000001', '01SENTG0000000000000000003');
 
 -- An old slug of a private item must 404 (never redirect); one of a public item redirects.
 INSERT OR IGNORE INTO slug_redirects (old_slug, item_id, created_at) VALUES

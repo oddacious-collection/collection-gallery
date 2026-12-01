@@ -249,6 +249,30 @@ export async function itemFieldsChange(
   };
 }
 
+/**
+ * For a change to many items' tags at once (a tag merge, D-84): for each
+ * item, the ops that bump its `updated_at` and snapshot it with its tag ids
+ * changed by `retag`. At most 50 items per call (each is read here).
+ */
+export async function itemsTagChange(
+  db: Db,
+  itemIds: string[],
+  at: string,
+  retag: (tagIds: string[]) => string[],
+): Promise<Op[]> {
+  if (itemIds.length > 50) throw new Error('itemsTagChange: at most 50 items per call');
+  const ops: Op[] = [];
+  for (const id of itemIds) {
+    const row = await getRow(db, id);
+    const rel = await readRelations(db, id);
+    ops.push(
+      db.update(items).set({ updatedAt: at }).where(eq(items.id, id)),
+      revisionOp(db, { ...row, updatedAt: at }, { ...rel, tagIds: retag(rel.tagIds).sort() }, at),
+    );
+  }
+  return ops;
+}
+
 function auditOp(
   db: Db,
   actor: string,
@@ -276,7 +300,7 @@ export async function getItem(d1: D1Database, id: string): Promise<AdminItem> {
     ? await db
         .select({ name: tags.name })
         .from(tags)
-        .where(inArray(tags.id, rel.tagIds))
+        .where(and(inArray(tags.id, rel.tagIds), isNull(tags.deletedAt)))
         .orderBy(tags.name)
     : [];
   return {
@@ -588,6 +612,11 @@ export async function setItemTags(
   const existing = slugs.length
     ? await db.select().from(tags).where(inArray(tags.slug, slugs))
     : [];
+  // D-84: a tag in the trash isn't reused or recreated by name; restore it first.
+  const trashed = existing.find((t) => t.deletedAt !== null);
+  if (trashed) {
+    throw new DomainError('conflict', { reasons: ['tag_in_trash'], tag: trashed.name });
+  }
   const existingBySlug = new Map(existing.map((t) => [t.slug, t.id]));
   const created = slugs
     .filter((s) => !existingBySlug.has(s))
@@ -595,12 +624,33 @@ export async function setItemTags(
   const tagIds = [...existing.map((t) => t.id), ...created.map((t) => t.id)].sort();
 
   const rel = await readRelations(db, id);
+  // Links to tags in the trash stay, so restoring the tag puts it back here (D-84).
+  const trashedLinks = rel.tagIds.length
+    ? (
+        await db
+          .select({ id: tags.id })
+          .from(tags)
+          .where(and(inArray(tags.id, rel.tagIds), isNotNull(tags.deletedAt)))
+      ).map((t) => t.id)
+    : [];
   await run(db, [
     ...created.map((t) => db.insert(tags).values(t)),
-    db.delete(itemTags).where(eq(itemTags.itemId, id)),
+    db
+      .delete(itemTags)
+      .where(
+        and(
+          eq(itemTags.itemId, id),
+          sql`${itemTags.tagId} IN (SELECT id FROM tags WHERE deleted_at IS NULL)`,
+        ),
+      ),
     ...tagIds.map((tagId) => db.insert(itemTags).values({ itemId: id, tagId })),
     db.update(items).set({ updatedAt: at }).where(eq(items.id, id)),
-    revisionOp(db, { ...current, updatedAt: at }, { ...rel, tagIds }, at),
+    revisionOp(
+      db,
+      { ...current, updatedAt: at },
+      { ...rel, tagIds: [...tagIds, ...trashedLinks].sort() },
+      at,
+    ),
     auditOp(db, actor, 'item.tags', id, { tags: slugs }, at),
     ...reindexItemOps(db, id),
   ]);
@@ -677,7 +727,10 @@ export async function restoreRevision(
           .from(categories)
           .where(sql`0`),
     snap.tagIds.length
-      ? db.select({ name: tags.name }).from(tags).where(inArray(tags.id, snap.tagIds))
+      ? db
+          .select({ name: tags.name })
+          .from(tags)
+          .where(and(inArray(tags.id, snap.tagIds), isNull(tags.deletedAt)))
       : db
           .select({ name: tags.name })
           .from(tags)

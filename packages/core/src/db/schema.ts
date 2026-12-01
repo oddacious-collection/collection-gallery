@@ -341,9 +341,20 @@ export const tags = sqliteTable(
     name: text('name').notNull(),
     slug: text('slug').notNull(),
     createdAt: text('created_at').notNull(),
+    /** D-84: set = in the trash (30 days); its item links are kept for a restore. */
+    deletedAt: text('deleted_at'),
   },
   (t) => [uniqueIndex('tags_slug_unique').on(t.slug)],
 );
+
+/** D-84: a renamed or merged tag's old address, pointing at the tag that replaced it. */
+export const tagRedirects = sqliteTable('tag_redirects', {
+  oldSlug: text('old_slug').primaryKey(),
+  tagId: text('tag_id')
+    .notNull()
+    .references(() => tags.id, { onDelete: 'cascade' }),
+  createdAt: text('created_at').notNull(),
+});
 
 export const itemTags = sqliteTable(
   'item_tags',

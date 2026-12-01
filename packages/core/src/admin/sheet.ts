@@ -17,7 +17,7 @@
  *   changes through the normal item functions (revisions, audit log, search
  *   index, publish rules), each row succeeding or failing on its own.
  */
-import { eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { z } from 'zod';
 import {
@@ -148,7 +148,7 @@ export async function exportSheet(d1: D1Database): Promise<SheetRecord[]> {
     db
       .select({ itemId: itemTags.itemId, name: tags.name })
       .from(itemTags)
-      .innerJoin(tags, eq(tags.id, itemTags.tagId)),
+      .innerJoin(tags, and(eq(tags.id, itemTags.tagId), isNull(tags.deletedAt))),
     categoryPaths(db),
     db.select().from(fieldDefinitions).where(isNull(fieldDefinitions.retiredAt)),
     db

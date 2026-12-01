@@ -457,7 +457,7 @@ async function details(d1: D1Database, db: Db, rows: ItemRowLite[]): Promise<Pub
       WHERE ic.item_id IN (${ids}) ORDER BY c.name`),
     db.all<{ itemId: string; name: string }>(sql`
       SELECT it.item_id AS itemId, t.name AS name
-      FROM item_tags it JOIN tags t ON t.id = it.tag_id
+      FROM item_tags it JOIN tags t ON t.id = it.tag_id AND t.deleted_at IS NULL
       WHERE it.item_id IN (${ids}) ORDER BY t.name`),
     listPublicCategories(d1),
     // INV-1: public, live fields that apply to the item (one of its

@@ -3,13 +3,14 @@
  * `run_worker_first` — static assets) goes through the admin pipeline, which
  * validates the Cloudflare Access JWT before anything else runs (SEC-03).
  *
- * The daily Cron Trigger purges items and photos that have been in the trash for more
- * than 30 days (ADM-04).
+ * The daily Cron Trigger purges items, photos and tags (D-84) that have been in the
+ * trash for more than 30 days (ADM-04).
  */
 import { handle } from '@astrojs/cloudflare/handler';
 import {
   cleanupStaleUploads,
   createAdminPipeline,
+  purgeExpiredTagTrash,
   purgeExpiredTrash,
   purgeRemovedInbox,
   purgeRemovedMedia,
@@ -30,6 +31,7 @@ const scheduled: ExportedHandlerScheduledHandler<Env> = async (_controller, env,
       await purgeRemovedMedia(env.DB, env);
       await purgeRemovedInbox(env.DB, env);
       await cleanupStaleUploads(env.DB, env);
+      await purgeExpiredTagTrash(env.DB);
     })(),
   );
 };

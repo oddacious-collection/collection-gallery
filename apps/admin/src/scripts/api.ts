@@ -105,6 +105,9 @@ const REASONS: Record<string, string> = {
   has_values: 'items hold values in it; retire it instead',
   confirm_count: 'the number of items changed; reload the page and try again',
   unknown_or_retired_field: 'that field is retired or was deleted; reload the page',
+  tag_exists: 'another tag already has that name (merge them instead)',
+  tag_in_trash: 'a tag with that name is in the trash; restore it on the Tags page first',
+  not_in_trash: 'it is not in the trash',
 };
 
 function describeError(status: number, data: Record<string, unknown>): string {

@@ -1,0 +1,121 @@
+---
+/** The tag manager (ADM-07, D-84): rename, merge, delete to the trash, restore. */
+import { env } from 'cloudflare:workers';
+import { listTags } from '@cg/core/admin';
+import Admin from '../layouts/Admin.astro';
+
+const all = await listTags(env.DB);
+const live = all.filter((t) => t.deletedAt === null);
+const trashed = all.filter((t) => t.deletedAt !== null);
+const items = (n: number) => `${n} item${n === 1 ? '' : 's'}`;
+const shortDate = (iso: string | null) => (iso ? iso.slice(0, 10) : '');
+---
+
+<Admin title="Tags · Admin">
+  <h1>Tags</h1>
+  <p class="hint">
+    Renaming keeps every item's tag and sends old tag links to the new name. Merging moves every
+    item from one tag to another (each item's history records it). Hashtag rules follow both.
+    Deleted tags wait in the trash for 30 days.
+  </p>
+
+  <section class="card">
+    <h2>Tags ({live.length})</h2>
+    {live.length === 0 ? (
+      <p class="muted">No tags yet. Add them on an item.</p>
+    ) : (
+      <ul class="item-list">
+        {live.map((t) => (
+          <li>
+            <span class="title">{t.name}</span>
+            <span class="hint">{items(t.itemCount)}</span>
+            <details>
+              <summary>Edit {t.name}</summary>
+              <form data-api={`/api/tags/${t.id}`} data-method="PATCH" data-then="reload">
+                <label for={`name-${t.id}`}>New name</label>
+                <input
+                  id={`name-${t.id}`}
+                  name="name"
+                  type="text"
+                  required
+                  maxlength="50"
+                  value={t.name}
+                />
+                <p data-api-message role="status" />
+                <div class="actions">
+                  <button type="submit">Rename</button>
+                </div>
+              </form>
+              {live.length > 1 && (
+                <form
+                  data-api={`/api/tags/${t.id}/merge`}
+                  data-method="POST"
+                  data-then="reload"
+                  data-confirm={`Merge "${t.name}" into the tag you picked? Its ${items(t.itemCount)} get that tag instead, and "${t.name}" goes away.`}
+                >
+                  <label for={`merge-${t.id}`}>Merge into</label>
+                  <select id={`merge-${t.id}`} name="intoId">
+                    {live
+                      .filter((o) => o.id !== t.id)
+                      .map((o) => (
+                        <option value={o.id}>{o.name}</option>
+                      ))}
+                  </select>
+                  <p data-api-message role="status" />
+                  <div class="actions">
+                    <button type="submit">Merge</button>
+                  </div>
+                </form>
+              )}
+              <div class="actions">
+                <button
+                  type="button"
+                  class="danger"
+                  data-api={`/api/tags/${t.id}`}
+                  data-method="DELETE"
+                  data-confirm={`Move the tag "${t.name}" to the trash? It's on ${items(t.itemCount)}; it disappears from them until you restore it (30 days).`}
+                >
+                  Delete
+                </button>
+              </div>
+            </details>
+          </li>
+        ))}
+      </ul>
+    )}
+  </section>
+
+  {trashed.length > 0 && (
+    <section class="card">
+      <h2>Trash</h2>
+      <p class="hint">Restoring a tag puts it back on its items. Purged after 30 days.</p>
+      <ul class="item-list">
+        {trashed.map((t) => (
+          <li>
+            <span class="title">{t.name}</span>
+            <span class="hint">
+              {items(t.itemCount)} · deleted {shortDate(t.deletedAt)}
+            </span>
+            <button
+              type="button"
+              class="small"
+              data-api={`/api/tags/${t.id}/restore`}
+              data-method="POST"
+            >
+              Restore
+            </button>
+            <button
+              type="button"
+              class="small danger"
+              data-api={`/api/tags/${t.id}?purge=1`}
+              data-method="DELETE"
+              data-confirm={`Delete "${t.name}" permanently? This can't be undone (backups keep older copies).`}
+            >
+              Delete permanently
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
+</Admin>

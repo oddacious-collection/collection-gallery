@@ -51,6 +51,11 @@ export function reindexFieldOps(db: Db, fieldId: string): Op[] {
   );
 }
 
+/** After a tag is renamed, merged, trashed or restored: every item carrying it (D-84). */
+export function reindexItemsByTagOps(db: Db, tagId: string): Op[] {
+  return reindexOps(db, sql`SELECT item_id FROM item_tags WHERE tag_id = ${tagId}`);
+}
+
 /** When items are deleted for good (FTS tables have no foreign keys). */
 export function unindexItemsOps(db: Db, itemIds: string[]): Op[] {
   if (itemIds.length === 0) return [];

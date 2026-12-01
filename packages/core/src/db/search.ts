@@ -35,7 +35,7 @@ export const SEARCH_ROW_SELECT = `
   i.description,
   coalesce((
     SELECT group_concat(t.name, ' ')
-    FROM item_tags it JOIN tags t ON t.id = it.tag_id
+    FROM item_tags it JOIN tags t ON t.id = it.tag_id AND t.deleted_at IS NULL
     WHERE it.item_id = i.id
   ), ''),
   coalesce((
