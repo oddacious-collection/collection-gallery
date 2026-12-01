@@ -18,7 +18,7 @@
 
 1. [x] Kickoff docs: D-77 to D-87, this plan (2026-12-01).
 2. [ ] Custom field data (migration 0009): fields defined once with a retired flag; `category_fields` (category picks a field, inherited by subcategories); number (decimal), date (day, month or year precision) and several values for text fields (D-79); the private `items.notes` column (D-87); field values in revision snapshots; leak sentinels for an admin field, a retired public field, a value that no longer applies and the notes column. Staging holds only the leak suite's one test field, so the table can be rebuilt safely.
-3. [ ] Field editor (ADM-08, D-78/79): define, rename, retire, change type (only when every value converts), make public (confirm with a count); each category picks its fields and their order. Item editor shows each applicable field once; values that no longer apply are kept, hidden, private. Spreadsheet (IMP-06) gains one column per field.
+3. [ ] Field editor (ADM-08, D-78/79): define, rename, retire, change type (only when every value converts), make public (confirm with a count); each category picks its fields and their order. Item editor shows each applicable field once; values that no longer apply are kept, hidden, private. Spreadsheet (IMP-06) gains one column per field, and the M2 rename case is fixed (renaming `x` to `y` and adding a new `x` in one batch must create the new item).
 4. [ ] Public custom fields: on the item page and in the public search index (PUB-04, PUB-08), re-indexed when a field changes visibility, is retired or a category's picks change. Leak suite: admin, retired and no-longer-applying values never appear.
 5. [ ] Tag manager (ADM-07, D-84): rename (old address redirects), merge (in each item's history), trash for 30 days with the daily purge; hashtag rules follow renames and merges.
 6. [ ] Admin list (ADM-10/11/12, D-80, D-85): every filter and sort from D-85, admin text search (a plain admin-only query, no second search index), the "missing alt text" report (ADM-03), the wishlist section and "I got it", open to parting.
@@ -170,8 +170,8 @@ The suspension also locked the owner out of admin and all of staging, because Gi
 
 **Decisions for you at the review:**
 
-- **Keep Google as a second login once GitHub is back (D-74)?** I recommend yes. The suspension showed that a single login provider can lock you out of your own site. It's free, and the only cost is protecting a second account with a passkey.
-- **The spreadsheet rename case above:** fix it in M3 (recommended), or now.
+- **Keep Google as a second login once GitHub is back (D-74)?** **Owner: yes (2026-12-01).**
+- **The spreadsheet rename case above:** **Owner: fix it in M3 (2026-12-01),** in step 3 with the spreadsheet changes.
 
 **Owner follow-ups:**
 
