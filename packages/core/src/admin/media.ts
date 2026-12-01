@@ -49,7 +49,7 @@ import {
   verifyPart,
   type PlannedPart,
 } from '../media/index.ts';
-import { audit, run, type Db, type Op } from './db-util.ts';
+import { MAX_IN_LIST, audit, run, slices, type Db, type Op } from './db-util.ts';
 import { DomainError } from './domain-error.ts';
 import { createItem, itemMediaChange, setItemCategories } from './items.ts';
 
@@ -368,25 +368,27 @@ export async function listItemMedia(
     .from(media)
     .where(eq(media.itemId, itemId))
     .orderBy(asc(media.position), asc(media.id));
-  const variants = rows.length
-    ? await db
-        .select({
-          key: mediaVariants.key,
-          mediaId: mediaVariants.mediaId,
-          width: mediaVariants.width,
-          height: mediaVariants.height,
-        })
-        .from(mediaVariants)
-        .where(
-          and(
-            inArray(
-              mediaVariants.mediaId,
-              rows.map((r) => r.id),
+  // Up to 100 active photos plus removed ones: sliced (MAX_IN_LIST).
+  const variants = (
+    await Promise.all(
+      slices(rows.map((r) => r.id)).map((ids) =>
+        db
+          .select({
+            key: mediaVariants.key,
+            mediaId: mediaVariants.mediaId,
+            width: mediaVariants.width,
+            height: mediaVariants.height,
+          })
+          .from(mediaVariants)
+          .where(
+            and(
+              inArray(mediaVariants.mediaId, ids),
+              inArray(mediaVariants.role, ['image', 'poster']),
             ),
-            inArray(mediaVariants.role, ['image', 'poster']),
           ),
-        )
-    : [];
+      ),
+    )
+  ).flat();
   const views = rows.map((r): MediaView => {
     const own = variants
       .filter((v) => v.mediaId === r.id)
@@ -423,23 +425,30 @@ export async function coverThumbKeys(
   const out = new Map<string, string>();
   if (itemIds.length === 0) return out;
   const db = drizzle(d1);
-  const rows = await db
-    .select({
-      itemId: media.itemId,
-      key: mediaVariants.key,
-      width: mediaVariants.width,
-      height: mediaVariants.height,
-    })
-    .from(media)
-    .innerJoin(mediaVariants, eq(mediaVariants.mediaId, media.id))
-    .where(
-      and(
-        inArray(media.itemId, itemIds),
-        eq(media.isCover, true),
-        isNull(media.deletedAt),
-        inArray(mediaVariants.role, ['image', 'poster']),
+  // The item list shows 100 a page: sliced (MAX_IN_LIST).
+  const rows = (
+    await Promise.all(
+      slices(itemIds).map((ids) =>
+        db
+          .select({
+            itemId: media.itemId,
+            key: mediaVariants.key,
+            width: mediaVariants.width,
+            height: mediaVariants.height,
+          })
+          .from(media)
+          .innerJoin(mediaVariants, eq(mediaVariants.mediaId, media.id))
+          .where(
+            and(
+              inArray(media.itemId, ids),
+              eq(media.isCover, true),
+              isNull(media.deletedAt),
+              inArray(mediaVariants.role, ['image', 'poster']),
+            ),
+          ),
       ),
-    );
+    )
+  ).flat();
   const best = new Map<string, number>();
   for (const r of rows) {
     const edge = Math.max(r.width, r.height);
@@ -605,7 +614,7 @@ export async function cleanupStaleUploads(
     .select()
     .from(mediaUploads)
     .where(lt(mediaUploads.createdAt, cutoff))
-    .limit(200);
+    .limit(MAX_IN_LIST); // the ids go in one IN (...) list
   if (rows.length === 0) return 0;
   const parts = rows.flatMap((r) => StoredParts.parse(JSON.parse(r.parts)));
   // Rows first: a crash in between leaves only unreferenced files, never a
@@ -658,7 +667,7 @@ export async function purgeRemovedMedia(
     })
     .from(media)
     .where(and(isNotNull(media.deletedAt), lt(media.deletedAt, cutoff)))
-    .limit(200);
+    .limit(MAX_IN_LIST); // the ids go in one IN (...) list
   if (rows.length === 0) return 0;
   const ids = rows.map((r) => r.id);
   const variantKeys = (
@@ -890,63 +899,69 @@ export async function assignInboxPhotos(
 
 const InboxIds = z.array(z.string().regex(ULID_PATTERN)).min(1).max(MAX_INBOX_PHOTOS);
 
-/** Remove inbox photos (soft: restorable for 30 days). */
-export async function removeInboxPhotos(
+/**
+ * Remove (soft) or restore inbox photos, in slices of MAX_IN_LIST: up to
+ * MAX_INBOX_PHOTOS can be picked at once, but D1 takes at most 100 values per
+ * statement. Each slice is its own transaction; repeating an action is harmless.
+ */
+async function setInboxRemoved(
   d1: D1Database,
   photoIds: string[],
+  remove: boolean,
   actor: string,
-  now: Date = new Date(),
+  now: Date,
 ): Promise<number> {
   const ids = [...new Set(InboxIds.parse(photoIds))];
   const db = drizzle(d1);
   const at = now.toISOString();
-  const live = await db
-    .select({ id: inboxPhotos.id })
-    .from(inboxPhotos)
-    .where(and(inArray(inboxPhotos.id, ids), isNull(inboxPhotos.deletedAt)));
-  if (live.length === 0) return 0;
-  await run(db, [
-    db
-      .update(inboxPhotos)
-      .set({ deletedAt: at })
+  let changed = 0;
+  for (const slice of slices(ids)) {
+    const rows = await db
+      .select({ id: inboxPhotos.id })
+      .from(inboxPhotos)
       .where(
-        inArray(
-          inboxPhotos.id,
-          live.map((r) => r.id),
+        and(
+          inArray(inboxPhotos.id, slice),
+          remove ? isNull(inboxPhotos.deletedAt) : isNotNull(inboxPhotos.deletedAt),
         ),
+      );
+    if (rows.length === 0) continue;
+    await run(db, [
+      db
+        .update(inboxPhotos)
+        .set({ deletedAt: remove ? at : null })
+        .where(
+          inArray(
+            inboxPhotos.id,
+            rows.map((r) => r.id),
+          ),
+        ),
+      ...rows.map((r) =>
+        audit(db, 'media', actor, remove ? 'inbox.remove' : 'inbox.restore', r.id, {}, at),
       ),
-    ...live.map((r) => audit(db, 'media', actor, 'inbox.remove', r.id, {}, at)),
-  ]);
-  return live.length;
+    ]);
+    changed += rows.length;
+  }
+  return changed;
 }
 
-export async function restoreInboxPhotos(
+/** Remove inbox photos (soft: restorable for 30 days). */
+export function removeInboxPhotos(
   d1: D1Database,
   photoIds: string[],
   actor: string,
   now: Date = new Date(),
 ): Promise<number> {
-  const ids = [...new Set(InboxIds.parse(photoIds))];
-  const db = drizzle(d1);
-  const at = now.toISOString();
-  const gone = await db
-    .select({ id: inboxPhotos.id })
-    .from(inboxPhotos)
-    .where(and(inArray(inboxPhotos.id, ids), isNotNull(inboxPhotos.deletedAt)));
-  if (gone.length === 0) return 0;
-  await run(db, [
-    db
-      .update(inboxPhotos)
-      .set({ deletedAt: null })
-      .where(
-        inArray(
-          inboxPhotos.id,
-          gone.map((r) => r.id),
-        ),
-      ),
-    ...gone.map((r) => audit(db, 'media', actor, 'inbox.restore', r.id, {}, at)),
-  ]);
-  return gone.length;
+  return setInboxRemoved(d1, photoIds, true, actor, now);
+}
+
+export function restoreInboxPhotos(
+  d1: D1Database,
+  photoIds: string[],
+  actor: string,
+  now: Date = new Date(),
+): Promise<number> {
+  return setInboxRemoved(d1, photoIds, false, actor, now);
 }
 
 /** Cron: permanently delete inbox photos removed more than 30 days ago (rows, then files). */
@@ -961,7 +976,7 @@ export async function purgeRemovedInbox(
     .select()
     .from(inboxPhotos)
     .where(and(isNotNull(inboxPhotos.deletedAt), lt(inboxPhotos.deletedAt, cutoff)))
-    .limit(200);
+    .limit(MAX_IN_LIST); // the ids go in one IN (...) list
   if (rows.length === 0) return 0;
   const parts = rows.flatMap((r) => InboxParts.parse(JSON.parse(r.parts)));
   const at = now.toISOString();
