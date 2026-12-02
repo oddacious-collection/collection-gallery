@@ -24,7 +24,7 @@ import {
   restoreTag,
   trashTag,
 } from '../src/admin/tags.ts';
-import { getPublicItemDetail, listContextCards } from '../src/public/catalog.ts';
+import { getPublicItemDetail, listContextCards, publicTagRedirect } from '../src/public/catalog.ts';
 import { ACTOR, count, insertCategory, insertMedia } from './db-helpers.ts';
 
 const DAY = 24 * 3600 * 1000;
@@ -194,5 +194,34 @@ describe('the tag trash', () => {
     );
     expect(await count('tags', 'id = ?', tId)).toBe(0);
     expect(await count('item_tags', 'tag_id = ?', tId)).toBe(0);
+  });
+});
+
+describe("the owner's exit test (2026-12-01): rename, retype, rename back", () => {
+  it('a rename takes over the name of an empty tag; a new tag owns its name', async () => {
+    const old = uniq('Qzmeteor');
+    const item = await publicItem('Exit test item', [old]);
+    const id = await tagId(old);
+    const plural = `${old}s`;
+    await renameTag(env.DB, id, plural, ACTOR);
+    // The old name is typed on another item: a new tag that owns that address now.
+    const other = await createItem(env.DB, { title: 'Retyped' }, ACTOR);
+    await setItemTags(env.DB, other.id, [old], ACTOR);
+    expect(await count('tag_redirects', 'old_slug = ?', old.toLowerCase())).toBe(0);
+    expect(await publicTagRedirect(env.DB, old.toLowerCase())).toBeNull();
+    // ...and then taken off again: an empty tag.
+    await setItemTags(env.DB, other.id, [], ACTOR);
+
+    // Renaming back takes the empty tag's name instead of refusing.
+    await renameTag(env.DB, id, old, ACTOR);
+    expect((await getItem(env.DB, item.id)).tagNames).toEqual([old]);
+    expect(
+      (await listTags(env.DB)).filter((t) => t.name.toLowerCase() === old.toLowerCase()),
+    ).toHaveLength(1);
+
+    // A tag that still has items is not taken over: that's a merge.
+    const busy = uniq('Qzbusy');
+    await publicItem('Busy tag item', [busy]);
+    await rejectsWith(renameTag(env.DB, id, busy, ACTOR), 'conflict', 'tag_exists');
   });
 });

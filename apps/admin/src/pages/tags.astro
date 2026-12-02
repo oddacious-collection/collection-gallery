@@ -51,9 +51,11 @@ const shortDate = (iso: string | null) => (iso ? iso.slice(0, 10) : '');
                   data-api={`/api/tags/${t.id}/merge`}
                   data-method="POST"
                   data-then="reload"
-                  data-confirm={`Merge "${t.name}" into the tag you picked? Its ${items(t.itemCount)} get that tag instead, and "${t.name}" goes away.`}
+                  data-confirm={`Move the ${items(t.itemCount)} tagged "${t.name}" to the tag you picked, and remove "${t.name}"?`}
                 >
-                  <label for={`merge-${t.id}`}>Merge into</label>
+                  <label for={`merge-${t.id}`}>
+                    Merge: move this tag's {items(t.itemCount)} to (then "{t.name}" goes away)
+                  </label>
                   <select id={`merge-${t.id}`} name="intoId">
                     {live
                       .filter((o) => o.id !== t.id)
@@ -63,7 +65,7 @@ const shortDate = (iso: string | null) => (iso ? iso.slice(0, 10) : '');
                   </select>
                   <p data-api-message role="status" />
                   <div class="actions">
-                    <button type="submit">Merge</button>
+                    <button type="submit">Move and remove "{t.name}"</button>
                   </div>
                 </form>
               )}

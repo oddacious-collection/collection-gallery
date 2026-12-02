@@ -870,6 +870,7 @@ export async function publicTagRedirect(d1: D1Database, oldSlug: string): Promis
   const db = drizzle(d1);
   const row = await db.get<{ slug: string }>(sql`
     SELECT t.slug AS slug FROM tag_redirects r JOIN tags t ON t.id = r.tag_id
-    WHERE r.old_slug = ${oldSlug} AND t.deleted_at IS NULL`);
+    WHERE r.old_slug = ${oldSlug} AND t.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM tags live WHERE live.slug = ${oldSlug} AND live.deleted_at IS NULL)`);
   return row?.slug ?? null;
 }

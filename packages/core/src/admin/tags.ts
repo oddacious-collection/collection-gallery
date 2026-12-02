@@ -98,10 +98,30 @@ export async function renameTag(
   if (slug !== current.slug) {
     const [clash] = await db.select().from(tags).where(eq(tags.slug, slug)).limit(1);
     if (clash) {
-      throw new DomainError('conflict', {
-        reasons: [clash.deletedAt === null ? 'tag_exists' : 'tag_in_trash'],
-        tag: clash.name,
-      });
+      // A tag with no items (live or in the trash) is just in the way: the
+      // rename takes its name over (owner's exit test, 2026-12-01).
+      const [used] = await db
+        .select({ n: sql<number>`count(*)` })
+        .from(itemTags)
+        .where(eq(itemTags.tagId, clash.id));
+      if ((used?.n ?? 0) > 0) {
+        throw new DomainError('conflict', {
+          reasons: [clash.deletedAt === null ? 'tag_exists' : 'tag_in_trash'],
+          tag: clash.name,
+        });
+      }
+      ops.push(
+        db.delete(tags).where(eq(tags.id, clash.id)),
+        audit(
+          db,
+          'tag',
+          actor,
+          'tag.purge',
+          clash.id,
+          { name: clash.name, reason: 'empty, renamed over' },
+          at,
+        ),
+      );
     }
     ops.push(
       // Taking back one of its own old addresses removes that redirect.

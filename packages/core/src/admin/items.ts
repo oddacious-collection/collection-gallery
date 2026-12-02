@@ -24,6 +24,7 @@ import {
   items,
   media,
   slugRedirects,
+  tagRedirects,
   tags,
 } from '../db/schema.ts';
 import { ulid } from '../ids.ts';
@@ -635,6 +636,9 @@ export async function setItemTags(
     : [];
   await run(db, [
     ...created.map((t) => db.insert(tags).values(t)),
+    // A new tag owns its name: an old address of a renamed tag no longer
+    // forwards elsewhere (D-84; owner's exit test, 2026-12-01).
+    ...created.map((t) => db.delete(tagRedirects).where(eq(tagRedirects.oldSlug, t.slug))),
     db
       .delete(itemTags)
       .where(
