@@ -14,7 +14,7 @@
 - An **item** can override both, in the item's Details card.
 - If an item is in several categories with different licences, the **most restrictive** one applies (All rights reserved is the most restrictive, CC BY the least).
 
-Each public item shows its licence and a credit line under its photos, for example _Photos © 2024 Insignificant Nobody · CC BY-NC 4.0_, and the footer names the default licence. Search engines read the same information.
+Each public item shows its licence and a credit line under its photos, for example _Photos © 2024 Oddacious · CC BY-NC 4.0_, and the footer names the default licence. Search engines read the same information.
 
 ## Watermark
 

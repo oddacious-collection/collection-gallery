@@ -22,7 +22,7 @@
     "ENVIRONMENT": "local",
     "ADMIN_ORIGIN": "http://localhost:4322",
     "PUBLIC_ORIGIN": "http://localhost:4321",
-    "OWNER_NAME": "Insignificant Nobody",
+    "OWNER_NAME": "Oddacious",
     "ACCESS_TEAM_DOMAIN": "https://local-dev.cloudflareaccess.com",
     "ACCESS_AUD": "0000000000000000000000000000000000000000000000000000000000000000",
     "ADMIN_EMAIL": "owner@example.com",

@@ -22,7 +22,7 @@
   "vars": {
     "ENVIRONMENT": "local",
     "PUBLIC_ORIGIN": "http://localhost:4321",
-    "OWNER_NAME": "Insignificant Nobody",
+    "OWNER_NAME": "Oddacious",
   },
   "d1_databases": [
     {
@@ -51,7 +51,7 @@
       "vars": {
         "ENVIRONMENT": "staging",
         "PUBLIC_ORIGIN": "SET_AT_DEPLOY",
-        "OWNER_NAME": "Insignificant Nobody",
+        "OWNER_NAME": "Oddacious",
       },
       "d1_databases": [
         {
