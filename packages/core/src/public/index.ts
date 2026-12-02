@@ -61,6 +61,20 @@ export {
 } from './catalog.ts';
 export { MEDIA_CACHE_CONTROL, parseRange, servePublicMedia } from './media.ts';
 export { hotlinkAllowed, hotlinkRefused } from './hotlink.ts';
+export {
+  ContactForm,
+  DAILY_NOTIFY,
+  DAILY_STORE,
+  MIN_FILL_SECONDS,
+  defang,
+  formTimeOk,
+  formTimeToken,
+  handleContact,
+  headerSafe,
+  verifyTurnstile,
+  type ContactEnv,
+  type ContactOutcome,
+} from './contact.ts';
 export { compareTagNames, sortByTagName, sortTagNames } from '../tag-order.ts';
 export { getPublicPage, type PublicPage } from './pages.ts';
 export { PAGE_SLUGS, type PageSlug } from './page-defaults.ts';
@@ -118,8 +132,9 @@ export type FetchHandler<Env> = (
   ctx: ExecutionContext,
 ) => Promise<Response>;
 
-/** M0 public routes are read-only. Likes, beacons and contact add POST later. */
+/** Public routes are read-only, except the contact form (CON-01), which also takes POST. */
 const ALLOWED_METHODS = new Set(['GET', 'HEAD']);
+const CONTACT_PATH = '/contact';
 
 export interface PublicPipelineOptions {
   /**
@@ -153,15 +168,21 @@ export function createPublicPipeline<Env extends object>(
       ...(devServer ? { devServer: true } : {}),
     } as const;
 
-    if (!ALLOWED_METHODS.has(request.method)) {
+    const path = new URL(request.url).pathname;
+    const contact = path === CONTACT_PATH;
+    if (!ALLOWED_METHODS.has(request.method) && !(contact && request.method === 'POST')) {
       return withSecurityHeaders(errorResponse(405, { Allow: 'GET, HEAD' }), headerOpts);
     }
     // PUB-13: only embed pages may be framed by other websites.
-    const embeddable = new URL(request.url).pathname.startsWith('/embed/');
+    const embeddable = path.startsWith('/embed/');
     try {
       return withSecurityHeaders(
         await app(request, env, ctx),
-        embeddable ? { ...headerOpts, embeddable } : headerOpts,
+        embeddable
+          ? { ...headerOpts, embeddable }
+          : contact
+            ? { ...headerOpts, turnstile: true }
+            : headerOpts,
       );
     } catch {
       logEvent('error', 'public_unhandled_error', { method: request.method });

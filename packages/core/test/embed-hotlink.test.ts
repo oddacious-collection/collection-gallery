@@ -60,3 +60,24 @@ describe('framing (PUB-13)', () => {
     ).toContain("frame-ancestors 'none'");
   });
 });
+
+describe('Turnstile only on the contact page (CON-07)', () => {
+  it('adds exactly its origin to script-src and frame-src, for the public site only', () => {
+    const contact = contentSecurityPolicy({
+      host: 'public',
+      environment: 'production',
+      turnstile: true,
+    });
+    expect(contact).toContain("script-src 'self' https://challenges.cloudflare.com");
+    expect(contact).toContain('frame-src https://challenges.cloudflare.com');
+    expect(contact).toContain("frame-ancestors 'none'");
+    const normal = contentSecurityPolicy({ host: 'public', environment: 'production' });
+    expect(normal).not.toContain('challenges.cloudflare.com');
+    const admin = contentSecurityPolicy({
+      host: 'admin',
+      environment: 'production',
+      turnstile: true,
+    });
+    expect(admin).not.toContain('challenges.cloudflare.com');
+  });
+});

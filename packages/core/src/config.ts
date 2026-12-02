@@ -69,6 +69,12 @@ export const PublicConfigSchema = z
     ENVIRONMENT: EnvironmentName,
     PUBLIC_ORIGIN: Origin,
     OWNER_NAME: OwnerName,
+    /** Contact form (§5.7): Turnstile's public site key and the sender address. */
+    TURNSTILE_SITE_KEY: z.string().min(1).max(100).optional(),
+    CONTACT_FROM: z.email().optional(),
+    /** Secrets, never committed: Turnstile's secret key and the owner's mailbox. */
+    TURNSTILE_SECRET: z.string().min(1).max(200).optional(),
+    CONTACT_TO: z.email().optional(),
   })
   .superRefine((c, ctx) => checkOriginsMatchEnvironment(c.ENVIRONMENT, [c.PUBLIC_ORIGIN], ctx));
 export type PublicConfig = z.infer<typeof PublicConfigSchema>;

@@ -1,0 +1,176 @@
+---
+/**
+ * Contact and permission requests (§5.7, CON-01–07, D-101). GET shows the
+ * form (?item=<slug> names a photo the visitor wants to use); POST checks and
+ * stores a message and notifies the owner (packages/core/src/public/contact.ts),
+ * then redirects to ?sent=1 so a reload can't send it twice. The only public
+ * page that takes a POST, and the only one that loads Cloudflare Turnstile
+ * (its CSP names exactly Turnstile's origin, CON-07).
+ */
+import { env } from 'cloudflare:workers';
+import {
+  formTimeToken,
+  getPublicItemBySlug,
+  handleContact,
+  type ContactOutcome,
+} from '@cg/core/public';
+import Base from '../layouts/Base.astro';
+import { contactConfigured, siteInfo } from '../lib/site.ts';
+
+const site = await siteInfo();
+const open = site.contactOpen;
+const sent = Astro.url.searchParams.get('sent') === '1';
+let values: Record<string, string> = {};
+let problem = '';
+
+if (Astro.request.method === 'POST') {
+  if (!open || !contactConfigured()) return new Response(null, { status: 404 });
+  const form = await Astro.request.formData().catch(() => null);
+  const raw: Record<string, string> = {};
+  for (const [k, v] of form?.entries() ?? []) if (typeof v === 'string') raw[k] = v;
+  values = raw;
+  // CON-03: bursts per visitor, counted by Cloudflare for a minute (nothing stored).
+  const who = Astro.request.headers.get('cf-connecting-ip') ?? 'unknown';
+  const burst = await env.CONTACT_LIMITER.limit({ key: `contact:${who}` });
+  let outcome: ContactOutcome;
+  if (!burst.success) {
+    outcome = { ok: false, reason: 'busy' };
+  } else {
+    outcome = await handleContact(
+      {
+        DB: env.DB,
+        EMAIL: env.EMAIL,
+        TURNSTILE_SECRET: env.TURNSTILE_SECRET ?? '',
+        CONTACT_TO: env.CONTACT_TO ?? '',
+        CONTACT_FROM: env.CONTACT_FROM ?? '',
+      },
+      raw,
+      { siteName: site.name },
+    );
+  }
+  if (outcome.ok) return Astro.redirect('/contact?sent=1', 303);
+  Astro.response.status = outcome.reason === 'invalid' ? 400 : 429;
+  problem =
+    outcome.reason === 'invalid'
+      ? outcome.issues.join(' ')
+      : outcome.reason === 'too_fast'
+        ? 'That was very quick. Please check your message and send it again.'
+        : outcome.reason === 'expired'
+          ? 'This form was open for a long time. Please send it again.'
+          : outcome.reason === 'busy'
+            ? 'Too many messages right now. Please try again later.'
+            : 'The check that you are not a robot did not pass. Please try again.';
+}
+
+// The photo this is about (only a public item; anything else is ignored).
+const slug = (values['item'] ?? Astro.url.searchParams.get('item') ?? '').slice(0, 200);
+const lookup = slug ? await getPublicItemBySlug(env.DB, slug) : null;
+const item = lookup?.kind === 'item' ? lookup.item : null;
+const token = open ? await formTimeToken(env.TURNSTILE_SECRET ?? '') : '';
+Astro.response.headers.set('Cache-Control', 'no-store');
+---
+
+<Base
+  title={item ? `Ask to use: ${item.title}` : 'Contact'}
+  description="Ask to use a photo, or send a message."
+  canonical="/contact"
+>
+  <article class="static-page contact">
+    <h1>{item ? 'Ask to use a photo' : 'Contact'}</h1>
+    {sent ? (
+      <p class="contact-sent" role="status">
+        Thank you. Your message has been sent. You'll get a reply at the address you gave, if one is
+        needed. Nothing else is done with your details.
+      </p>
+    ) : !open ? (
+      <p>The contact form isn't taking messages at the moment.</p>
+    ) : (
+      <>
+        <p>
+          Asking to use a photo? Please read <a href="/using-photos">Using my photos</a> first:
+          non-commercial sharing with credit doesn't need asking.
+        </p>
+        {problem && (
+          <p class="contact-problem" role="alert">
+            {problem}
+          </p>
+        )}
+        <form method="post" action="/contact" class="contact-form">
+          {item && (
+            <p>
+              About: <a href={`/item/${encodeURIComponent(item.slug)}`}>{item.title}</a>
+              <input type="hidden" name="item" value={item.slug} />
+            </p>
+          )}
+          <label for="c-name">Your name</label>
+          <input
+            id="c-name"
+            name="name"
+            required
+            maxlength="100"
+            autocomplete="name"
+            value={values['name'] ?? ''}
+          />
+          <label for="c-email">Your email address (for the reply)</label>
+          <input
+            id="c-email"
+            name="email"
+            type="email"
+            required
+            maxlength="254"
+            autocomplete="email"
+            value={values['email'] ?? ''}
+          />
+          <fieldset>
+            <legend>If you'd like to use a photo</legend>
+            <label for="c-use">What you'd use it for</label>
+            <textarea
+              id="c-use"
+              name="intendedUse"
+              rows="3"
+              maxlength="1000"
+              set:text={values['intendedUse'] ?? ''}
+            />
+            <label for="c-where">Where it will appear</label>
+            <input
+              id="c-where"
+              name="whereUsed"
+              maxlength="300"
+              value={values['whereUsed'] ?? ''}
+            />
+            <label for="c-credit">How you'll credit it</label>
+            <input
+              id="c-credit"
+              name="creditLine"
+              maxlength="200"
+              placeholder={`Photo: ${site.owner}`}
+              value={values['creditLine'] ?? ''}
+            />
+          </fieldset>
+          <label for="c-message">Message</label>
+          <textarea
+            id="c-message"
+            name="message"
+            rows="6"
+            required
+            maxlength="5000"
+            set:text={values['message'] ?? ''}
+          />
+          {/* Honeypot: people never see or fill it (CON-03). */}
+          <div class="contact-hp" aria-hidden="true">
+            <label for="c-website">Leave this empty</label>
+            <input id="c-website" name="website" tabindex="-1" autocomplete="off" />
+          </div>
+          <input type="hidden" name="t" value={token} />
+          <div class="cf-turnstile" data-sitekey={env.TURNSTILE_SITE_KEY} data-theme="auto" />
+          <button type="submit">Send</button>
+          <p class="muted">
+            Plain text only; links are shown as text. Your message goes only to the owner and is
+            deleted after 180 days. See <a href="/privacy">Privacy</a>.
+          </p>
+        </form>
+        <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer />
+      </>
+    )}
+  </article>
+</Base>

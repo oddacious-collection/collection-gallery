@@ -975,3 +975,13 @@ a.button-link:hover {
   opacity: 0.45;
   outline: 2px dashed var(--line-strong, #888);
 }
+
+/* Contact messages (CON-06): visitors' text, kept as typed. */
+.message-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}

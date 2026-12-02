@@ -1,0 +1,67 @@
+---
+/**
+ * Messages from the contact form (CON-06): newest first. Written by
+ * strangers, so shown as plain text only. Deleted automatically after 180
+ * days. Replying from here comes with M6 (D-96); for now, reply from the
+ * notification email or copy the address.
+ */
+import { env } from 'cloudflare:workers';
+import { MESSAGE_RETENTION_DAYS, listMessages } from '@cg/core/admin';
+import Admin from '../layouts/Admin.astro';
+import { shortDateTime } from '../lib/format.ts';
+
+const messages = await listMessages(env.DB);
+---
+
+<Admin title="Messages · Admin">
+  <h1>Messages</h1>
+  <p class="hint">
+    From the contact form, newest first. Each is deleted automatically after{' '}
+    {MESSAGE_RETENTION_DAYS} days. Visitors' text is shown exactly as typed, never as links.
+  </p>
+  {messages.length === 0 ? (
+    <p class="muted">No messages.</p>
+  ) : (
+    messages.map((m) => (
+      <article class="card message" aria-labelledby={`m-${m.id}`}>
+        <h2 id={`m-${m.id}`}>{m.itemTitle ? `Asking to use: ${m.itemTitle}` : 'Message'}</h2>
+        <p class="hint">
+          {shortDateTime(m.receivedAt)} · {m.name} · <span class="mono">{m.email}</span>
+          {m.itemId && (
+            <>
+              {' · '}
+              <a href={`/items/${m.itemId}`}>Open the item</a>
+            </>
+          )}
+        </p>
+        {m.intendedUse && (
+          <p>
+            <strong>Use:</strong> {m.intendedUse}
+          </p>
+        )}
+        {m.whereUsed && (
+          <p>
+            <strong>Where:</strong> {m.whereUsed}
+          </p>
+        )}
+        {m.creditLine && (
+          <p>
+            <strong>Credit:</strong> {m.creditLine}
+          </p>
+        )}
+        <p class="message-text">{m.message}</p>
+        <div class="actions">
+          <button
+            type="button"
+            class="danger"
+            data-api={`/api/messages/${m.id}`}
+            data-method="DELETE"
+            data-confirm="Delete this message for good?"
+          >
+            Delete
+          </button>
+        </div>
+      </article>
+    ))
+  )}
+</Admin>

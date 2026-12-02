@@ -22,7 +22,7 @@ interface Props {
   eager?: boolean;
 }
 const { item, context, headingLevel, eager = false } = Astro.props;
-const { owner } = await siteInfo();
+const { owner, contactOpen } = await siteInfo();
 // RGT-03: "Photo © {year} {owner}", the year the item was first posted.
 const creditYear = (item.postedAt ?? new Date().toISOString()).slice(0, 4);
 const Heading = headingLevel === 1 ? 'h1' : 'h2';
@@ -175,6 +175,12 @@ const linkText = (url: string) => {
           </a>
         ) : (
           item.license.label
+        )}
+        {contactOpen && (
+          <>
+            {' · '}
+            <a href={`/contact?item=${encodeURIComponent(item.slug)}`}>Request to use this photo</a>
+          </>
         )}
       </p>
     )}

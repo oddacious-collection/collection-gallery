@@ -25,7 +25,16 @@ export interface HeaderOptions {
    * response keeps `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
    */
   embeddable?: boolean;
+  /**
+   * The contact page (CON-07, public host only): the one page allowed to load
+   * Cloudflare Turnstile, so its CSP adds exactly the Turnstile origin to
+   * `script-src` and `frame-src`. Nothing else changes.
+   */
+  turnstile?: boolean;
 }
+
+/** Turnstile's only origin (CON-07). */
+export const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
 
 export const HSTS_VALUE = 'max-age=63072000; includeSubDomains';
 
@@ -70,7 +79,11 @@ export function contentSecurityPolicy(opts: HeaderOptions): string {
     // Admin compiles the WebP encoder (WebAssembly) in the browser (D-44).
     // 'wasm-unsafe-eval' allows WebAssembly compilation only; JavaScript
     // eval and inline scripts stay blocked. Public never gets it.
-    opts.host === 'admin' ? "script-src 'self' 'wasm-unsafe-eval'" : "script-src 'self'",
+    opts.host === 'admin'
+      ? "script-src 'self' 'wasm-unsafe-eval'"
+      : opts.turnstile
+        ? `script-src 'self' ${TURNSTILE_ORIGIN}`
+        : "script-src 'self'",
     "style-src 'self'",
     "img-src 'self'",
     "font-src 'self'",
@@ -82,6 +95,7 @@ export function contentSecurityPolicy(opts: HeaderOptions): string {
     "base-uri 'none'",
     "object-src 'none'",
   ];
+  if (opts.turnstile && opts.host === 'public') directives.push(`frame-src ${TURNSTILE_ORIGIN}`);
   if (opts.host === 'admin') {
     directives.push("require-trusted-types-for 'script'", "trusted-types 'none'");
   }

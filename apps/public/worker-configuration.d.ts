@@ -4,9 +4,15 @@ interface __BaseEnv_Env {
 	MEDIA_PUBLIC: R2Bucket;
 	DB: D1Database;
 	SEARCH_LIMITER: RateLimit;
+	CONTACT_LIMITER: RateLimit;
+	EMAIL: SendEmail;
 	ENVIRONMENT: string;
 	PUBLIC_ORIGIN: string;
 	OWNER_NAME: string;
+	TURNSTILE_SITE_KEY?: string;
+	TURNSTILE_SECRET?: string;
+	CONTACT_FROM?: string;
+	CONTACT_TO?: string;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {
@@ -16,9 +22,17 @@ declare namespace Cloudflare {
 		MEDIA_PUBLIC: R2Bucket;
 		DB: D1Database;
 		SEARCH_LIMITER: RateLimit;
+		CONTACT_LIMITER: RateLimit;
+		EMAIL: SendEmail;
+	CONTACT_LIMITER: RateLimit;
+	EMAIL: SendEmail;
 		ENVIRONMENT: string;
 		PUBLIC_ORIGIN: string;
 		OWNER_NAME: string;
+		TURNSTILE_SITE_KEY?: string;
+		TURNSTILE_SECRET?: string;
+		CONTACT_FROM?: string;
+		CONTACT_TO?: string;
 	}
 	interface Env extends __BaseEnv_Env {}
 }

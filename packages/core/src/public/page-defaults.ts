@@ -41,7 +41,7 @@ Each item shows its licence under its photos. Some items, such as books, show ot
 
 ## Commercial or other use
 
-For commercial use, or anything the licence doesn't cover, please ask first. I may say no, and a yes for one use isn't a yes for others. Don't imply that I endorse you or your use.
+For commercial use, or anything the licence doesn't cover, please [ask first](/contact). I may say no, and a yes for one use isn't a yes for others. Don't imply that I endorse you or your use.
 
 ## Removing my name
 
@@ -63,6 +63,12 @@ Under Creative Commons 4.0 licences, I can ask for my name to be removed from an
 The site runs on Cloudflare, which carries every request to it. Cloudflare processes technical information such as IP addresses to deliver the site and protect it from attacks, under its own privacy policy. This site doesn't receive or keep those details.
 
 Backups of the site's own content (photos and text) are kept with Backblaze. They contain nothing about visitors.
+
+## The contact form
+
+If you send a message or a request to use a photo, the site keeps what you wrote (your name, email address and message) so the owner can read and answer it. It is deleted after 180 days, unless it becomes a record of a permission given. It is never published, shared or used for anything else, and nothing is sent to your address unless the owner replies.
+
+To keep out spam, the contact page (and only that page) uses **Cloudflare Turnstile**, which checks that a real browser is sending the form. Cloudflare processes technical details for that check under its own privacy policy and says it doesn't use them for advertising. Turnstile sets no cookies on this site.
 
 ## Do Not Track and Global Privacy Control
 
@@ -97,7 +103,7 @@ It doesn't cover use alongside content that promotes hatred, harassment or discr
 
 ## Anything else
 
-For commercial use, or anything not covered here, please ask first. I may say no, and a yes for one use isn't a yes for others.`,
+For commercial use, or anything not covered here, please [ask first](/contact). I may say no, and a yes for one use isn't a yes for others.`,
 };
 
 /** Fill in the tokens. */

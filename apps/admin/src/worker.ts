@@ -11,6 +11,7 @@ import {
   cleanupStaleUploads,
   createAdminPipeline,
   purgeExpiredTagTrash,
+  purgeOldMessages,
   purgeExpiredTrash,
   purgeRemovedInbox,
   purgeRemovedMedia,
@@ -32,6 +33,8 @@ const scheduled: ExportedHandlerScheduledHandler<Env> = async (_controller, env,
       await purgeRemovedInbox(env.DB, env);
       await cleanupStaleUploads(env.DB, env);
       await purgeExpiredTagTrash(env.DB);
+      // Contact messages older than 180 days, unless linked to a grant (CON-06).
+      await purgeOldMessages(env.DB);
     })(),
   );
 };
