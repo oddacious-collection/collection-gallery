@@ -33,6 +33,8 @@ const PAGES = [
   '/items?view=masonry',
   '/category/meteorites?view=masonry',
   '/search?q=olivine&view=list',
+  // Filtered and sorted (D-82).
+  '/items?tag=iron&sort=category&view=list',
   '/collections',
   '/search?q=olivine&view=feed',
   '/item/seymchan-pallasite-slice',
@@ -345,6 +347,43 @@ test.describe('list views (PUB-02, D-81)', () => {
     await expect(first.locator('.card-title')).toHaveText('Seymchan pallasite slice');
     await expect(first.locator('time')).toBeVisible();
     await expect(first.locator('.card-list-cats')).toHaveText('Pallasites');
+  });
+});
+
+test.describe('filters and sorts (PUB-03, D-82)', () => {
+  test('tags narrow the list, the sort applies, and item links keep both', async ({ page }) => {
+    await page.goto(`${PUBLIC}/items?view=list&tag=iron&sort=title`);
+    await expect(page.locator('.card-list .card-title')).toHaveText([
+      'Gibeon iron meteorite',
+      'Seymchan pallasite slice',
+    ]);
+    await expect(page.locator('.card-list a').first()).toHaveAttribute(
+      'href',
+      '/item/gibeon-iron-meteorite?tag=iron&sort=title',
+    );
+    // The filter panel offers only public fields (the admin-only one never).
+    const panel = await page.locator('.filter-panel').innerHTML();
+    expect(panel).toContain('Weight (g)');
+    expect(panel).not.toContain('SENTINEL');
+  });
+
+  test('a number field range and a posted month', async ({ request }) => {
+    const html = await (await request.get(`${PUBLIC}/items?view=list&f.weight-g.min=100`)).text();
+    expect(html).toContain('/item/gibeon-iron-meteorite');
+    expect(html).not.toContain('/item/seymchan-pallasite-slice');
+    const jan = await (
+      await request.get(`${PUBLIC}/items?view=list&from=2026-01&to=2026-01`)
+    ).text();
+    expect(jan).toContain('/item/gibeon-iron-meteorite');
+  });
+
+  test('an old tag address redirects to the renamed tag (D-84)', async ({ request }) => {
+    const res = await request.get(`${PUBLIC}/items?tag=space-rock&view=list`, { maxRedirects: 0 });
+    expect(res.status()).toBe(301);
+    const to = new URL(res.headers()['location'] ?? '', PUBLIC);
+    expect(to.pathname).toBe('/items');
+    expect(to.searchParams.getAll('tag')).toEqual(['space-rocks']);
+    expect(to.searchParams.get('view')).toBe('list');
   });
 });
 

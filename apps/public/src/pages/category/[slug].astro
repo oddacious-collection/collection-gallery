@@ -11,6 +11,9 @@ import {
   listContextCards,
   listContextItems,
   listPublicCategories,
+  listPublicFilterFields,
+  listPublicTags,
+  publicTagRedirect,
   markdownToText,
   renderMarkdown,
   type ListContext,
@@ -18,6 +21,7 @@ import {
 import Base from '../../layouts/Base.astro';
 import CardGrid from '../../components/CardGrid.astro';
 import CardList from '../../components/CardList.astro';
+import FilterPanel from '../../components/FilterPanel.astro';
 import FeedList from '../../components/FeedList.astro';
 import Pager from '../../components/Pager.astro';
 import ViewSwitch from '../../components/ViewSwitch.astro';
@@ -25,6 +29,8 @@ import {
   FEED_PAGE_SIZE,
   PAGE_SIZE,
   contextQuery,
+  listOptionsFromUrl,
+  oldTagRedirect,
   pageFromUrl,
   viewFromUrl,
 } from '../../lib/context.ts';
@@ -36,7 +42,22 @@ const category = all.find((c) => c.slug === slug);
 if (!category) return new Response(null, { status: 404 });
 
 const descendants = Astro.url.searchParams.get('sub') !== '0';
-const context: ListContext = { kind: 'category', slug, descendants };
+const moved = await oldTagRedirect(Astro.url, (t) => publicTagRedirect(env.DB, t));
+if (moved) return moved;
+const context: ListContext = {
+  kind: 'category',
+  slug,
+  descendants,
+  ...listOptionsFromUrl(Astro.url),
+};
+const [allTags, filterFields] = await Promise.all([
+  listPublicTags(env.DB),
+  listPublicFilterFields(env.DB),
+]);
+// Subcategories to filter by (this category itself is the page).
+const below = all.filter(
+  (c) => c.slug !== slug && categoryTrail(all, c.slug).some((step) => step.slug === slug),
+);
 const view = viewFromUrl(Astro.url, 'feed');
 const page = pageFromUrl(Astro.url);
 const size = view === 'feed' ? FEED_PAGE_SIZE : PAGE_SIZE;
@@ -110,6 +131,17 @@ const description = category.description
       </h2>
       <ViewSwitch view={view} defaultView="feed" />
     </div>
+    <FilterPanel
+      context={context}
+      categories={below}
+      tags={allTags}
+      fields={filterFields}
+      showCategories={below.length > 0}
+      keep={{
+        ...(view === 'feed' ? {} : { view }),
+        ...(descendants ? {} : { sub: '0' }),
+      }}
+    />
     {children.length > 0 && (
       <p class="muted small">
         {descendants ? (
@@ -143,4 +175,5 @@ const description = category.description
 <script>
   import '../../scripts/feed.ts';
   import '../../scripts/masonry.ts';
+  import '../../scripts/filters.ts';
 </script>

@@ -20,6 +20,8 @@ import {
   createItem,
   finalizeInboxUpload,
   finalizeUpload,
+  listTags,
+  renameTag,
   setCategoryFields,
   setItemCategories,
   setItemFieldValues,
@@ -36,6 +38,7 @@ import {
   SEED_CATEGORIES,
   SEED_FIELDS,
   SEED_ITEMS,
+  SEED_TAG_RENAME,
   SEED_MANIFEST,
   SEED_VIDEO,
   type SeedManifest,
@@ -202,6 +205,9 @@ try {
       if (s.status !== 'draft') await setItemStatus(env.DB, item.id, s.status, ACTOR);
       if (s.trashed) await trashItem(env.DB, item.id, ACTOR);
     }
+    // A renamed tag (D-84): its old address redirects.
+    const renamed = (await listTags(env.DB)).find((t) => t.name === SEED_TAG_RENAME.from);
+    if (renamed) await renameTag(env.DB, renamed.id, SEED_TAG_RENAME.to, ACTOR);
     // One photo left in the inbox (D-55): it must never be reachable publicly.
     {
       const { uploadId, parts } = await beginUpload(env.DB, null, { width: 400, height: 300 });

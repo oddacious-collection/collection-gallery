@@ -1,16 +1,42 @@
 ---
 /** Every public item, newest first: the vertical feed by default, or grid, list or masonry (?view=; D-81). */
 import { env } from 'cloudflare:workers';
-import { listContextCards, listContextItems, type ListContext } from '@cg/core/public';
+import {
+  listContextCards,
+  listContextItems,
+  listPublicCategories,
+  listPublicFilterFields,
+  listPublicTags,
+  publicTagRedirect,
+  type ListContext,
+} from '@cg/core/public';
 import Base from '../layouts/Base.astro';
 import CardGrid from '../components/CardGrid.astro';
 import CardList from '../components/CardList.astro';
+import FilterPanel from '../components/FilterPanel.astro';
 import FeedList from '../components/FeedList.astro';
 import Pager from '../components/Pager.astro';
 import ViewSwitch from '../components/ViewSwitch.astro';
-import { FEED_PAGE_SIZE, PAGE_SIZE, pageFromUrl, viewFromUrl } from '../lib/context.ts';
+import {
+  FEED_PAGE_SIZE,
+  PAGE_SIZE,
+  contextQuery,
+  hasListFilters,
+  listOptionsFromUrl,
+  oldTagRedirect,
+  pageFromUrl,
+  viewFromUrl,
+} from '../lib/context.ts';
 
-const context: ListContext = { kind: 'all' };
+const moved = await oldTagRedirect(Astro.url, (t) => publicTagRedirect(env.DB, t));
+if (moved) return moved;
+const context: ListContext = { kind: 'all', ...listOptionsFromUrl(Astro.url) };
+const [allCategories, allTags, filterFields] = await Promise.all([
+  listPublicCategories(env.DB),
+  listPublicTags(env.DB),
+  listPublicFilterFields(env.DB),
+]);
+const filtered = hasListFilters(context) || context.sort !== undefined;
 const view = viewFromUrl(Astro.url, 'feed');
 const page = pageFromUrl(Astro.url);
 const size = view === 'feed' ? FEED_PAGE_SIZE : PAGE_SIZE;
@@ -26,17 +52,31 @@ if (shown === 0 && page > 1) return new Response(null, { status: 404 });
   <h1>All items</h1>
   <div class="list-head">
     <p class="list-count muted">
-      {total} item{total === 1 ? '' : 's'}, newest first.
+      {total} item{total === 1 ? '' : 's'}
+      {filtered ? '' : ', newest first'}.
     </p>
     <ViewSwitch view={view} defaultView="feed" />
   </div>
+  <FilterPanel
+    context={context}
+    categories={allCategories}
+    tags={allTags}
+    fields={filterFields}
+    keep={view === 'feed' ? {} : { view }}
+  />
   {grid && view === 'grid' && <CardGrid cards={grid.cards} context={context} eagerCount={4} />}
   {grid && view === 'masonry' && (
     <CardGrid cards={grid.cards} context={context} eagerCount={4} layout="masonry" />
   )}
   {grid && view === 'list' && <CardList cards={grid.cards} context={context} />}
   {feed && feed.items.length > 0 && (
-    <FeedList items={feed.items} context={context} offset={offset} total={total} contextQuery="" />
+    <FeedList
+      items={feed.items}
+      context={context}
+      offset={offset}
+      total={total}
+      contextQuery={contextQuery(context)}
+    />
   )}
   <Pager page={page} total={total} pageSize={size} feed={view === 'feed'} />
 </Base>
@@ -44,4 +84,5 @@ if (shown === 0 && page > 1) return new Response(null, { status: 404 });
 <script>
   import '../scripts/feed.ts';
   import '../scripts/masonry.ts';
+  import '../scripts/filters.ts';
 </script>

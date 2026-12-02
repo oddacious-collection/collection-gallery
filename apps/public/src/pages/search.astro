@@ -12,6 +12,9 @@ import {
   listContextCards,
   listContextItems,
   listPublicCategories,
+  listPublicFilterFields,
+  listPublicTags,
+  publicTagRedirect,
   type CardPage,
   type PublicItemDetail,
   type ListContext,
@@ -19,6 +22,7 @@ import {
 import Base from '../layouts/Base.astro';
 import CardGrid from '../components/CardGrid.astro';
 import CardList from '../components/CardList.astro';
+import FilterPanel from '../components/FilterPanel.astro';
 import Pager from '../components/Pager.astro';
 import FeedList from '../components/FeedList.astro';
 import ViewSwitch from '../components/ViewSwitch.astro';
@@ -26,13 +30,23 @@ import {
   FEED_PAGE_SIZE,
   PAGE_SIZE,
   contextQuery,
+  listOptionsFromUrl,
+  oldTagRedirect,
   pageFromUrl,
   viewFromUrl,
 } from '../lib/context.ts';
 
 const q = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, SEARCH_MAX_QUERY);
 const inCategory = Astro.url.searchParams.get('in') ?? '';
-const categories = (await listPublicCategories(env.DB)).filter((c) => c.parentSlug === null);
+const moved = await oldTagRedirect(Astro.url, (t) => publicTagRedirect(env.DB, t));
+if (moved) return moved;
+const [allCategories, allTags, filterFields] = await Promise.all([
+  listPublicCategories(env.DB),
+  listPublicTags(env.DB),
+  listPublicFilterFields(env.DB),
+]);
+const categories = allCategories.filter((c) => c.parentSlug === null);
+const options = listOptionsFromUrl(Astro.url);
 const scope = categories.find((c) => c.slug === inCategory);
 const page = pageFromUrl(Astro.url, 42);
 
@@ -43,8 +57,8 @@ const view = viewFromUrl(Astro.url, 'grid');
 const size = view === 'feed' ? FEED_PAGE_SIZE : PAGE_SIZE;
 const offset = (page - 1) * size;
 const context: ListContext = scope
-  ? { kind: 'search', q, category: scope.slug }
-  : { kind: 'search', q };
+  ? { kind: 'search', q, category: scope.slug, ...options }
+  : { kind: 'search', q, ...options };
 if (q) {
   const { success } = await env.SEARCH_LIMITER.limit({ key: 'search' });
   if (!success) {
@@ -99,6 +113,17 @@ Astro.response.headers.set('Cache-Control', 'no-store');
         </h2>
         {results.total > 0 && <ViewSwitch view={view} defaultView="grid" />}
       </div>
+      <FilterPanel
+        context={context}
+        categories={allCategories}
+        tags={allTags}
+        fields={filterFields}
+        keep={{
+          q,
+          ...(scope ? { in: scope.slug } : {}),
+          ...(view === 'grid' ? {} : { view }),
+        }}
+      />
       {results.total === 0 ? (
         <p class="muted">Try fewer or shorter words.</p>
       ) : (
@@ -131,4 +156,5 @@ Astro.response.headers.set('Cache-Control', 'no-store');
 <script>
   import '../scripts/feed.ts';
   import '../scripts/masonry.ts';
+  import '../scripts/filters.ts';
 </script>

@@ -35,6 +35,9 @@ export interface SeedItem {
  * Custom fields (M3, D-79), picked by these categories. The admin-only one
  * is a leak marker in name and value.
  */
+/** A tag renamed after seeding, so `?tag=space-rock` must 301 to `space-rocks` (D-84). */
+export const SEED_TAG_RENAME = { from: 'Space rock', to: 'Space rocks' } as const;
+
 export const SEED_FIELDS = [
   { label: 'Classification', type: 'text', visibility: 'public', categories: ['meteorites'] },
   { label: 'Weight (g)', type: 'number', visibility: 'public', categories: ['meteorites'] },
@@ -106,6 +109,8 @@ export const SEED_ITEMS: SeedItem[] = [
     title: 'Campo del Cielo fragment',
     slug: 'campo-del-cielo-fragment',
     categories: ['meteorites'],
+    // Renamed after seeding (SEED_TAG_RENAME): the old address must redirect.
+    tags: ['Space rock'],
     postedAt: '2026-01-03T12:00:00.000Z',
     photos: [2],
     videos: [{ alt: 'Campo del Cielo fragment on a scale' }],

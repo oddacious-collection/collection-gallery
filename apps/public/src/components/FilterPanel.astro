@@ -1,0 +1,226 @@
+---
+/**
+ * Filters and sort for a list (PUB-03, D-82). A plain GET form, so it works
+ * without JavaScript and every filtered list is a link (no storage, PRV-01).
+ * Options come only from public data: public categories, tags on public
+ * items, public choice and number fields with their values in use.
+ * scripts/filters.ts adds a search box over the tag list.
+ */
+import type { ListContext, PublicCategory, PublicFilterField, PublicTag } from '@cg/core/public';
+import { hasListFilters } from '../lib/context.ts';
+
+interface Props {
+  context: ListContext;
+  categories: PublicCategory[];
+  tags: PublicTag[];
+  fields: PublicFilterField[];
+  /** Address parameters to keep (view, q, in, sub). */
+  keep: Record<string, string>;
+  /** Hide the category choices (a category page filters by subcategory chips). */
+  showCategories?: boolean;
+}
+const { context, categories, tags, fields, keep, showCategories = true } = Astro.props;
+const f = context.filters ?? {};
+const search = context.kind === 'search';
+const sort = context.sort ?? (search ? 'best' : 'newest');
+const active = hasListFilters(context);
+const TOP_TAGS = 20;
+
+// Categories in tree order, with their depth.
+const depthOf = new Map<string, number>();
+const children = new Map<string | null, PublicCategory[]>();
+for (const c of categories) children.set(c.parentSlug, [...(children.get(c.parentSlug) ?? []), c]);
+const tree: Array<PublicCategory & { depth: number }> = [];
+const walk = (parent: string | null, depth: number) => {
+  for (const c of children.get(parent) ?? []) {
+    if (depthOf.has(c.slug)) continue;
+    depthOf.set(c.slug, depth);
+    tree.push({ ...c, depth });
+    walk(c.slug, depth + 1);
+  }
+};
+// Start from the categories whose parent isn't in the list (all of them on a
+// category page, which lists only its subcategories).
+const inList = new Set(categories.map((c) => c.slug));
+for (const c of categories) {
+  if (c.parentSlug === null || !inList.has(c.parentSlug)) {
+    if (depthOf.has(c.slug)) continue;
+    depthOf.set(c.slug, 0);
+    tree.push({ ...c, depth: 0 });
+    walk(c.slug, 1);
+  }
+}
+
+const fieldValue = (key: string) => f.fields?.find((x) => x.key === key);
+const clear = (() => {
+  const p = new URLSearchParams(keep);
+  const s = p.toString();
+  return `${Astro.url.pathname}${s ? `?${s}` : ''}`;
+})();
+---
+
+<details class="filter-panel" open={active}>
+  <summary>Filter and sort{active ? ' (on)' : ''}</summary>
+  <form method="get" action={Astro.url.pathname}>
+    {Object.entries(keep).map(([name, value]) => (
+      <input type="hidden" name={name} value={value} />
+    ))}
+    <div class="filter-row">
+      <label for="f-sort">Sort</label>
+      <select id="f-sort" name="sort">
+        {search && (
+          <option value="best" selected={sort === 'best'}>
+            Best match
+          </option>
+        )}
+        <option value="newest" selected={sort === 'newest'}>
+          Newest first
+        </option>
+        <option value="oldest" selected={sort === 'oldest'}>
+          Oldest first
+        </option>
+        <option value="title" selected={sort === 'title'}>
+          Title A–Z
+        </option>
+        <option value="title-desc" selected={sort === 'title-desc'}>
+          Title Z–A
+        </option>
+        <option value="category" selected={sort === 'category'}>
+          By category
+        </option>
+      </select>
+    </div>
+
+    {showCategories && tree.length > 0 && (
+      <fieldset>
+        <legend>Categories (any of them)</legend>
+        <ul class="filter-checks">
+          {tree.map((c) => (
+            <li class={`depth-${Math.min(c.depth, 3)}`}>
+              <label>
+                <input
+                  type="checkbox"
+                  name="cat"
+                  value={c.slug}
+                  checked={f.categories?.includes(c.slug)}
+                />
+                {c.name} <span class="muted">({c.itemCount})</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      </fieldset>
+    )}
+
+    {tags.length > 0 && (
+      <fieldset data-tag-filter>
+        <legend>Tags (all of them)</legend>
+        <label class="visually-hidden" for="f-tag-search">
+          Find a tag
+        </label>
+        <input
+          id="f-tag-search"
+          type="search"
+          placeholder="Find a tag"
+          data-tag-search
+          hidden
+          form="none"
+        />
+        <ul class="filter-checks">
+          {tags.slice(0, TOP_TAGS).map((t) => (
+            <li data-tag-name={t.name.toLowerCase()}>
+              <label>
+                <input
+                  type="checkbox"
+                  name="tag"
+                  value={t.slug}
+                  checked={f.tags?.includes(t.slug)}
+                />
+                {t.name} <span class="muted">({t.count})</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+        {tags.length > TOP_TAGS && (
+          <details
+            class="more-tags"
+            open={tags.slice(TOP_TAGS).some((t) => f.tags?.includes(t.slug))}
+          >
+            <summary>More tags ({tags.length - TOP_TAGS})</summary>
+            <ul class="filter-checks">
+              {tags.slice(TOP_TAGS).map((t) => (
+                <li data-tag-name={t.name.toLowerCase()}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      name="tag"
+                      value={t.slug}
+                      checked={f.tags?.includes(t.slug)}
+                    />
+                    {t.name} <span class="muted">({t.count})</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </fieldset>
+    )}
+
+    <fieldset>
+      <legend>Posted</legend>
+      <div class="filter-row">
+        <label for="f-from">From</label>
+        <input id="f-from" name="from" type="month" value={f.from ?? ''} />
+        <label for="f-to">To</label>
+        <input id="f-to" name="to" type="month" value={f.to ?? ''} />
+      </div>
+    </fieldset>
+
+    {fields.map((field) => {
+      const current = fieldValue(field.key);
+      return field.type === 'select' ? (
+        <div class="filter-row">
+          <label for={`f-${field.key}`}>{field.label}</label>
+          <select id={`f-${field.key}`} name={`f.${field.key}`}>
+            <option value="">Any</option>
+            {field.options.map((o) => (
+              <option value={o} selected={current?.value === o}>
+                {o}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : (
+        <fieldset>
+          <legend>{field.label}</legend>
+          <div class="filter-row">
+            <label for={`f-${field.key}-min`}>From</label>
+            <input
+              id={`f-${field.key}-min`}
+              name={`f.${field.key}.min`}
+              type="number"
+              step="any"
+              placeholder={field.min === null ? '' : String(field.min)}
+              value={current?.min ?? ''}
+            />
+            <label for={`f-${field.key}-max`}>To</label>
+            <input
+              id={`f-${field.key}-max`}
+              name={`f.${field.key}.max`}
+              type="number"
+              step="any"
+              placeholder={field.max === null ? '' : String(field.max)}
+              value={current?.max ?? ''}
+            />
+          </div>
+        </fieldset>
+      );
+    })}
+
+    <div class="filter-actions">
+      <button type="submit">Show</button>
+      {(active || context.sort) && <a href={clear}>Clear</a>}
+    </div>
+  </form>
+</details>

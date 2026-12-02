@@ -98,11 +98,34 @@ export interface PublicField {
   values: string[];
 }
 
-/** Which list an item page or feed belongs to (PUB-05). */
-export type ListContext =
+/**
+ * Filters a visitor can add to any list (PUB-03, D-82). Categories: an item in
+ * any of them (subcategories included). Tags: an item with all of them.
+ * Posted months: inclusive. Fields: only public, live choice or number
+ * fields, and only values of fields that apply to the item (INV-1: filtering
+ * must never reveal a value the item page wouldn't show).
+ */
+export interface ListFilters {
+  categories?: string[];
+  tags?: string[];
+  /** YYYY-MM */
+  from?: string;
+  /** YYYY-MM */
+  to?: string;
+  fields?: Array<{ key: string; value?: string; min?: number; max?: number }>;
+}
+
+/** PUB-03 sorts; "best" (search only) is the search ranking (D-82). */
+export const LIST_SORTS = ['newest', 'oldest', 'title', 'title-desc', 'category', 'best'] as const;
+export type ListSort = (typeof LIST_SORTS)[number];
+export const MAX_FILTER_VALUES = 10;
+
+/** Which list an item page or feed belongs to (PUB-05), with its filters and sort. */
+export type ListContext = (
   | { kind: 'all' }
   | { kind: 'category'; slug: string; descendants: boolean }
-  | { kind: 'search'; q: string; category?: string };
+  | { kind: 'search'; q: string; category?: string }
+) & { filters?: ListFilters; sort?: ListSort };
 
 export const SEARCH_MAX_RESULTS = 1000;
 export const SEARCH_MAX_QUERY = 100;
@@ -139,6 +162,107 @@ export function toFtsQuery(q: string): string | null {
 
 /** SQL condition: the item (table `items`) belongs to the context. */
 function contextCondition(ctx: ListContext): SQL | null {
+  const base = baseCondition(ctx);
+  if (!base) return null;
+  const filters = filterConditions(ctx.filters);
+  if (!filters) return null;
+  return filters.length ? sql.join([base, ...filters], sql` AND `) : base;
+}
+
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const FIELD_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** The filters as SQL conditions on `items`; null if a filter can match nothing valid. */
+function filterConditions(f: ListFilters | undefined): SQL[] | null {
+  if (!f) return [];
+  const out: SQL[] = [];
+  const cats = (f.categories ?? []).slice(0, MAX_FILTER_VALUES);
+  if (cats.length) {
+    if (!cats.every(validSlug)) return null;
+    out.push(sql`items.id IN (
+      SELECT ic.item_id FROM item_categories ic
+      JOIN category_closure cc ON cc.descendant_id = ic.category_id
+      JOIN categories c ON c.id = cc.ancestor_id
+      WHERE c.slug IN (${idList(cats)}))`);
+  }
+  for (const tag of (f.tags ?? []).slice(0, MAX_FILTER_VALUES)) {
+    if (!validSlug(tag)) return null;
+    out.push(sql`EXISTS (SELECT 1 FROM item_tags it
+      JOIN tags t ON t.id = it.tag_id AND t.deleted_at IS NULL
+      WHERE it.item_id = items.id AND t.slug = ${tag})`);
+  }
+  if (f.from) {
+    if (!MONTH.test(f.from)) return null;
+    out.push(sql`items.posted_at >= ${`${f.from}-01T00:00:00.000Z`}`);
+  }
+  if (f.to) {
+    if (!MONTH.test(f.to)) return null;
+    const [y, m] = f.to.split('-').map(Number);
+    const next = new Date(Date.UTC(y ?? 0, m ?? 1, 1)).toISOString();
+    out.push(sql`items.posted_at < ${next}`);
+  }
+  for (const field of (f.fields ?? []).slice(0, MAX_FILTER_VALUES)) {
+    if (!FIELD_KEY.test(field.key)) return null;
+    const value =
+      field.value !== undefined
+        ? sql`f.type = 'select' AND v.value = ${field.value}`
+        : sql`f.type = 'number'
+            AND (${field.min ?? null} IS NULL OR CAST(v.value AS REAL) >= ${field.min ?? null})
+            AND (${field.max ?? null} IS NULL OR CAST(v.value AS REAL) <= ${field.max ?? null})`;
+    out.push(sql`EXISTS (SELECT 1 FROM item_field_values v
+      JOIN field_definitions f ON f.id = v.field_id
+      WHERE v.item_id = items.id AND f.key = ${field.key}
+        AND f.visibility = 'public' AND f.retired_at IS NULL AND ${value}
+        AND EXISTS (SELECT 1 FROM item_categories ic
+          JOIN category_closure cc ON cc.descendant_id = ic.category_id
+          JOIN category_fields cf ON cf.category_id = cc.ancestor_id AND cf.field_id = v.field_id
+          WHERE ic.item_id = items.id))`);
+  }
+  return out;
+}
+
+/**
+ * "category" sorts by the category tree: a key per category from the top
+ * (position, then name), computed in the query, so no list of values is sent.
+ */
+const CATEGORY_TREE = sql.raw(`WITH RECURSIVE tree(id, k) AS (
+    SELECT id, printf('%06d|', position) || lower(name) FROM categories WHERE parent_id IS NULL
+    UNION ALL
+    SELECT c.id, tree.k || '/' || printf('%06d|', c.position) || lower(c.name)
+    FROM categories c JOIN tree ON c.parent_id = tree.id)`);
+
+function sortOf(ctx: ListContext): ListSort {
+  const s = ctx.sort ?? (ctx.kind === 'search' ? 'best' : 'newest');
+  return s === 'best' && ctx.kind !== 'search' ? 'newest' : s;
+}
+
+/** ORDER BY for a context's sort (and the WITH it needs, if any). */
+function orderOf(ctx: ListContext): { with: SQL; order: SQL } {
+  const newest = sql`items.posted_at DESC, items.slug DESC`;
+  switch (sortOf(ctx)) {
+    case 'oldest':
+      return { with: sql``, order: sql`items.posted_at ASC, items.slug ASC` };
+    case 'title':
+      return { with: sql``, order: sql`lower(items.title) ASC, items.slug ASC` };
+    case 'title-desc':
+      return { with: sql``, order: sql`lower(items.title) DESC, items.slug DESC` };
+    case 'category':
+      return {
+        with: CATEGORY_TREE,
+        order: sql`(SELECT min(tree.k) FROM item_categories ic JOIN tree ON tree.id = ic.category_id
+          WHERE ic.item_id = items.id) ASC, ${newest}`,
+      };
+    case 'best':
+      return {
+        with: sql``,
+        order: sql`bm25(search_index, 0.0, 10.0, 3.0, 4.0, 2.0, 2.0), ${newest}`,
+      };
+    default:
+      return { with: sql``, order: newest };
+  }
+}
+
+function baseCondition(ctx: ListContext): SQL | null {
   if (ctx.kind === 'all') return sql`1`;
   if (ctx.kind === 'category') {
     if (!validSlug(ctx.slug)) return null;
@@ -156,7 +280,7 @@ function contextCondition(ctx: ListContext): SQL | null {
   if (ctx.category !== undefined && !validSlug(ctx.category)) return null;
   return ctx.category === undefined
     ? sql`1`
-    : contextCondition({ kind: 'category', slug: ctx.category, descendants: true });
+    : baseCondition({ kind: 'category', slug: ctx.category, descendants: true });
 }
 
 /** Internal ids of a context's items, in display order. */
@@ -171,23 +295,23 @@ async function contextIds(
   const lim = Math.min(Math.max(Math.trunc(limit), 1), 100);
   const off = Math.min(Math.max(Math.trunc(offset), 0), SEARCH_MAX_RESULTS);
 
+  const { with: prefix, order } = orderOf(ctx);
   if (ctx.kind === 'search') {
     const match = toFtsQuery(ctx.q);
     if (!match) return { ids: [], total: 0 };
     const from = sql`FROM search_index JOIN items ON items.id = search_index.item_id
       WHERE search_index MATCH ${match} AND ${publiclyVisible} AND ${cond}`;
     const [rows, count] = await Promise.all([
-      db.all<{ id: string }>(sql`SELECT items.id AS id ${from}
-        ORDER BY bm25(search_index, 0.0, 10.0, 3.0, 4.0, 2.0, 2.0), items.posted_at DESC, items.slug DESC
-        LIMIT ${lim} OFFSET ${off}`),
+      db.all<{ id: string }>(sql`${prefix} SELECT items.id AS id ${from}
+        ORDER BY ${order} LIMIT ${lim} OFFSET ${off}`),
       db.get<{ n: number }>(sql`SELECT count(*) AS n ${from}`),
     ]);
     return { ids: rows.map((r) => r.id), total: Math.min(count?.n ?? 0, SEARCH_MAX_RESULTS) };
   }
   const where = sql`WHERE ${publiclyVisible} AND ${cond}`;
   const [rows, count] = await Promise.all([
-    db.all<{ id: string }>(sql`SELECT items.id AS id FROM items ${where}
-      ORDER BY items.posted_at DESC, items.slug DESC LIMIT ${lim} OFFSET ${off}`),
+    db.all<{ id: string }>(sql`${prefix} SELECT items.id AS id FROM items ${where}
+      ORDER BY ${order} LIMIT ${lim} OFFSET ${off}`),
     db.get<{ n: number }>(sql`SELECT count(*) AS n FROM items ${where}`),
   ]);
   return { ids: rows.map((r) => r.id), total: count?.n ?? 0 };
@@ -456,13 +580,13 @@ export async function contextPosition(
   }
   const cond = contextCondition(ctx);
   if (!cond) return null;
-  const row = await db.get<{ inside: number; before: number }>(sql`
-    SELECT
-      (SELECT count(*) FROM items WHERE items.slug = ${slug} AND ${publiclyVisible} AND ${cond}) AS inside,
-      (SELECT count(*) FROM items, (SELECT posted_at AS p, slug AS s FROM items WHERE slug = ${slug}) me
-        WHERE ${publiclyVisible} AND ${cond}
-          AND (items.posted_at > me.p OR (items.posted_at = me.p AND items.slug > me.s))) AS before`);
-  return row && row.inside > 0 ? row.before : null;
+  const { with: prefix, order } = orderOf(ctx);
+  const row = await db.get<{ n: number }>(sql`${prefix}
+    SELECT n FROM (
+      SELECT items.slug AS slug, ROW_NUMBER() OVER (ORDER BY ${order}) - 1 AS n
+      FROM items WHERE ${publiclyVisible} AND ${cond})
+    WHERE slug = ${slug}`);
+  return row ? row.n : null;
 }
 
 // ------------------------------------------------------------------ items
@@ -585,4 +709,96 @@ export async function getPublicItemDetail(
   if (!first) return null;
   const [detail] = await details(d1, db, await itemRows(db, [first.id]));
   return detail ?? null;
+}
+
+// ------------------------------------------------------------------ filter options (PUB-03, D-82)
+
+export interface PublicTag {
+  name: string;
+  slug: string;
+  /** Public items carrying it. */
+  count: number;
+}
+
+/** Tags used on public items (never trashed ones), most used first. */
+export async function listPublicTags(d1: D1Database): Promise<PublicTag[]> {
+  const db = drizzle(d1);
+  return db.all<PublicTag>(sql`
+    SELECT t.name AS name, t.slug AS slug, count(*) AS count
+    FROM tags t
+    JOIN item_tags it ON it.tag_id = t.id
+    JOIN items ON items.id = it.item_id
+    WHERE t.deleted_at IS NULL AND ${publiclyVisible}
+    GROUP BY t.id
+    ORDER BY count DESC, lower(t.name)`);
+}
+
+export interface PublicFilterField {
+  key: string;
+  label: string;
+  type: 'select' | 'number';
+  /** Choice fields: the values public items have, alphabetical. */
+  options: string[];
+  /** Number fields: the range public items span. */
+  min: number | null;
+  max: number | null;
+}
+
+/**
+ * Public, live choice and number fields with at least one value on a public
+ * item that the field applies to (D-82), with those values. Admin fields are
+ * never offered.
+ */
+export async function listPublicFilterFields(d1: D1Database): Promise<PublicFilterField[]> {
+  const db = drizzle(d1);
+  const rows = await db.all<{
+    key: string;
+    label: string;
+    type: 'select' | 'number';
+    value: string;
+  }>(sql`
+    SELECT DISTINCT f.key AS key, f.label AS label, f.type AS type, v.value AS value
+    FROM item_field_values v
+    JOIN field_definitions f ON f.id = v.field_id
+    JOIN items ON items.id = v.item_id
+    WHERE f.visibility = 'public' AND f.retired_at IS NULL AND f.type IN ('select', 'number')
+      AND ${publiclyVisible}
+      AND EXISTS (SELECT 1 FROM item_categories ic
+        JOIN category_closure cc ON cc.descendant_id = ic.category_id
+        JOIN category_fields cf ON cf.category_id = cc.ancestor_id AND cf.field_id = v.field_id
+        WHERE ic.item_id = items.id)`);
+  const byKey = new Map<string, PublicFilterField>();
+  for (const r of rows) {
+    const f = byKey.get(r.key) ?? {
+      key: r.key,
+      label: r.label,
+      type: r.type,
+      options: [],
+      min: null,
+      max: null,
+    };
+    if (r.type === 'select') {
+      if (!f.options.includes(r.value)) f.options.push(r.value);
+    } else {
+      const n = Number(r.value);
+      if (Number.isFinite(n)) {
+        f.min = f.min === null ? n : Math.min(f.min, n);
+        f.max = f.max === null ? n : Math.max(f.max, n);
+      }
+    }
+    byKey.set(r.key, f);
+  }
+  return [...byKey.values()]
+    .map((f) => ({ ...f, options: f.options.sort((a, b) => a.localeCompare(b)) }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** The current address name of a renamed or merged tag (D-84), if it is live. */
+export async function publicTagRedirect(d1: D1Database, oldSlug: string): Promise<string | null> {
+  if (!validSlug(oldSlug)) return null;
+  const db = drizzle(d1);
+  const row = await db.get<{ slug: string }>(sql`
+    SELECT t.slug AS slug FROM tag_redirects r JOIN tags t ON t.id = r.tag_id
+    WHERE r.old_slug = ${oldSlug} AND t.deleted_at IS NULL`);
+  return row?.slug ?? null;
 }

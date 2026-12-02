@@ -1489,3 +1489,104 @@ body.bare :focus-visible {
 .masonry-js > li[data-span='128'] {
   grid-row-end: span 128;
 }
+
+/* ------------------------------------------------------------ Filters and sort (PUB-03, D-82) */
+
+.filter-panel {
+  margin: 0 0 1.25rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.filter-panel summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 2.25rem;
+  display: flex;
+  align-items: center;
+}
+
+.filter-panel form {
+  display: grid;
+  gap: 0.9rem;
+  margin-top: 0.75rem;
+}
+
+.filter-panel fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.filter-panel legend {
+  font-weight: 600;
+  margin-bottom: 0.35rem;
+}
+
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.filter-row input,
+.filter-row select,
+.filter-panel input[type='search'] {
+  min-height: 2.5rem;
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--page);
+  color: var(--text);
+  font: inherit;
+}
+
+.filter-checks {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+}
+
+.filter-checks label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.25rem;
+}
+
+.filter-checks .depth-1 {
+  padding-left: 1rem;
+}
+
+.filter-checks .depth-2,
+.filter-checks .depth-3 {
+  padding-left: 2rem;
+}
+
+.more-tags summary {
+  font-weight: 400;
+}
+
+.filter-actions {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+}
+
+.filter-actions button {
+  min-height: 2.5rem;
+  padding: 0.3rem 1.2rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
