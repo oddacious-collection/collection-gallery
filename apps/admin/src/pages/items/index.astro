@@ -17,7 +17,7 @@ import {
   searchAdminItems,
 } from '@cg/core/admin';
 import Admin from '../../layouts/Admin.astro';
-import { STATUS_LABEL, shortDateTime } from '../../lib/format.ts';
+import { LICENSE_LABEL, STATUS_LABEL, shortDateTime } from '../../lib/format.ts';
 
 // Filters, sorts and search live in the address (ADM-10, D-85).
 const query = parseAdminListQuery(Astro.url.searchParams);
@@ -297,25 +297,72 @@ const labels: Record<View, string> = {
             None selected
           </span>
           <div class="actions">
-            <button type="button" class="small primary" data-bulk-action="publish" disabled>
-              Publish
-            </button>
-            <label class="visually-hidden" for="bulk-category">
-              Category to add
+            <label class="visually-hidden" for="bulk-action">
+              Action for the ticked items
             </label>
-            <select id="bulk-category" data-bulk-category disabled>
-              <option value="">Add a category…</option>
+            <select id="bulk-action" data-bulk-action disabled>
+              <option value="">Choose an action…</option>
+              <option value="publish">Publish</option>
+              <option value="private">Make private</option>
+              <option value="draft">Back to draft</option>
+              <option value="add-category">Add a category…</option>
+              <option value="remove-category">Remove a category…</option>
+              <option value="add-tag">Add a tag…</option>
+              <option value="remove-tag">Remove a tag…</option>
+              <option value="watermark">Set the watermark…</option>
+              <option value="license">Set the licence…</option>
+              <option value="trash">Move to trash</option>
+            </select>
+            <label class="visually-hidden" for="bulk-category">
+              Category
+            </label>
+            <select id="bulk-category" data-bulk-value="category" hidden>
+              <option value="">Choose a category…</option>
               {tree.map((c) => (
-                <option value={c.id}>{`${'– '.repeat(c.depth)}${c.name}`}</option>
+                <option value={c.id}>{indent(c.depth) + c.name}</option>
               ))}
             </select>
-            <button type="button" class="small" data-bulk-action="add-category" disabled>
-              Add
-            </button>
-            <button type="button" class="small danger" data-bulk-action="trash" disabled>
-              Move to trash
+            <label class="visually-hidden" for="bulk-tag">
+              Tag
+            </label>
+            <input
+              id="bulk-tag"
+              data-bulk-value="tag"
+              type="text"
+              maxlength="50"
+              list="bulk-tags"
+              placeholder="Tag name"
+              hidden
+            />
+            <datalist id="bulk-tags">
+              {tagsLive.map((t) => (
+                <option value={t.name} />
+              ))}
+            </datalist>
+            <label class="visually-hidden" for="bulk-watermark">
+              Watermark
+            </label>
+            <select id="bulk-watermark" data-bulk-value="watermark" hidden>
+              <option value="inherit">Watermark: as the site setting</option>
+              <option value="on">Watermark: always</option>
+              <option value="off">Watermark: never</option>
+            </select>
+            <label class="visually-hidden" for="bulk-license">
+              Licence
+            </label>
+            <select id="bulk-license" data-bulk-value="license" hidden>
+              <option value="">Licence: the default</option>
+              {Object.entries(LICENSE_LABEL).map(([value, label]) => (
+                <option value={value}>{label}</option>
+              ))}
+            </select>
+            <button type="button" class="small primary" data-bulk-apply disabled>
+              Apply
             </button>
           </div>
+          <p class="hint" data-bulk-later hidden>
+            Saved now; watermarks and licences take effect when they go live (M5).
+          </p>
           <p data-bulk-message role="status"></p>
         </div>
       )}

@@ -1,6 +1,6 @@
 /**
- * POST /api/items/bulk {ids, action, categoryId?} — publish, trash or add a
- * category to up to 50 items; each succeeds or fails on its own (IMP-04).
+ * POST /api/items/bulk {ids, action, ...} — one action on up to 50 ticked
+ * items (ADM-09, D-85); each succeeds or fails on its own. See BULK_ACTIONS.
  */
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
