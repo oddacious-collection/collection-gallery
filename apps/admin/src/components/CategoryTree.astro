@@ -39,7 +39,11 @@ const indent = (depth: number) => ' '.repeat(depth);
         </div>
         <details>
           <summary>Edit {c.name}</summary>
-          <form data-api={`/api/categories/${c.id}`} data-method="PATCH">
+          <form
+            data-api={`/api/categories/${c.id}`}
+            data-method="PATCH"
+            data-label={`Edit ${c.name}`}
+          >
             <label for={`name-${c.id}`}>Name</label>
             <input
               id={`name-${c.id}`}
@@ -63,7 +67,11 @@ const indent = (depth: number) => ' '.repeat(depth);
               <button type="submit">Save</button>
             </div>
           </form>
-          <form data-api={`/api/categories/${c.id}/move`} data-method="POST">
+          <form
+            data-api={`/api/categories/${c.id}/move`}
+            data-method="POST"
+            data-label={`Move ${c.name}`}
+          >
             <label for={`move-${c.id}`}>Move under</label>
             <select id={`move-${c.id}`} name="parentId" data-type="nullable">
               <option value="" selected={c.parentId === null}>
@@ -83,7 +91,11 @@ const indent = (depth: number) => ' '.repeat(depth);
               <button type="submit">Move</button>
             </div>
           </form>
-          <form data-api="/api/categories" data-method="POST">
+          <form
+            data-api="/api/categories"
+            data-method="POST"
+            data-label={`New subcategory of ${c.name}`}
+          >
             <input type="hidden" name="parentId" value={c.id} />
             <label for={`child-${c.id}`}>New subcategory of {c.name}</label>
             <input id={`child-${c.id}`} name="name" type="text" required maxlength="100" />

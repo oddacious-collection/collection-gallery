@@ -170,7 +170,8 @@ async function request(
 // ------------------------------------------------------------------ unsaved changes
 //
 // Typing in or ticking a field of an API form marks it "dirty" until it is
-// saved. Anything that reloads or leaves the page first saves every other
+// saved. In the item editor (the page with the save bar), anything that
+// reloads or leaves the page first saves every other
 // dirty form, so an edit in one card is never lost (or blocks a reload) when
 // another card is saved, a photo is moved or the item is published. Only
 // leaving by a link, Back or closing the tab with unsaved changes asks first.
@@ -182,6 +183,9 @@ function formLabel(form: HTMLFormElement): string {
   return (
     form.dataset['label'] ??
     form.querySelector('h2')?.textContent?.trim() ??
+    // A form in a folded panel (the Categories page): the panel's title.
+    form.closest('details')?.querySelector('summary')?.textContent?.trim() ??
+    form.querySelector('label')?.textContent?.trim() ??
     'A form'
   ).replace(/\s+/g, ' ');
 }
@@ -229,6 +233,9 @@ async function saveDirtyForms(except: Element | null = null): Promise<boolean> {
   for (const form of dirtyForms()) {
     if (form === except) continue;
     if (!(await saveForm(form))) {
+      // Its message may be inside a folded panel: open it so the reason shows.
+      const panel = form.closest('details');
+      if (panel) panel.open = true;
       form.scrollIntoView({ block: 'center' });
       return false;
     }
@@ -248,14 +255,42 @@ async function send(
   const then = el.dataset['then'] ?? 'reload';
   el.setAttribute('aria-busy', 'true');
   try {
-    // Reloading or leaving: save the other cards' edits first.
-    if (then !== 'none' && !(await saveDirtyForms(el instanceof HTMLFormElement ? el : null))) {
+    // Reloading or leaving the item editor (the page with the save bar): save
+    // the other sections' edits first. Elsewhere, such as the Categories page,
+    // each form is its own action: typing left in one never blocks or
+    // performs another (owner report 2026-12-01).
+    const sections = document.querySelector('[data-save-bar]') !== null;
+    if (
+      sections &&
+      then !== 'none' &&
+      !(await saveDirtyForms(el instanceof HTMLFormElement ? el : null))
+    ) {
       showMessage(
         scope,
-        "Another section couldn't be saved (see its message), so nothing else was done.",
+        "Another section couldn't be saved (its message, now open, says why), so nothing else was done.",
         false,
       );
       return;
+    }
+    // Elsewhere, ask before a reload would throw away typing in another form.
+    if (!sections && then !== 'none') {
+      const own = el instanceof HTMLFormElement ? el : el.closest('form');
+      const others = dirtyForms().filter((f) => f !== own);
+      const first = others[0];
+      if (first) {
+        const names = others.map((f) => `"${formLabel(f)}"`).join(', ');
+        if (
+          !window.confirm(
+            `Unsaved changes in ${names} will be lost when the page reloads. Go ahead anyway?`,
+          )
+        ) {
+          const panel = first.closest('details');
+          if (panel) panel.open = true;
+          first.scrollIntoView({ block: 'center' });
+          showMessage(first, 'Not saved yet: save or clear this first.', false);
+          return;
+        }
+      }
     }
     const res = await request(url, method, body);
     if (!res.ok) {
@@ -266,8 +301,10 @@ async function send(
     if (el instanceof HTMLFormElement) delete el.dataset['dirty'];
     updateSaveBar();
     if (then.startsWith('redirect:')) {
+      leavingAfterSave = true;
       window.location.assign(fill(then.slice('redirect:'.length), res.data));
     } else if (then === 'reload') {
+      leavingAfterSave = true;
       window.location.reload();
     } else {
       showMessage(scope, 'Saved.', true);
@@ -325,7 +362,13 @@ document.addEventListener('click', (event) => {
   form.dataset['dirty'] = '1';
   form.requestSubmit();
 });
+// Set when the page reloads or moves on after a successful save: on pages
+// without the save bar, typing left in another (often folded) panel then
+// doesn't raise the browser's Leave-page prompt.
+let leavingAfterSave = false;
+
 window.addEventListener('beforeunload', (event) => {
+  if (leavingAfterSave) return;
   if (document.querySelector('form[data-api][data-dirty]')) {
     event.preventDefault();
     // Older Safari needs returnValue set to show the prompt.
