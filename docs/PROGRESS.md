@@ -1,6 +1,6 @@
 # Progress
 
-## Status: M3 built and on staging (2026-12-01), waiting for the owner's exit test; the M2 exit test is also still open. Deploys run from the owner's computer while GitHub is suspended (D-76).
+## Status: M3 exit test passed on staging (2026-12-01); waiting for the owner's M3 review sign-off. The M2 exit test is still open (owner-side). Deploys run from the owner's computer while GitHub is suspended (D-76).
 
 ## M3 Organization & discovery (kickoff approved 2026-12-01; building starts after the M2 review)
 
@@ -29,7 +29,7 @@
 11. [x] Desktop drag-and-drop for categories and photos (D-86; 2026-12-01); the buttons stay as the keyboard path.
 12. [x] Tests (2026-12-01; built step by step): every AC as an automated test where feasible; e2e and axe for the new views, filters and admin screens; the leak suite covers every new field, list, filter option, tag-list entry and shuffle order (exit criterion).
 13. [x] Documentation (D-88, owner request 2026-12-01; done 2026-12-01): the owner's handbook in `docs/guide/` (plain-language how-tos for everything in the admin), shown in the admin under **Help** with contents, links and a search box; M3 features documented with each step, then one pass for M1, M2 and M4. Plus a maintainer guide in the repo (how it fits together, run/test/deploy including D-76, an index of runbooks and decisions).
-14. [ ] Owner exit test on staging and the M3 review.
+14. [x] Owner exit test on staging (2026-12-01: fields, filters, views, shuffle, bulk, tags; the tag test led to D-90–D-92 and the forms fix); M3 review below, awaiting sign-off.
 
 **Step 2 notes (2026-12-01):** migration 0009 is hand-written: D1 enforces foreign keys during migrations and dropping `field_definitions` would cascade into the values, so both tables are copied aside, dropped dependent-first and rebuilt. Tried on old-style data (two categories with the same field key): every field, pick and value kept, the clashing key got the field id appended, `foreign_key_check` clean. Values now RESTRICT deleting their field (D-78 in the database). Revision snapshots stay version 1 with optional `notes` and `fieldValues`, so older revisions still load; restoring one from before M3 leaves notes and values alone. Notes are in the item editor (Private records), revisions and the spreadsheet (`notes` column). Leak sentinels: a notes marker, an admin field with two values, a retired public field and a public field the item's categories don't pick. Owner override (2026-12-01): M3 started before the M2 exit test, which can run any time.
 
@@ -55,24 +55,26 @@
 
 **Step 13 notes (2026-12-01):** the owner's handbook is 14 pages in `docs/guide/` (all milestones so far, not just M3), shown in the admin under **Help** (`/help`: contents and a search box; `/help/{page}`), rendered with the restricted Markdown renderer, which gained an optional `linkBase` so links between pages work (public text passes none). Pages link as `page.md`, which works on GitHub and in the app. `scripts/check-help.ts` (part of `npm run lint`) fails on a missing title, a broken link, a page missing from the contents, or Markdown the renderer can't show. The maintainer guide is `docs/MAINTAINING.md`.
 
-### M3 review summary (2026-12-01; final once the owner's exit test is done)
+### M3 review summary (2026-12-01; exit test passed, awaiting the owner's sign-off)
 
 **Built (steps 2–13), all on staging (deployed from the owner's computer, D-76), each deploy smoke-tested and leak-crawled:**
 
 - **Custom fields** (D-78, D-79): defined once, picked per category (inherited down the tree), seven types, several values for text, public or private (public needs a confirmed count), retire instead of delete, type changes only when every value converts, values in history and the spreadsheet; public fields on item pages, in search and as filters, never showing values that don't apply.
 - **Private notes** on every item (D-87).
-- **Tag manager** (D-84, D-90): one Rename box (a taken name asks to combine; the typed name wins), old addresses redirect, combining is in every item's history, trash for 30 days (unused tags removed outright), rules follow; the item editor suggests existing tags and asks "Did you mean…?".
+- **Tag manager** (D-84, D-90): one Rename box (a taken name asks to combine; the typed name wins), old addresses redirect, combining is in every item's history, trash for 30 days (unused tags removed outright), rules follow; the item editor suggests existing tags and asks "Did you mean…?". Tags are case-insensitive (matched by address).
+- **Suggested tags per category** (D-91): one-click buttons in the item editor and the review queue, inherited by subcategories, never applied on their own.
+- **Tags A–Z everywhere**, ignoring capitals and accents (D-92); the bulk "Remove a tag" list shows only the ticked items' tags.
 - **Admin list** (D-85): search over everything, filters for category, tag, parting, missing alt text/photo/category, price, dates and any field; six sorts; **"I got it"** for wishlist items (D-80); **bulk actions** for status, categories, tags, watermark, licence, trash.
 - **Public site:** Feed, Grid, **List** and **Masonry** views (D-81); **filters and sorts** in the address (D-82); **Surprise me** and shuffle mode with a code in the address, no repeats, no cookies (D-83).
 - **Desktop drag-and-drop** for categories and photos (D-86).
 - **Help in the admin** with the owner's handbook (14 pages, searchable) and a maintainer guide (D-88).
-- Fixed along the way: D1's 100-value limit (admin list 500), the M2 spreadsheet rename case, the restore's search rebuild missing the fields column, a backup retry for R2 listings, and the test video's beeping.
+- Fixed along the way: D1's 100-value limit (admin list 500), the M2 spreadsheet rename case, the restore's search rebuild missing the fields column, a backup retry for R2 listings, the test video's beeping, and (from the exit test) renaming back over an empty tag, old tag links shadowing a new tag, and a hidden "another section couldn't be saved" error on the Categories page (only the item editor now saves other sections; elsewhere the owner is asked by name).
 
-**Tests:** 378 unit tests, 293 e2e tests in three browsers, the leak suite clean locally and on staging. Migrations 0009–0011 applied on staging.
+**Tests:** 393 unit tests, 323 e2e tests in three browsers, the leak suite clean locally and on staging (latest staging crawl: 4,675 + 536 requests, no leaks). Migrations 0009–0012 applied on staging.
 
 **Deviations:** M3 was built before the M2 exit test (owner's call, 2026-12-01); deploys ran from the owner's computer (D-76) because GitHub is suspended, so CodeQL, gitleaks and ZAP will run on the first CI build after it returns. Notes are copied by "I got it" (D-80 predates notes). Masonry uses stylesheet rules per row span (no style attributes).
 
-**Owner exit test on staging (whenever suits you):** see the step 14 list in the summary message; the M2 exit test (re-run the import for the videos, CSV round trip, archive) can be done in the same sitting.
+**Owner exit test:** passed 2026-12-01. **Still open:** the M2 exit test (re-run the import for the videos, CSV round trip, archive), and CI (CodeQL, gitleaks, ZAP) once GitHub is back. **Next:** the owner signs off M3, then the M5 kickoff (M4 is done); D-93 adds search-engine work to M5.
 
 ## M2 Import / export (in progress)
 
