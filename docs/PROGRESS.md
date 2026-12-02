@@ -1,6 +1,6 @@
 # Progress
 
-## Status: M2 review pending (owner exit test and two decisions); M3 kickoff approved 2026-12-01 (D-77 to D-87). Deploys run from the owner's computer while GitHub is suspended (D-76). (M1 complete 2026-11-25; M4 complete 2026-11-26; SBOM and scans D-67 and the design milestone D-68 done 2026-11-27.)
+## Status: M3 built and on staging (2026-12-01), waiting for the owner's exit test; the M2 exit test is also still open. Deploys run from the owner's computer while GitHub is suspended (D-76).
 
 ## M3 Organization & discovery (kickoff approved 2026-12-01; building starts after the M2 review)
 
@@ -54,6 +54,25 @@
 **Step 12 notes (2026-12-01):** the tests were written with each step (see the step notes). Coverage of the exit criterion ("the leak suite covers the new fields"): sentinels for notes, an admin multi-value field, a retired public field, a no-longer-applying public field and a trashed tag on the public test item; the crawler scans every list page with its filter panel and tag list, walks a fixed shuffle code, and searches for every marker; unit tests check that a private or non-applying field value can't be filtered for or offered. Totals at the end of step 11: 377 unit tests, 293 e2e tests in three browsers, both leak phases clean locally and on staging.
 
 **Step 13 notes (2026-12-01):** the owner's handbook is 14 pages in `docs/guide/` (all milestones so far, not just M3), shown in the admin under **Help** (`/help`: contents and a search box; `/help/{page}`), rendered with the restricted Markdown renderer, which gained an optional `linkBase` so links between pages work (public text passes none). Pages link as `page.md`, which works on GitHub and in the app. `scripts/check-help.ts` (part of `npm run lint`) fails on a missing title, a broken link, a page missing from the contents, or Markdown the renderer can't show. The maintainer guide is `docs/MAINTAINING.md`.
+
+### M3 review summary (2026-12-01; final once the owner's exit test is done)
+
+**Built (steps 2–13), all on staging (deployed from the owner's computer, D-76), each deploy smoke-tested and leak-crawled:**
+
+- **Custom fields** (D-78, D-79): defined once, picked per category (inherited down the tree), seven types, several values for text, public or private (public needs a confirmed count), retire instead of delete, type changes only when every value converts, values in history and the spreadsheet; public fields on item pages, in search and as filters, never showing values that don't apply.
+- **Private notes** on every item (D-87).
+- **Tag manager** (D-84): rename (old addresses redirect), merge (in every item's history), trash for 30 days, rules follow.
+- **Admin list** (D-85): search over everything, filters for category, tag, parting, missing alt text/photo/category, price, dates and any field; six sorts; **"I got it"** for wishlist items (D-80); **bulk actions** for status, categories, tags, watermark, licence, trash.
+- **Public site:** Feed, Grid, **List** and **Masonry** views (D-81); **filters and sorts** in the address (D-82); **Surprise me** and shuffle mode with a code in the address, no repeats, no cookies (D-83).
+- **Desktop drag-and-drop** for categories and photos (D-86).
+- **Help in the admin** with the owner's handbook (14 pages, searchable) and a maintainer guide (D-88).
+- Fixed along the way: D1's 100-value limit (admin list 500), the M2 spreadsheet rename case, the restore's search rebuild missing the fields column, a backup retry for R2 listings, and the test video's beeping.
+
+**Tests:** 378 unit tests, 293 e2e tests in three browsers, the leak suite clean locally and on staging. Migrations 0009–0011 applied on staging.
+
+**Deviations:** M3 was built before the M2 exit test (owner's call, 2026-12-01); deploys ran from the owner's computer (D-76) because GitHub is suspended, so CodeQL, gitleaks and ZAP will run on the first CI build after it returns. Notes are copied by "I got it" (D-80 predates notes). Masonry uses stylesheet rules per row span (no style attributes).
+
+**Owner exit test on staging (whenever suits you):** see the step 14 list in the summary message; the M2 exit test (re-run the import for the videos, CSV round trip, archive) can be done in the same sitting.
 
 ## M2 Import / export (in progress)
 
