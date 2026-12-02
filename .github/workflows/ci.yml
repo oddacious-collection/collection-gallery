@@ -36,6 +36,8 @@ jobs:
       - run: npm ci
       - name: Dependency audit (fails on high/critical)
         run: npm audit --audit-level=high
+      - name: Licence check (permissive or MPL-2.0 only)
+        run: npm run check:licenses
       - run: npm run lint
       - run: npm run typecheck
       - name: Unit tests (Workers runtime)

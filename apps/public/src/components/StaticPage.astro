@@ -1,0 +1,38 @@
+---
+/**
+ * One of the site's own pages (PUB-12): About, Using my photos, Privacy.
+ * The owner's text if saved in the admin, else the default (page-defaults),
+ * with the pen name, address and default licence filled in. Restricted
+ * Markdown (SEC-06); links may be relative to this site.
+ */
+import { env } from 'cloudflare:workers';
+import { getPublicPage, renderMarkdown, type PageSlug } from '@cg/core/public';
+import Base from '../layouts/Base.astro';
+import { absolute, formatDate, siteInfo } from '../lib/site.ts';
+
+interface Props {
+  slug: PageSlug;
+}
+const { slug } = Astro.props;
+const site = await siteInfo();
+const page = await getPublicPage(env.DB, slug, {
+  owner: site.owner,
+  domain: new URL(absolute('/')).host,
+  license: site.license,
+});
+---
+
+<Base title={page.title} description={page.description} canonical={`/${slug}`}>
+  <article class="static-page">
+    <h1>{page.title}</h1>
+    <div
+      class="prose"
+      set:html={renderMarkdown(page.body, { headingBase: 2, linkBase: absolute('/') })}
+    />
+    {page.updatedAt && (
+      <p class="muted">
+        Last updated <time datetime={page.updatedAt}>{formatDate(page.updatedAt)}</time>.
+      </p>
+    )}
+  </article>
+</Base>

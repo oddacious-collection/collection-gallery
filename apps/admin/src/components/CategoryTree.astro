@@ -1,6 +1,6 @@
 ---
 /** Editable category tree for /categories (recursive). */
-import type { CategoryNode } from '@cg/core/admin';
+import { LICENSES, LICENSE_INFO, type CategoryNode } from '@cg/core/admin';
 
 interface Props {
   byParent: Map<string | null, CategoryNode[]>;
@@ -62,6 +62,17 @@ const indent = (depth: number) => ' '.repeat(depth);
               maxlength="5000"
               set:text={c.description}
             />
+            <label for={`license-${c.id}`}>Licence for its photos</label>
+            <select id={`license-${c.id}`} name="defaultLicense" data-type="nullable">
+              <option value="" selected={c.defaultLicense === null}>
+                Same as the category above (or the site default)
+              </option>
+              {LICENSES.map((l) => (
+                <option value={l} selected={c.defaultLicense === l}>
+                  {LICENSE_INFO[l].label}
+                </option>
+              ))}
+            </select>
             <p data-api-message role="status" />
             <div class="actions">
               <button type="submit">Save</button>

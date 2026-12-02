@@ -59,6 +59,9 @@ if (shown === 0 && page > 1) return new Response(null, { status: 404 });
     <a class="surprise" href={`/shuffle${scopeQuery(context)}`} data-surprise>
       Surprise me
     </a>
+    <a class="surprise" href={`/slideshow${contextQuery(context)}`}>
+      Play slideshow
+    </a>
     <ViewSwitch view={view} defaultView="feed" />
   </div>
   <FilterPanel

@@ -76,7 +76,7 @@ if (q) {
 Astro.response.headers.set('Cache-Control', 'no-store');
 ---
 
-<Base title={q ? `Search: ${q}` : 'Search'} description="Search the collection." query={q}>
+<Base title={q ? `Search: ${q}` : 'Search'} description="Search the collection." query={q} noindex>
   <h1>Search</h1>
   <form class="search-form" action="/search" method="get" role="search">
     <div>
@@ -116,6 +116,9 @@ Astro.response.headers.set('Cache-Control', 'no-store');
           <>
             <a class="surprise" href={`/shuffle${scopeQuery(context)}`} data-surprise>
               Surprise me
+            </a>
+            <a class="surprise" href={`/slideshow${contextQuery(context)}`}>
+              Play slideshow
             </a>
             <ViewSwitch view={view} defaultView="grid" />
           </>

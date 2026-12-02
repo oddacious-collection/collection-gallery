@@ -17,8 +17,8 @@ import {
   getPublicItemBySlug,
   getPublicItemDetail,
   listContextCards,
+  itemDescription,
   listPublicCategories,
-  markdownToText,
   type ListContext,
 } from '@cg/core/public';
 import Base from '../../layouts/Base.astro';
@@ -26,6 +26,7 @@ import ItemArticle from '../../components/ItemArticle.astro';
 import FeedControls from '../../components/FeedControls.astro';
 import { contextFromUrl, contextQuery, itemHref, scopeQuery } from '../../lib/context.ts';
 import { mediaUrl } from '../../lib/images.ts';
+import { absolute, siteInfo } from '../../lib/site.ts';
 
 const slug = String(Astro.params['slug']);
 const item = await getPublicItemDetail(env.DB, slug);
@@ -67,11 +68,54 @@ if (context.kind === 'category') {
   back = { href: '/items', label: 'All items' };
 }
 const og = item.media[0]?.og;
+
+// Structured data (RGT-04, D-93): each photo with its licence, credit and
+// copyright (the "Licensable" badge in Google Images), and the category trail
+// as breadcrumbs. Public data only: what this page already shows.
+const site = await siteInfo();
+const year = (item.postedAt ?? new Date().toISOString()).slice(0, 4);
+const domain = new URL(absolute('/')).host;
+const usePage = absolute('/using-photos');
+const photos = item.media.filter((m) => m.video === null && m.sources.length > 0);
+const trail = item.categories[0]?.trail ?? [];
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    ...photos.map((m) => ({
+      '@type': 'ImageObject',
+      contentUrl: absolute(mediaUrl(m.sources[m.sources.length - 1]?.key ?? '')),
+      name: item.title,
+      caption: m.alt,
+      license: item.license.url ?? usePage,
+      acquireLicensePage: usePage,
+      creditText: `Photo: ${site.owner} / ${domain}`,
+      creator: { '@type': 'Person', name: site.owner },
+      copyrightNotice: `© ${year} ${site.owner}`,
+    })),
+    ...(trail.length > 0
+      ? [
+          {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              ...trail.map((step, i) => ({
+                '@type': 'ListItem',
+                position: i + 1,
+                name: step.name,
+                item: absolute(`/category/${encodeURIComponent(step.slug)}`),
+              })),
+              { '@type': 'ListItem', position: trail.length + 1, name: item.title },
+            ],
+          },
+        ]
+      : []),
+  ],
+};
 ---
 
 <Base
   title={item.title}
-  description={item.description ? markdownToText(item.description) : item.title}
+  description={itemDescription(item)}
+  structuredData={structuredData}
   canonical={`/item/${encodeURIComponent(item.slug)}`}
   ogType="article"
   image={

@@ -10,7 +10,7 @@
  */
 import { renderMarkdown, type ListContext, type PublicItemDetail } from '@cg/core/public';
 import { itemHref } from '../lib/context.ts';
-import { formatDate } from '../lib/site.ts';
+import { formatDate, siteInfo } from '../lib/site.ts';
 import Photo from './Photo.astro';
 import VideoSlide from './VideoSlide.astro';
 
@@ -22,6 +22,9 @@ interface Props {
   eager?: boolean;
 }
 const { item, context, headingLevel, eager = false } = Astro.props;
+const { owner } = await siteInfo();
+// RGT-03: "Photo © {year} {owner}", the year the item was first posted.
+const creditYear = (item.postedAt ?? new Date().toISOString()).slice(0, 4);
 const Heading = headingLevel === 1 ? 'h1' : 'h2';
 const headingId = `t-${item.slug}`;
 const many = item.media.length > 1;
@@ -162,6 +165,18 @@ const linkText = (url: string) => {
           </li>
         ))}
       </ul>
+    )}
+    {item.media.length > 0 && (
+      <p class="item-license">
+        {item.media.length > 1 ? 'Photos' : 'Photo'} © {creditYear} {owner} ·{' '}
+        {item.license.url ? (
+          <a rel="license" href={item.license.url}>
+            {item.license.label}
+          </a>
+        ) : (
+          item.license.label
+        )}
+      </p>
     )}
   </div>
 </article>

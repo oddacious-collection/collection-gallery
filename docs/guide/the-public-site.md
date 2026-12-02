@@ -7,9 +7,25 @@
 - **Search** titles, descriptions, tags, category names and public field values.
 - **Filter and sort** any list: by categories (any of them), tags (all of them), posting month, and public choice or number fields; sort newest, oldest, by title or by category.
 - **Surprise me**: jump to a random item from the list they're on, then **Another surprise**, without repeats until they've seen them all.
-- Open an item: photos and videos, description, posted date, categories, tags and public fields.
+- **Play slideshow**: every photo and video of the list they're on, full screen, moving on by itself (the speed is in [Settings](settings.md); videos play to the end), with Pause, Previous and Next.
+- Open an item: photos and videos, description, posted date, categories, tags, public fields, and the licence and credit line under the photos.
 
 Filters, views and surprises are all in the page's address, so a visitor can share exactly what they're looking at.
+
+## Search engines
+
+On the live site, search engines can find every public item, collection and list. Each page has a short description made from its own words, and each photo carries its licence and your credit, so image search can show the "Licensable" label. Variations of a list (filters, sorts, views, surprises, slideshows) and search results are kept out of search engines' results, so the real pages are what people find. Crawlers that collect pages to train AI models are asked to stay away. The test site is never indexed.
+
+## On other websites
+
+You can show an item, or a whole category, on another website (a blog, a forum that allows it, a friend's page):
+
+- **An item:** on the item's page in the admin, open **Show it on another website** (only on public items) and copy the code.
+- **A category:** on **Categories**, open the category's **Fields & tags** page; the code is in **Show it on another website**.
+
+Paste the code where the other site lets you add HTML. It shows the photo (or the six latest items of the category), the title, your credit and licence, and links back here. Nothing else from this site can be shown inside another website.
+
+Other websites can't show your photo files directly on their own pages either ("hotlinking"): they see an error instead. Link previews (for example when someone shares a link in a chat app) and search engines still work.
 
 ## What visitors never see
 

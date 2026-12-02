@@ -1,14 +1,42 @@
 /** Site-wide values for public pages. */
 import { env } from 'cloudflare:workers';
-import { getPublicSettings } from '@cg/core/public';
+import {
+  LICENSE_INFO,
+  SITE_DEFAULT_LICENSE,
+  getPublicSettings,
+  isLicense,
+  type LicenseInfo,
+} from '@cg/core/public';
 
-/** Placeholder site title; becomes an admin setting with the static pages (M5). */
-export const SITE_NAME = 'Collection Gallery';
+/** Until the owner names the site in Settings (ADM-15). */
+export const DEFAULT_SITE_NAME = 'Collection Gallery';
+
+export interface SiteInfo {
+  name: string;
+  /** The pen name (D-49). */
+  owner: string;
+  /** The site-wide default licence (RGT-01). */
+  license: LicenseInfo;
+  slideshowSeconds: number;
+  contactEnabled: boolean;
+}
+
+/** The public settings (only the keys in PUBLIC_SETTING_KEYS are ever read). */
+export async function siteInfo(): Promise<SiteInfo> {
+  const s = await getPublicSettings(env.DB);
+  const seconds = Number(s.slideshow_seconds);
+  return {
+    name: s.site_name?.trim() || DEFAULT_SITE_NAME,
+    owner: s.owner_name?.trim() || env.OWNER_NAME,
+    license: LICENSE_INFO[isLicense(s.default_license) ? s.default_license : SITE_DEFAULT_LICENSE],
+    slideshowSeconds: Number.isInteger(seconds) && seconds >= 3 && seconds <= 15 ? seconds : 6,
+    contactEnabled: s.contact_enabled !== '0',
+  };
+}
 
 /** The pen name (D-49): the settings value, else the configured default. */
 export async function ownerName(): Promise<string> {
-  const settings = await getPublicSettings(env.DB);
-  return settings.owner_name ?? env.OWNER_NAME;
+  return (await siteInfo()).owner;
 }
 
 /** Absolute URL on the public origin (canonical links, Open Graph). */

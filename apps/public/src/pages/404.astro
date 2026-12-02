@@ -1,9 +1,13 @@
 ---
-/** The one not-found page (PUB-15): identical for every missing or non-public thing. */
+/**
+ * The one not-found page (PUB-15): identical for every missing or non-public
+ * thing. Always `noindex`, so its bytes never depend on the address asked
+ * for (a query string would otherwise add the robots tag, D-93).
+ */
 import Base from '../layouts/Base.astro';
 ---
 
-<Base title="Not found">
+<Base title="Not found" noindex>
   <h1>Not found</h1>
   <p>
     There is nothing here. <a href="/">Go to the home page</a>.

@@ -17,19 +17,20 @@ The ESLint config enforces the boundary: public code may import only `@cg/core/p
 
 Run from the repo root (Node 26, `npm ci` first).
 
-| Command                                            | What it does                                                                                       |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `npm run dev:public` / `npm run dev:admin`         | Dev servers on :4321 / :4322 (admin skips Access locally; dev only, D-35)                          |
-| `npm run build`                                    | Builds both Workers (`CLOUDFLARE_ENV=staging` for staging)                                         |
-| `npm test`                                         | Core unit and integration tests, inside workerd (Vitest)                                           |
-| `npm run test:e2e`                                 | Playwright and axe against the built Workers (build, `db:migrate:local` and `db:seed:local` first) |
-| `npm run leak:local` / `npm run leak:staging`      | The privacy-leak suite (TST-02): plants markers, crawls everything, fails on any leak              |
-| `npm run lint`                                     | ESLint, Prettier, and the handbook check (`scripts/check-help.ts`)                                 |
-| `npm run typecheck`                                | `tsc` plus `astro check` for both apps                                                             |
-| `npm run check:bundle`                             | After a build: no admin code in public, no dev bypass, no inline scripts or styles                 |
-| `npm run db:generate`                              | A migration from `packages/core/src/db/schema.ts`                                                  |
-| `npm run db:migrate:local` / `db:migrate:staging`  | Apply D1 migrations                                                                                |
-| `npm run deploy:staging` / `npm run smoke:staging` | Deploy both built Workers, then the post-deploy checks                                             |
+| Command                                            | What it does                                                                                                                     |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev:public` / `npm run dev:admin`         | Dev servers on :4321 / :4322 (admin skips Access locally; dev only, D-35)                                                        |
+| `npm run build`                                    | Builds both Workers (`CLOUDFLARE_ENV=staging` for staging)                                                                       |
+| `npm test`                                         | Core unit and integration tests, inside workerd (Vitest)                                                                         |
+| `npm run test:e2e`                                 | Playwright and axe against the built Workers (build, `db:migrate:local` and `db:seed:local` first)                               |
+| `npm run leak:local` / `npm run leak:staging`      | The privacy-leak suite (TST-02): plants markers, crawls everything, fails on any leak                                            |
+| `npm run lint`                                     | ESLint, Prettier, the handbook check (`scripts/check-help.ts`) and the template-space check (`scripts/check-template-spaces.ts`) |
+| `npm run typecheck`                                | `tsc` plus `astro check` for both apps                                                                                           |
+| `npm run check:bundle`                             | After a build: no admin code in public, no dev bypass, no inline scripts or styles                                               |
+| `npm run check:licenses`                           | Every npm package is permissive or MPL-2.0, or a listed exception with its reason (also in CI)                                   |
+| `npm run db:generate`                              | A migration from `packages/core/src/db/schema.ts`                                                                                |
+| `npm run db:migrate:local` / `db:migrate:staging`  | Apply D1 migrations                                                                                                              |
+| `npm run deploy:staging` / `npm run smoke:staging` | Deploy both built Workers, then the post-deploy checks                                                                           |
 
 ## Deploying
 

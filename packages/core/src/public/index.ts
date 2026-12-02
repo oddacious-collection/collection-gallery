@@ -39,6 +39,8 @@ export {
   LIST_SORTS,
   MAX_FILTER_VALUES,
   listPublicCategories,
+  listSitemap,
+  type SitemapData,
   listPublicFilterFields,
   listPublicTags,
   publicTagRedirect,
@@ -58,12 +60,39 @@ export {
   type PublicItemDetail,
 } from './catalog.ts';
 export { MEDIA_CACHE_CONTROL, parseRange, servePublicMedia } from './media.ts';
+export { hotlinkAllowed, hotlinkRefused } from './hotlink.ts';
 export { compareTagNames, sortByTagName, sortTagNames } from '../tag-order.ts';
+export { getPublicPage, type PublicPage } from './pages.ts';
+export { PAGE_SLUGS, type PageSlug } from './page-defaults.ts';
+export {
+  AI_TRAINING_CRAWLERS,
+  DESCRIPTION_MAX,
+  itemDescription,
+  jsonLd,
+  robotsTxt,
+  sitemapXml,
+  summarize,
+  type SitemapEntry,
+} from './seo.ts';
+export {
+  LICENSE_INFO,
+  SITE_DEFAULT_LICENSE,
+  isLicense,
+  resolveLicense,
+  type License,
+  type LicenseInfo,
+} from '../licenses.ts';
 export { SHUFFLE_CODE, newShuffleCode, shuffleOrder, shuffleSpot } from './shuffle.ts';
 export { escapeHtml, markdownToText, renderInline, renderMarkdown, safeHref } from './markdown.ts';
 
 /** Settings keys that may appear on public pages. Everything else is admin-only. */
-export const PUBLIC_SETTING_KEYS = ['owner_name', 'default_license'] as const;
+export const PUBLIC_SETTING_KEYS = [
+  'site_name',
+  'owner_name',
+  'default_license',
+  'slideshow_seconds',
+  'contact_enabled',
+] as const;
 export type PublicSettingKey = (typeof PUBLIC_SETTING_KEYS)[number];
 export type PublicSettings = Partial<Record<PublicSettingKey, string>>;
 
@@ -127,8 +156,13 @@ export function createPublicPipeline<Env extends object>(
     if (!ALLOWED_METHODS.has(request.method)) {
       return withSecurityHeaders(errorResponse(405, { Allow: 'GET, HEAD' }), headerOpts);
     }
+    // PUB-13: only embed pages may be framed by other websites.
+    const embeddable = new URL(request.url).pathname.startsWith('/embed/');
     try {
-      return withSecurityHeaders(await app(request, env, ctx), headerOpts);
+      return withSecurityHeaders(
+        await app(request, env, ctx),
+        embeddable ? { ...headerOpts, embeddable } : headerOpts,
+      );
     } catch {
       logEvent('error', 'public_unhandled_error', { method: request.method });
       return withSecurityHeaders(errorResponse(500), headerOpts);

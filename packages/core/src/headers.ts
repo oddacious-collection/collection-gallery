@@ -19,6 +19,12 @@ export interface HeaderOptions {
    * console. Builds and deployments never set this.
    */
   devServer?: boolean;
+  /**
+   * An embed page (PUB-13, /embed/ on the public host only): other websites
+   * may frame it, so `frame-ancestors *` and no X-Frame-Options. Every other
+   * response keeps `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
+   */
+  embeddable?: boolean;
 }
 
 export const HSTS_VALUE = 'max-age=63072000; includeSubDomains';
@@ -72,7 +78,7 @@ export function contentSecurityPolicy(opts: HeaderOptions): string {
     "media-src 'self'",
     "manifest-src 'none'",
     "form-action 'self'",
-    "frame-ancestors 'none'",
+    opts.embeddable && opts.host === 'public' ? 'frame-ancestors *' : "frame-ancestors 'none'",
     "base-uri 'none'",
     "object-src 'none'",
   ];
@@ -99,6 +105,7 @@ export function securityHeaders(opts: HeaderOptions): Record<string, string> {
     'X-Frame-Options': 'DENY',
     'Origin-Agent-Cluster': '?1',
   };
+  if (opts.embeddable && opts.host === 'public') delete headers['X-Frame-Options'];
   // Staging and local must never be indexed; admin never, anywhere.
   if (opts.host === 'admin' || opts.environment !== 'production') {
     headers['X-Robots-Tag'] = 'noindex, nofollow, noarchive';

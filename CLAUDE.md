@@ -42,6 +42,7 @@ Run from the repo root (Node 26, `npm ci` first).
 | `npm run lint` | ESLint (incl. the public/admin import boundary) + Prettier check |
 | `npm run typecheck` | `tsc` for core/scripts + `astro check` for both apps |
 | `npm run check:bundle` | After a build: public bundle has no admin code; no dev bypass or inline scripts shipped |
+| `npm run check:licenses` | Every npm package is permissive or MPL-2.0 (or a listed exception with its reason) |
 | `npm run db:generate` | Drizzle: generate a SQL migration from `packages/core/src/db/schema.ts` |
 | `npm run db:migrate:local` / `db:migrate:staging` | Apply D1 migrations locally / to staging |
 | `npm run deploy:staging` | Deploy both built Workers to staging (CI does this on `main`) |

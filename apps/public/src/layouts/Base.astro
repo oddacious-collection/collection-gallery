@@ -1,12 +1,13 @@
 ---
 /**
  * Every public page. Sets title, description, canonical URL and basic Open
- * Graph / Twitter card tags (PUB-14, basic in M1). No third-party anything
+ * Graph / Twitter card tags (PUB-14), robots and structured data (D-93). No third-party anything
  * (PRV-02), no inline scripts or styles (CSP), no manifest or service worker
  * (PUB-16).
  */
 import '../styles/global.css';
-import { SITE_NAME, absolute, ownerName } from '../lib/site.ts';
+import { jsonLd } from '@cg/core/public';
+import { absolute, siteInfo } from '../lib/site.ts';
 
 interface Props {
   title: string;
@@ -19,6 +20,14 @@ interface Props {
   bare?: boolean;
   /** Text for the header search box. */
   query?: string;
+  /**
+   * Keep this page out of search results (its links are still followed).
+   * Automatic for any address with a query other than a page number:
+   * filters, sorts, views, shuffle and feed context are variants (D-93).
+   */
+  noindex?: boolean;
+  /** schema.org JSON-LD for this page (RGT-04), public data only. */
+  structuredData?: unknown;
 }
 const {
   title,
@@ -28,11 +37,20 @@ const {
   ogType = 'website',
   bare = false,
   query = '',
+  noindex = false,
+  structuredData,
 } = Astro.props;
-const owner = await ownerName();
+const site = await siteInfo();
 const path = Astro.url.pathname;
-const fullTitle = title === SITE_NAME ? SITE_NAME : `${title} · ${SITE_NAME}`;
-const canonicalUrl = canonical ? absolute(canonical) : null;
+const fullTitle = title === site.name ? site.name : `${title} · ${site.name}`;
+const year = new Date().getUTCFullYear();
+// A later page of a list is its own page: its canonical keeps the number.
+const pageNo = Number(Astro.url.searchParams.get('page') ?? '1');
+const canonicalUrl = canonical
+  ? absolute(Number.isInteger(pageNo) && pageNo > 1 ? `${canonical}?page=${pageNo}` : canonical)
+  : null;
+const variant = [...Astro.url.searchParams.keys()].some((k) => k !== 'page');
+const robots = noindex || variant ? 'noindex, follow' : null;
 ---
 
 <!doctype html>
@@ -43,7 +61,7 @@ const canonicalUrl = canonical ? absolute(canonical) : null;
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
     {canonicalUrl && <link rel="canonical" href={canonicalUrl} />}
-    <meta property="og:site_name" content={SITE_NAME} />
+    <meta property="og:site_name" content={site.name} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content={ogType} />
@@ -57,12 +75,16 @@ const canonicalUrl = canonical ? absolute(canonical) : null;
       </>
     )}
     <meta name="twitter:card" content={image ? 'summary_large_image' : 'summary'} />
+    {robots && <meta name="robots" content={robots} />}
+    {structuredData !== undefined && (
+      <script is:inline type="application/ld+json" set:html={jsonLd(structuredData)} />
+    )}
   </head>
   <body class={bare ? 'bare' : undefined}>
     {!bare && (
       <header class="site-header">
         <a class="site-name" href="/">
-          {SITE_NAME}
+          {site.name}
         </a>
         <nav class="site-nav" aria-label="Site">
           <a
@@ -97,7 +119,23 @@ const canonicalUrl = canonical ? absolute(canonical) : null;
     </main>
     {!bare && (
       <footer class="site-footer">
-        <p>Photos and text © {owner}. No cookies, no tracking.</p>
+        <p>
+          © {year} {site.owner}.{' '}
+          {site.license.url ? (
+            <>
+              Photos licensed <a href={site.license.url}>{site.license.label}</a> unless otherwise
+              noted.
+            </>
+          ) : (
+            'All rights reserved unless otherwise noted.'
+          )}{' '}
+          No cookies, no tracking.
+        </p>
+        <nav class="footer-nav" aria-label="About this site">
+          <a href="/about">About</a>
+          <a href="/using-photos">Using my photos</a>
+          <a href="/privacy">Privacy</a>
+        </nav>
       </footer>
     )}
   </body>

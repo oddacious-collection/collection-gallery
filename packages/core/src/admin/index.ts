@@ -22,6 +22,17 @@ export * from './categories.ts';
 export * from './fields.ts';
 export * from './tags.ts';
 export * from './category-tags.ts';
+export * from './settings.ts';
+export * from './pages.ts';
+export {
+  LICENSE_INFO,
+  LICENSES,
+  SITE_DEFAULT_LICENSE,
+  isLicense,
+  resolveLicense,
+  type License,
+  type LicenseInfo,
+} from '../licenses.ts';
 export { compareTagNames, sortByTagName, sortTagNames } from '../tag-order.ts';
 export * from './item-list.ts';
 export * from './wishlist.ts';

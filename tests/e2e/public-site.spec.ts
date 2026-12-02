@@ -38,6 +38,10 @@ const PAGES = [
   // Filtered and sorted (D-82).
   '/items?tag=iron&sort=category&view=list',
   '/collections',
+  '/about',
+  '/using-photos',
+  '/privacy',
+  '/slideshow',
   '/search?q=olivine&view=feed',
   '/item/seymchan-pallasite-slice',
   '/item/seymchan-pallasite-slice?in=meteorites',
@@ -94,10 +98,18 @@ test.describe('every public page type', () => {
       expect(await context.cookies()).toEqual([]);
       const storage = await page.evaluate(() => localStorage.length + sessionStorage.length);
       expect(storage).toBe(0);
-      const inline = await page.evaluate(
-        () => document.querySelectorAll('script:not([src]), style, [style]').length,
-      );
-      expect(inline).toBe(0);
+      // No inline code or styles. The one exception is structured data
+      // (RGT-04): a JSON-LD data block that browsers never run; it must parse.
+      const inline = await page.evaluate(() => ({
+        code: document.querySelectorAll(
+          'script:not([src]):not([type="application/ld+json"]), style, [style]',
+        ).length,
+        data: [...document.querySelectorAll('script[type="application/ld+json"]')].map(
+          (s) => s.textContent ?? '',
+        ),
+      }));
+      expect(inline.code).toBe(0);
+      for (const block of inline.data) expect(() => JSON.parse(block) as unknown).not.toThrow();
       expectNoSentinels(await page.content(), `${url} (rendered)`);
     });
   }

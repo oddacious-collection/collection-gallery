@@ -26,6 +26,11 @@ How to use your collection's admin, in plain words. Search above, or pick a topi
 - [Instagram import and review](import.md): importing your Instagram posts, and reviewing the drafts.
 - [Spreadsheet and archive](spreadsheet-and-archive.md): editing everything in a spreadsheet, and downloading everything.
 
+## Your site
+
+- [Pages](pages.md): About, Using my photos and Privacy, and how to edit them.
+- [Settings](settings.md): the site name, your pen name, licences, the watermark, the slideshow and the contact form.
+
 ## Keeping it safe
 
 - [Backups and safety](backups-and-safety.md): what is backed up, what to do about an alert, and how to get things back.

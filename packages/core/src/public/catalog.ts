@@ -17,6 +17,7 @@ import { drizzle } from 'drizzle-orm/d1';
 import { SHUFFLE_CODE, shuffleOrder, shuffleSpot } from './shuffle.ts';
 import { SLUG_MAX_LENGTH, SLUG_PATTERN } from '../slug.ts';
 import { sortByTagName, sortTagNames } from '../tag-order.ts';
+import { LICENSE_INFO, resolveLicense, type LicenseInfo } from '../licenses.ts';
 import { publiclyVisible } from './items.ts';
 
 type Db = ReturnType<typeof drizzle>;
@@ -92,6 +93,8 @@ export interface PublicItemDetail {
    * stored (yes/no as "1"/"0"; several values in order).
    */
   fields: PublicField[];
+  /** The item's effective licence (RGT-02): override, else its categories', else the site's. */
+  license: LicenseInfo;
 }
 
 export interface PublicField {
@@ -387,13 +390,15 @@ interface ItemRowLite {
   title: string;
   description: string;
   postedAt: string | null;
+  licenseOverride: string | null;
 }
 
 async function itemRows(db: Db, ids: string[]): Promise<ItemRowLite[]> {
   if (ids.length === 0) return [];
   const rows = await db.all<ItemRowLite>(sql`
     SELECT items.id AS id, items.slug AS slug, items.title AS title,
-           items.description AS description, items.posted_at AS postedAt
+           items.description AS description, items.posted_at AS postedAt,
+           items.license_override AS licenseOverride
     FROM items WHERE items.id IN (${idList(ids)}) AND ${publiclyVisible}`);
   const byId = new Map(rows.map((r) => [r.id, r]));
   return ids.flatMap((id) => byId.get(id) ?? []);
@@ -666,26 +671,27 @@ export async function contextPosition(
 async function details(d1: D1Database, db: Db, rows: ItemRowLite[]): Promise<PublicItemDetail[]> {
   if (rows.length === 0) return [];
   const ids = idList(rows.map((r) => r.id));
-  const [media, cats, tagRows, allCats, fieldRows, picks] = await Promise.all([
-    mediaFor(db, rows),
-    db.all<{ itemId: string; slug: string }>(sql`
+  const [media, cats, tagRows, allCats, fieldRows, picks, catLicenses, siteLicense] =
+    await Promise.all([
+      mediaFor(db, rows),
+      db.all<{ itemId: string; slug: string }>(sql`
       SELECT ic.item_id AS itemId, c.slug AS slug
       FROM item_categories ic JOIN categories c ON c.id = ic.category_id
       WHERE ic.item_id IN (${ids}) ORDER BY c.name`),
-    db.all<{ itemId: string; name: string }>(sql`
+      db.all<{ itemId: string; name: string }>(sql`
       SELECT it.item_id AS itemId, t.name AS name
       FROM item_tags it JOIN tags t ON t.id = it.tag_id AND t.deleted_at IS NULL
       WHERE it.item_id IN (${ids})`),
-    listPublicCategories(d1),
-    // INV-1: public, live fields that apply to the item (one of its
-    // categories, or one above, picks the field). Nothing else is selected.
-    db.all<{
-      itemId: string;
-      fieldId: string;
-      label: string;
-      type: PublicField['type'];
-      value: string;
-    }>(sql`
+      listPublicCategories(d1),
+      // INV-1: public, live fields that apply to the item (one of its
+      // categories, or one above, picks the field). Nothing else is selected.
+      db.all<{
+        itemId: string;
+        fieldId: string;
+        label: string;
+        type: PublicField['type'];
+        value: string;
+      }>(sql`
       SELECT v.item_id AS itemId, f.id AS fieldId, f.label AS label, f.type AS type, v.value AS value
       FROM item_field_values v
       JOIN field_definitions f ON f.id = v.field_id
@@ -698,9 +704,15 @@ async function details(d1: D1Database, db: Db, rows: ItemRowLite[]): Promise<Pub
           JOIN category_fields cf ON cf.category_id = cc.ancestor_id AND cf.field_id = v.field_id
           WHERE ic.item_id = v.item_id)
       ORDER BY v.item_id, v.field_id, v.position`),
-    // The order of those fields: the item's categories in tree order, each
-    // category's ancestors' picks first, then its own (as in the editor).
-    db.all<{ itemId: string; fieldId: string; slug: string; depth: number; position: number }>(sql`
+      // The order of those fields: the item's categories in tree order, each
+      // category's ancestors' picks first, then its own (as in the editor).
+      db.all<{
+        itemId: string;
+        fieldId: string;
+        slug: string;
+        depth: number;
+        position: number;
+      }>(sql`
       SELECT ic.item_id AS itemId, cf.field_id AS fieldId, c.slug AS slug,
              cc.depth AS depth, cf.position AS position
       FROM item_categories ic
@@ -708,7 +720,17 @@ async function details(d1: D1Database, db: Db, rows: ItemRowLite[]): Promise<Pub
       JOIN category_closure cc ON cc.descendant_id = ic.category_id
       JOIN category_fields cf ON cf.category_id = cc.ancestor_id
       WHERE ic.item_id IN (${ids})`),
-  ]);
+      // RGT-02: each category's licence, its own or the nearest ancestor's.
+      db.all<{ itemId: string; license: string | null }>(sql`
+      SELECT ic.item_id AS itemId,
+             (SELECT c.default_license FROM category_closure cc
+                JOIN categories c ON c.id = cc.ancestor_id
+               WHERE cc.descendant_id = ic.category_id AND c.default_license IS NOT NULL
+               ORDER BY cc.depth LIMIT 1) AS license
+      FROM item_categories ic
+      WHERE ic.item_id IN (${ids})`),
+      db.get<{ value: string }>(sql`SELECT value FROM settings WHERE key = 'default_license'`),
+    ]);
   const order = categoryOrder(allCats);
   const fieldsOf = (itemId: string): PublicField[] => {
     const byField = new Map<string, PublicField>();
@@ -748,6 +770,14 @@ async function details(d1: D1Database, db: Db, rows: ItemRowLite[]): Promise<Pub
       .filter((c) => c.trail.length > 0),
     tags: sortTagNames(tagRows.filter((t) => t.itemId === r.id).map((t) => t.name)), // D-92
     fields: fieldsOf(r.id),
+    license:
+      LICENSE_INFO[
+        resolveLicense(
+          r.licenseOverride,
+          catLicenses.filter((c) => c.itemId === r.id).map((c) => c.license),
+          siteLicense?.value,
+        )
+      ],
   }));
 }
 
@@ -874,4 +904,48 @@ export async function publicTagRedirect(d1: D1Database, oldSlug: string): Promis
     WHERE r.old_slug = ${oldSlug} AND t.deleted_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM tags live WHERE live.slug = ${oldSlug} AND live.deleted_at IS NULL)`);
   return row?.slug ?? null;
+}
+
+export interface SitemapData {
+  /** Public items, newest first, each with its photos' largest public size (or a video's poster). */
+  items: Array<{ slug: string; images: string[] }>;
+  /** Public categories (those with at least one public item). */
+  categories: string[];
+}
+
+/**
+ * Everything the sitemap lists (PUB-14, D-93): only public items and their
+ * public image sizes, under the same visibility rule as every other public
+ * query (INV-1), and only categories that show publicly.
+ */
+export async function listSitemap(d1: D1Database): Promise<SitemapData> {
+  const db = drizzle(d1);
+  const [rows, images, cats] = await Promise.all([
+    db.all<{ id: string; slug: string }>(sql`
+      SELECT items.id AS id, items.slug AS slug FROM items
+      WHERE ${publiclyVisible}
+      ORDER BY items.posted_at IS NULL, items.posted_at DESC, items.id DESC`),
+    db.all<{ itemId: string; mediaId: string; key: string }>(sql`
+      SELECT m.item_id AS itemId, m.id AS mediaId, v.key AS key
+      FROM media m
+      JOIN media_variants v ON v.media_id = m.id AND v.role IN ('image', 'poster')
+      JOIN items ON items.id = m.item_id
+      WHERE m.deleted_at IS NULL AND ${publiclyVisible}
+        AND (m.kind <> 'video' OR EXISTS (
+          SELECT 1 FROM media_variants vv WHERE vv.media_id = m.id AND vv.role = 'video'))
+      ORDER BY m.item_id, m.position, m.id, v.width DESC`),
+    listPublicCategories(d1),
+  ]);
+  // The first row per photo is its largest size.
+  const seen = new Set<string>();
+  const byItem = new Map<string, string[]>();
+  for (const img of images) {
+    if (seen.has(img.mediaId)) continue;
+    seen.add(img.mediaId);
+    byItem.set(img.itemId, [...(byItem.get(img.itemId) ?? []), img.key]);
+  }
+  return {
+    items: rows.map((r) => ({ slug: r.slug, images: byItem.get(r.id) ?? [] })),
+    categories: cats.map((c) => c.slug),
+  };
 }

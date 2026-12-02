@@ -651,6 +651,18 @@ export const likeDedupe = sqliteTable(
   (t) => [primaryKey({ columns: [t.date, t.itemId, t.hash] })],
 );
 
+/**
+ * The site's own pages (PUB-12): About, Using my photos, Privacy. A row holds
+ * the owner's text; no row means the default text (public/page-defaults.ts).
+ * Public by nature: the owner writes it to be shown.
+ */
+export const sitePages = sqliteTable('site_pages', {
+  slug: text('slug').primaryKey(),
+  title: text('title').notNull(),
+  body: text('body').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
 export const settings = sqliteTable('settings', {
   key: text('key').primaryKey(),
   value: text('value').notNull(),

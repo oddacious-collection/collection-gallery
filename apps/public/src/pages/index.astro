@@ -5,11 +5,11 @@ import { categoryCovers, listContextCards, listPublicCategories } from '@cg/core
 import Base from '../layouts/Base.astro';
 import CardGrid from '../components/CardGrid.astro';
 import Photo from '../components/Photo.astro';
-import { SITE_NAME, ownerName } from '../lib/site.ts';
+import { siteInfo } from '../lib/site.ts';
 
 const RECENT = 12;
-const [owner, categories, recent] = await Promise.all([
-  ownerName(),
+const [site, categories, recent] = await Promise.all([
+  siteInfo(),
   listPublicCategories(env.DB),
   listContextCards(env.DB, { kind: 'all' }, 0, RECENT),
 ]);
@@ -18,16 +18,19 @@ const covers = await categoryCovers(
   env.DB,
   top.map((c) => c.slug),
 );
-const description = `${owner}'s collection of collections.`;
+const description = `${site.owner}'s collection of collections.`;
 ---
 
-<Base title={SITE_NAME} description={description} canonical="/">
+<Base title={site.name} description={description} canonical="/">
   <section class="intro">
-    <h1>{SITE_NAME}</h1>
+    <h1>{site.name}</h1>
     <p>{description}</p>
     <p>
       <a class="surprise" href="/shuffle" data-surprise>
         Surprise me
+      </a>
+      <a class="surprise" href="/slideshow">
+        Play slideshow
       </a>
     </p>
   </section>

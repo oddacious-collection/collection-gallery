@@ -15,6 +15,7 @@ import {
   listTags,
 } from '@cg/core/admin';
 import Admin from '../../../layouts/Admin.astro';
+import { embedSnippet } from '../../../lib/embed.ts';
 
 const id = String(Astro.params['id']);
 const [tree, fields, picked, suggested, inheritedTags, allTags] = await Promise.all([
@@ -179,6 +180,21 @@ const moved = (from: number, to: number) => {
         ))}
       </ul>
     )}
+  </section>
+
+  <section class="card" aria-labelledby="embed-h">
+    <h2 id="embed-h">Show it on another website</h2>
+    <label for="embed-snippet">Copy this code into the other site's page</label>
+    <textarea
+      id="embed-snippet"
+      readonly
+      rows="3"
+      set:text={embedSnippet(env.PUBLIC_ORIGIN, 'category', category.slug, category.name)}
+    />
+    <p class="hint">
+      It shows the six most recent public items (with subcategories) and links back. Until the
+      category has a public item, the code shows nothing.
+    </p>
   </section>
 
   <section class="card" id="tags">

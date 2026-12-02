@@ -15,6 +15,7 @@ import {
   listPublicTags,
   publicTagRedirect,
   markdownToText,
+  summarize,
   renderMarkdown,
   type ListContext,
 } from '@cg/core/public';
@@ -77,7 +78,7 @@ const trail = categoryTrail(all, slug);
 const self = `/category/${encodeURIComponent(slug)}`;
 const keep = view === 'feed' ? '' : `?view=${view}`;
 const description = category.description
-  ? markdownToText(category.description)
+  ? summarize(markdownToText(category.description))
   : `${category.name}: ${category.itemCount} item${category.itemCount === 1 ? '' : 's'}.`;
 ---
 
@@ -132,6 +133,9 @@ const description = category.description
       </h2>
       <a class="surprise" href={`/shuffle${scopeQuery(context)}`} data-surprise>
         Surprise me
+      </a>
+      <a class="surprise" href={`/slideshow${contextQuery(context)}`}>
+        Play slideshow
       </a>
       <ViewSwitch view={view} defaultView="feed" />
     </div>

@@ -1,0 +1,109 @@
+---
+/**
+ * Settings (ADM-15, M5): the site's name, the pen name (D-49), the default
+ * licence (RGT-01), the watermark (MED-06), the slideshow speed (PUB-11) and
+ * the contact form switch (CON-01). One form, saved together.
+ */
+import { env } from 'cloudflare:workers';
+import {
+  LICENSES,
+  LICENSE_INFO,
+  SLIDESHOW_MAX_SECONDS,
+  SLIDESHOW_MIN_SECONDS,
+  getSettings,
+} from '@cg/core/admin';
+import Admin from '../layouts/Admin.astro';
+
+const s = await getSettings(env.DB, { ownerName: env.OWNER_NAME });
+---
+
+<Admin title="Settings · Admin">
+  <h1>Settings</h1>
+  <form class="card" data-api="/api/settings" data-method="PUT" data-label="Settings">
+    <h2>The site</h2>
+    <label for="site-name">Site name</label>
+    <input id="site-name" name="siteName" type="text" required maxlength="100" value={s.siteName} />
+    <p class="hint">Shown at the top of every public page and in search results.</p>
+
+    <label for="owner-name">Your name on the site (a pen name)</label>
+    <input
+      id="owner-name"
+      name="ownerName"
+      type="text"
+      required
+      maxlength="100"
+      value={s.ownerName}
+    />
+    <p class="hint">
+      Used in the credit line, the copyright notice and the watermark. Never your real name.
+    </p>
+
+    <h2>Licence</h2>
+    <label for="default-license">Default licence for your photos</label>
+    <select id="default-license" name="defaultLicense">
+      {LICENSES.map((l) => (
+        <option value={l} selected={l === s.defaultLicense}>
+          {LICENSE_INFO[l].label}
+        </option>
+      ))}
+    </select>
+    <p class="hint">
+      A category can set its own (in its Edit panel on Categories), and an item can override both.
+      If an item's categories differ, the most restrictive licence applies.
+    </p>
+
+    <h2>Watermark</h2>
+    <label class="inline">
+      <input
+        type="checkbox"
+        name="watermarkEnabled"
+        data-type="bool"
+        checked={s.watermarkEnabled}
+      />
+      Put a small watermark on public photos and videos
+    </label>
+    <label for="watermark-text">Watermark text</label>
+    <input
+      id="watermark-text"
+      name="watermarkText"
+      type="text"
+      required
+      maxlength="100"
+      value={s.watermarkText}
+    />
+    <p class="hint">
+      <code>{'{owner}'}</code> becomes your pen name and <code>{'{domain}'}</code> the site's
+      address. Changing it means re-making the public photos and videos, which the admin does for
+      you.
+    </p>
+
+    <h2>Slideshow</h2>
+    <label for="slideshow-seconds">Seconds per photo</label>
+    <input
+      id="slideshow-seconds"
+      name="slideshowSeconds"
+      type="number"
+      data-type="int"
+      min={SLIDESHOW_MIN_SECONDS}
+      max={SLIDESHOW_MAX_SECONDS}
+      required
+      value={s.slideshowSeconds}
+    />
+    <p class="hint">
+      From {SLIDESHOW_MIN_SECONDS} to {SLIDESHOW_MAX_SECONDS}. Videos always play to the end.
+    </p>
+
+    <h2>Contact</h2>
+    <label class="inline">
+      <input type="checkbox" name="contactEnabled" data-type="bool" checked={s.contactEnabled} />
+      Let visitors send permission requests and messages
+    </label>
+
+    <p data-api-message role="status"></p>
+    <div class="actions">
+      <button class="primary" type="submit">
+        Save settings
+      </button>
+    </div>
+  </form>
+</Admin>

@@ -53,7 +53,9 @@ test.describe('public site', () => {
   test('pages contain no inline scripts or style attributes', async ({ page }) => {
     await page.goto(`${PUBLIC}/`);
     const inline = await page.evaluate(() => ({
-      scripts: [...document.querySelectorAll('script:not([src])')].length,
+      // Structured data (JSON-LD, RGT-04) is a data block, never run.
+      scripts: [...document.querySelectorAll('script:not([src]):not([type="application/ld+json"])')]
+        .length,
       styleAttrs: document.querySelectorAll('[style]').length,
       styleTags: document.querySelectorAll('style').length,
     }));

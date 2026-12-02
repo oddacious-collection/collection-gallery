@@ -60,7 +60,15 @@ for (const [label, url] of [
 const home = await get(`${publicUrl}/`, serviceToken);
 check(home.status === 200, `public / with service token → 200 (got ${home.status})`);
 const homeHtml = await home.text();
-check(homeHtml.includes('Collection Gallery'), 'public / renders the home page');
+// The site name is a setting (ADM-15), so check the page's own structure instead.
+check(
+  homeHtml.includes('class="site-header"') && homeHtml.includes('data-surprise'),
+  'public / renders the home page',
+);
+check(
+  (await get(`${publicUrl}/sitemap.xml`, serviceToken)).status === 200,
+  'public /sitemap.xml → 200',
+);
 for (const [name, value] of Object.entries(
   securityHeaders({ host: 'public', environment: 'staging' }),
 )) {

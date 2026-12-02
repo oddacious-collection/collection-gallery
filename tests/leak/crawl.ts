@@ -219,6 +219,8 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     '/collections',
     '/search',
     '/robots.txt',
+    // PUB-14: the sitemap lists public pages only; its text is scanned like any page.
+    '/sitemap.xml',
     ...opts.must200,
   ]) {
     enqueue(p);

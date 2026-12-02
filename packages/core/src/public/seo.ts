@@ -1,0 +1,144 @@
+/**
+ * Search engines and sharing (PUB-14, RGT-04, RGT-06, D-93), the parts shared
+ * by the public pages: page descriptions, structured data (JSON-LD), the
+ * sitemap and robots.txt. Everything here is made from public data only
+ * (INV-1): callers pass in what the public catalog already returned.
+ *
+ * Only practices search engines' own guidelines allow (D-93): accurate titles
+ * and descriptions from the item's own words, no hidden text, no invented
+ * ratings or reviews.
+ */
+import { markdownToText } from './markdown.ts';
+
+/** Search engines show about 155 characters of a description. */
+export const DESCRIPTION_MAX = 155;
+
+/**
+ * A short plain-text description: the text's start, cut at a word boundary
+ * with an ellipsis when it's longer than `max`.
+ */
+export function summarize(text: string, max: number = DESCRIPTION_MAX): string {
+  const plain = text.replace(/\s+/g, ' ').trim();
+  if (plain.length <= max) return plain;
+  const cut = plain.slice(0, max - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,.;:–-]+$/, '')}…`;
+}
+
+/** An item's description: its caption; else its title with public fields and category. */
+export function itemDescription(item: {
+  title: string;
+  description: string;
+  fields: Array<{ label: string; values: string[]; type: string }>;
+  categories: Array<{ trail: Array<{ name: string }> }>;
+}): string {
+  const caption = markdownToText(item.description);
+  if (caption.trim()) return summarize(caption);
+  const facts = item.fields
+    .filter((f) => f.type !== 'long_text' && f.type !== 'url' && f.type !== 'bool')
+    .slice(0, 3)
+    .map((f) => `${f.label}: ${f.values.join(', ')}`);
+  const where = item.categories[0]?.trail.map((s) => s.name).join(' › ');
+  return summarize([item.title, ...facts, where ? `In ${where}` : ''].filter(Boolean).join('. '));
+}
+
+/**
+ * JSON for a `<script type="application/ld+json">` block. The JSON is made
+ * safe to sit inside HTML: `<`, `>` and `&` become \u escapes, so no title or
+ * caption can close the block early. Browsers never run these blocks.
+ */
+export function jsonLd(data: unknown): string {
+  // Each risky character becomes its JSON escape (backslash, u, four hex
+  // digits). Built from char codes so this file holds no escape sequences.
+  const escape = (ch: string) =>
+    String.fromCharCode(92) + 'u' + ch.charCodeAt(0).toString(16).padStart(4, '0');
+  const risky = new Set(['<', '>', '&', String.fromCharCode(0x2028), String.fromCharCode(0x2029)]);
+  let out = '';
+  for (const ch of JSON.stringify(data)) out += risky.has(ch) ? escape(ch) : ch;
+  return out;
+}
+
+/**
+ * Crawlers that gather pages to train AI models (RGT-06). They're asked to
+ * stay away; search engines stay welcome (D-93). Google-Extended and
+ * Applebot-Extended are opt-out tokens for training only: disallowing them
+ * doesn't affect Google or Apple search. Advisory (robots.txt can't enforce
+ * anything); the owner's Cloudflare "Disallow AI Training" setting is the
+ * other half (O-06, amended).
+ */
+export const AI_TRAINING_CRAWLERS = [
+  'GPTBot',
+  'ClaudeBot',
+  'anthropic-ai',
+  'Google-Extended',
+  'Applebot-Extended',
+  'CCBot',
+  'Bytespider',
+  'meta-externalagent',
+  'cohere-training-data-crawler',
+  'Diffbot',
+  'omgili',
+] as const;
+
+/**
+ * robots.txt. Production: search engines welcome except for pages that are
+ * only variants or fragments (feed pieces, shuffle, search results); the AI
+ * training crawlers are disallowed; the sitemap is named. Anywhere else
+ * (staging, local): nothing may be crawled.
+ */
+export function robotsTxt(production: boolean, sitemapUrl: string): string {
+  if (!production) return 'User-agent: *\nDisallow: /\n';
+  const lines = [
+    '# Search engines are welcome.',
+    'User-agent: *',
+    'Disallow: /feed',
+    'Disallow: /shuffle',
+    'Disallow: /slideshow',
+    'Disallow: /search',
+    'Disallow: /embed/',
+    '',
+    '# Crawlers that collect pages to train AI models are not (RGT-06).',
+    ...AI_TRAINING_CRAWLERS.map((ua) => `User-agent: ${ua}`),
+    'Disallow: /',
+    '',
+    `Sitemap: ${sitemapUrl}`,
+    '',
+  ];
+  return lines.join('\n');
+}
+
+const XML_ESCAPES: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&apos;',
+};
+const xml = (s: string) => s.replace(/[&<>"']/g, (c) => XML_ESCAPES[c] ?? c);
+
+export interface SitemapEntry {
+  /** Absolute URL. */
+  loc: string;
+  images?: Array<{ loc: string; title?: string }>;
+}
+
+/** sitemap.xml with image entries (sitemaps.org, Google's image extension). */
+export function sitemapXml(entries: readonly SitemapEntry[]): string {
+  const out = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">',
+  ];
+  for (const e of entries) {
+    out.push('  <url>', `    <loc>${xml(e.loc)}</loc>`);
+    for (const img of e.images ?? []) {
+      out.push(
+        '    <image:image>',
+        `      <image:loc>${xml(img.loc)}</image:loc>`,
+        '    </image:image>',
+      );
+    }
+    out.push('  </url>');
+  }
+  out.push('</urlset>', '');
+  return out.join('\n');
+}

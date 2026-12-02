@@ -75,6 +75,22 @@ async function harness(page: Page): Promise<Array<{ path: string; body: unknown 
   return saved;
 }
 
+/**
+ * Load the page afresh. The script reloads the page itself after a save, and
+ * that reload can abort a navigation started at the same moment (seen in
+ * Chromium): try again when that happens.
+ */
+async function fresh(page: Page): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto(`${ORIGIN}/`);
+      return;
+    } catch (err) {
+      if (attempt >= 3 || !String(err).includes('ERR_ABORTED')) throw err;
+    }
+  }
+}
+
 /** Drag `from` onto the top half of `onto`, as a mouse drag would. */
 async function drag(page: Page, from: string, onto: string): Promise<void> {
   await page.evaluate(
@@ -121,7 +137,7 @@ test('dragging saves the new order of categories and photos (mouse only)', async
   });
 
   // The script reloads after saving; start from a freshly loaded page.
-  await page.goto(`${ORIGIN}/`);
+  await fresh(page);
   await drag(page, '[data-media-id="M3"]', '[data-media-id="M2"]');
   await expect.poll(() => saved.length).toBe(2);
   expect(saved[1]).toEqual({
@@ -130,7 +146,7 @@ test('dragging saves the new order of categories and photos (mouse only)', async
   });
 
   // Dropping a row where it was saves nothing.
-  await page.goto(`${ORIGIN}/`);
+  await fresh(page);
   await drag(page, '[data-media-id="M1"]', '[data-media-id="M1"]');
   await page.waitForTimeout(300);
   expect(saved).toHaveLength(2);

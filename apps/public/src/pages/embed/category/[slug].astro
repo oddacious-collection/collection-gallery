@@ -1,0 +1,53 @@
+---
+/**
+ * /embed/category/:slug (PUB-13): a public category for another website's
+ * iframe: its name, its six most recent public items (with subcategories) as
+ * small photos, and a link back. A category with no public items doesn't
+ * exist publicly, so it gets the one 404 (D-54).
+ */
+import { env } from 'cloudflare:workers';
+import { listContextCards, listPublicCategories } from '@cg/core/public';
+import EmbedLayout from '../../../layouts/EmbedLayout.astro';
+import Photo from '../../../components/Photo.astro';
+import { absolute, siteInfo } from '../../../lib/site.ts';
+
+const slug = String(Astro.params['slug']);
+const category = (await listPublicCategories(env.DB)).find((c) => c.slug === slug);
+if (!category) return new Response(null, { status: 404 });
+const [{ cards, total }, site] = await Promise.all([
+  listContextCards(env.DB, { kind: 'category', slug, descendants: true }, 0, 6),
+  siteInfo(),
+]);
+const href = absolute(`/category/${encodeURIComponent(slug)}`);
+Astro.response.headers.set('Cache-Control', 'no-store');
+---
+
+<EmbedLayout title={category.name} canonical={`/category/${encodeURIComponent(slug)}`}>
+  <section class="embed-category">
+    <h1>
+      <a href={href} target="_blank" rel="noopener">
+        {category.name}
+      </a>
+    </h1>
+    <ul class="embed-grid">
+      {cards.map((c) => (
+        <li>
+          <a
+            href={absolute(`/item/${encodeURIComponent(c.slug)}`)}
+            target="_blank"
+            rel="noopener"
+            title={c.title}
+          >
+            {c.cover ? <Photo image={c.cover} sizes="10rem" /> : <span>{c.title}</span>}
+          </a>
+        </li>
+      ))}
+    </ul>
+    <p class="embed-credit">
+      <a href={href} target="_blank" rel="noopener">
+        See all {total} on {site.name}
+      </a>{' '}
+      · © {site.owner}
+    </p>
+  </section>
+</EmbedLayout>
