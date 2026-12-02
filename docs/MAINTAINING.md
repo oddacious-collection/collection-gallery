@@ -58,6 +58,10 @@ The values come from the git-ignored `.env.staging.local`, read back from the li
 - No inline scripts, styles or `style` attributes, even ones added by scripts (the e2e page check fails on them). Use classes and data attributes instead.
 - Never weaken CSP or security headers; find another way.
 
+## The privacy crawl’s size (D-89)
+
+The staging crawl fetches every private file’s address (about 9 per item) to confirm it answers 404; phase B only re-fetches files that became private since phase A. Requests run three at a time with a 45-second limit and one retry, and the total is capped. When the full crawl passes about **20 minutes** (around 1,000 items), or once a scheduled run is possible again: sample the 404 checks after each deploy (all sentinel files plus a daily-rotating slice of real ones) and run the full check nightly or weekly. The local suite always checks everything.
+
 ## Runbooks
 
 - [Access setup](runbooks/access-setup.md): Cloudflare Access, sign-in methods, service tokens.
