@@ -39,6 +39,20 @@
 7. **Contact address** (D-28): where should permission requests arrive? It can be the same address as your admin login. Stored as a secret, never in the code.
 8. **Static page text.** I draft **Privacy** and **Using my photos** from the spec for you to edit (not legal advice). **About** is yours to write (O-09), with an optional portrait or hero image.
 
+### Owner requests (2026-12-01, night): metrics and security logging
+
+**Metrics → M6** (already planned there as ANL-01–06: views, likes, geography, dashboard). Added to M6's list: views per item and per category, likes, use of features (Surprise me, shuffle, slideshow, filters, search, embeds, "Request to use this photo"), plus anything the owner adds later. Proposed extras: top referrer hosts, searches that found nothing (to see what people look for), 404s, and the share of visits from search engines (D-93). All aggregate, no cookies (INV-3), as ANL already requires.
+
+**Security logs with IP addresses: needs the owner's confirmation, because it changes an invariant.** The owner wants detailed logs to build abuse detections on, including IP addresses, for security only: never for marketing or sale (GDPR recital 49 recognises network and information security as a legitimate interest). Today invariant 3 and PRV-03/PRV-04 say raw IPs are never stored. Proposal for the owner to confirm (then recorded in §13, with the invariant amended):
+
+- A separate **security log** (its own table or store), written only for security-relevant events: admin requests and their Access identity, refused requests (403/405/429), rate-limit hits, contact-form submissions and Turnstile results, hotlink refusals, unusual request patterns. Not ordinary page views: those stay in the IP-free analytics.
+- Holds the IP, user agent, path and time; kept a fixed short time (proposal: **30 days**), then deleted automatically; never shown publicly, never joined to analytics, admin-only.
+- The privacy policy says so plainly: what's logged, why (security), how long.
+- Backups: either left out of the B2 backups (so the 30 days really ends) or kept only as long as the backup retention. **Recommendation:** left out.
+- Where: **M7 (hardening)** sets up the log and the first detections; or a separate milestone after M7 if it grows. **Recommendation:** M7.
+
+Until the owner confirms, nothing stores IPs (the invariant stands).
+
 ### Owner tasks for M5
 
 - **Turnstile:** create a widget for the staging public hostname; send me the site key, and put the secret key in as a Worker secret (I'll give the exact command).
