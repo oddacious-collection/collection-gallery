@@ -52,3 +52,19 @@ describe('renderMarkdown', () => {
     expect(markdownToText('x'.repeat(300), 10)).toBe('xxxxxxxxx…');
   });
 });
+
+describe('relative links (the admin Help, D-88)', () => {
+  it('resolve only when a base is given; public text keeps absolute links only', () => {
+    const md = 'See [fields](/help/fields) and [site](https://example.org).';
+    expect(renderMarkdown(md)).toBe(
+      '<p>See [fields](/help/fields) and <a href="https://example.org/" rel="nofollow noopener noreferrer">site</a>.</p>',
+    );
+    expect(renderMarkdown(md, { linkBase: 'https://admin.example.test/help/' })).toContain(
+      '<a href="https://admin.example.test/help/fields"',
+    );
+    // A base never lets other schemes through.
+    expect(
+      renderMarkdown('[x](javascript:alert(1))', { linkBase: 'https://admin.example.test/' }),
+    ).not.toContain('<a');
+  });
+});

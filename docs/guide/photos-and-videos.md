@@ -1,0 +1,37 @@
+# Photos and videos
+
+## How photos are handled
+
+Photos are prepared **on your own phone or computer** before anything is uploaded: turned the right way up, resized, and stripped of **all** hidden information (GPS location, camera details, dates). Only your name and copyright notice are written back into the public copies. Your full-size original is kept privately and is never shown on the public site.
+
+You can add JPEG, PNG, WebP, AVIF and (on an iPhone, in Safari) HEIC photos. On a computer, HEIC photos may not open: save them as JPEG first.
+
+## Adding photos to an item
+
+On the item's page, use **Add photos** and pick one or more. Each shows its progress; if one fails, the others still go through and the message says why.
+
+## The inbox
+
+Use the **Inbox** to upload first and decide later, for example a batch from a day out. Photos wait there, private, until you **assign** them to an existing item or to a new draft. Removed inbox photos can be restored for 30 days.
+
+## Alt text
+
+Alt text describes a photo for people who can't see it (screen readers) and for search. Write what's in the photo, such as "Etched slice showing green olivine crystals". If you leave it empty, the item's title is used. [Finding things](finding-things.md) has a "missing alt text" filter that lists items to fix.
+
+## Order and cover
+
+The first photo is the **cover**: it's shown in lists and in link previews. Use the arrows, or **Make cover**, to change the order. On a computer you can also **drag** photos into order with the mouse.
+
+## Removing a photo
+
+**Remove** takes a photo off the item, and you can restore it for 30 days. A public item always keeps at least one photo.
+
+## Videos
+
+- Up to **2 minutes** long. A longer clip can be trimmed when you add it (choose the start and end).
+- Pick the **poster** (the still shown before it plays) with the slider.
+- **Remove sound** if the clip shouldn't have any.
+- Videos are converted on your device too; the screen is kept awake while that happens. On an iPhone, in the photo picker's **Options**, choose **Format → Current**, or the phone may shrink the video first.
+- **Captions** are optional: upload a .txt, .vtt or .srt file. A plain text file can use lines like “0:01 - 0:03” followed by the words.
+
+On the public site, videos play silently when on screen; once a visitor turns the sound on, the next videos play with sound too.
