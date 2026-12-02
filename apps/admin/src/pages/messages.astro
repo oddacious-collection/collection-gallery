@@ -24,7 +24,13 @@ const messages = await listMessages(env.DB);
   ) : (
     messages.map((m) => (
       <article class="card message" aria-labelledby={`m-${m.id}`}>
-        <h2 id={`m-${m.id}`}>{m.itemTitle ? `Asking to use: ${m.itemTitle}` : 'Message'}</h2>
+        <h2 id={`m-${m.id}`}>
+          {m.about === 'photo'
+            ? m.itemTitle
+              ? `Asking to use: ${m.itemTitle}`
+              : 'Asking to use a photo'
+            : 'Message'}
+        </h2>
         <p class="hint">
           {shortDateTime(m.receivedAt)} · {m.name} · <span class="mono">{m.email}</span>
           {m.itemId && (
@@ -34,6 +40,20 @@ const messages = await listMessages(env.DB);
             </>
           )}
         </p>
+        {m.photos.length > 0 && (
+          <ul class="message-photos" aria-label="Photos asked about">
+            {m.photos.map((p) => (
+              <li>
+                {p.thumbKey ? (
+                  <img src={`/media/${p.thumbKey}`} alt="" width="96" height="96" loading="lazy" />
+                ) : (
+                  <span class="thumb" aria-hidden="true" />
+                )}
+                <span>Photo {p.n}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         {m.intendedUse && (
           <p>
             <strong>Use:</strong> {m.intendedUse}

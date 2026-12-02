@@ -411,6 +411,25 @@ async function itemRows(db: Db, ids: string[]): Promise<ItemRowLite[]> {
  */
 async function mediaFor(db: Db, rows: ItemRowLite[]): Promise<Map<string, PublicImage[]>> {
   const out = new Map<string, PublicImage[]>();
+  for (const [itemId, list] of await mediaEntries(db, rows)) {
+    out.set(
+      itemId,
+      list.map((e) => e.image),
+    );
+  }
+  return out;
+}
+
+/**
+ * `mediaFor` with each photo's internal ID alongside, for server-side use
+ * only (the contact form, D-102): the IDs are never rendered. Same order and
+ * same rules, so "photo 2" here is photo 2 on the item's page.
+ */
+async function mediaEntries(
+  db: Db,
+  rows: ItemRowLite[],
+): Promise<Map<string, Array<{ mediaId: string; image: PublicImage }>>> {
+  const out = new Map<string, Array<{ mediaId: string; image: PublicImage }>>();
   if (rows.length === 0) return out;
   const variants = await db.all<{
     mediaId: string;
@@ -471,13 +490,13 @@ async function mediaFor(db: Db, rows: ItemRowLite[]): Promise<Map<string, Public
       };
     }
   }
-  for (const { itemId, kind, captions, ...img } of images.values()) {
+  for (const [mediaId, { itemId, kind, captions, ...img }] of images) {
     // A photo needs its sizes; a video also needs its file (else it's left out).
     if (img.sources.length === 0) continue;
     if (kind === 'video' && !img.video) continue;
     if (img.video) img.video = { ...img.video, captions };
     const list = out.get(itemId) ?? [];
-    list.push(img);
+    list.push({ mediaId, image: img });
     out.set(itemId, list);
   }
   return out;
@@ -811,6 +830,37 @@ export async function getPublicItemDetail(
   if (!first) return null;
   const [detail] = await details(d1, db, await itemRows(db, [first.id]));
   return detail ?? null;
+}
+
+/**
+ * A public item's photos as numbered on its page (1 = the first), with their
+ * internal IDs, for recording which photos a permission request names
+ * (D-102). Server-side only: never render the IDs. Null for anything not
+ * publicly visible.
+ */
+export async function publicPhotoIds(
+  d1: D1Database,
+  slug: string,
+): Promise<{ itemId: string; slug: string; title: string; mediaIds: string[] } | null> {
+  if (!validSlug(slug)) return null;
+  const db = drizzle(d1);
+  const rows = await itemRows(
+    db,
+    (
+      await db.all<{ id: string }>(
+        sql`SELECT items.id AS id FROM items WHERE items.slug = ${slug} AND ${publiclyVisible}`,
+      )
+    ).map((r) => r.id),
+  );
+  const [row] = rows;
+  if (!row) return null;
+  const entries = (await mediaEntries(db, rows)).get(row.id) ?? [];
+  return {
+    itemId: row.id,
+    slug: row.slug,
+    title: row.title,
+    mediaIds: entries.map((e) => e.mediaId),
+  };
 }
 
 // ------------------------------------------------------------------ filter options (PUB-03, D-82)

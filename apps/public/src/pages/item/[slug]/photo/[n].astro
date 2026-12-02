@@ -10,6 +10,7 @@ import { env } from 'cloudflare:workers';
 import { getPublicItemDetail } from '@cg/core/public';
 import Base from '../../../../layouts/Base.astro';
 import { largest, mediaUrl, sourceFor, srcset } from '../../../../lib/images.ts';
+import { siteInfo } from '../../../../lib/site.ts';
 
 const slug = String(Astro.params['slug']);
 const n = Number.parseInt(String(Astro.params['n']), 10);
@@ -20,6 +21,9 @@ const base = `/item/${encodeURIComponent(item.slug)}`;
 const count = item.media.length;
 const big = largest(image);
 const video = image.video;
+// D-102: asking to use exactly this photo or video.
+const { contactOpen } = await siteInfo();
+const askHref = `/contact?item=${encodeURIComponent(item.slug)}&photo=${n}`;
 const kind = video ? 'video' : 'photo';
 ---
 
@@ -69,9 +73,12 @@ const kind = video ? 'video' : 'photo';
     ) : (
       <span />
     )}
-    <a href={base} data-viewer-close>
-      Close
-    </a>
+    <span class="viewer-middle">
+      <a href={base} data-viewer-close>
+        Close
+      </a>
+      {contactOpen && <a href={askHref}>Ask to use this {kind}</a>}
+    </span>
     {n < count ? (
       <a href={`${base}/photo/${n + 1}`} rel="next" data-viewer-next>
         Next →

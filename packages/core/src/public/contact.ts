@@ -13,23 +13,31 @@
  * circuit breaker (only DAILY_NOTIFY messages a day reach the owner's
  * mailbox; past DAILY_STORE nothing more is accepted that day).
  *
- * Content (CON-04): plain text only, links defanged in the email, no
- * attachments, header-bound fields stripped of line breaks.
+ * Content (CON-04): plain text only, the visitor's links defanged in the
+ * email, no attachments, header-bound fields stripped of line breaks.
+ *
+ * What it's about (D-102): a general message, or asking to use photos. A
+ * photo request names the exact photos: ticked on the form (the item's
+ * public photos, numbered as on its page), or a pasted link to a photo on
+ * this site. Only publicly visible items and photos are ever recorded.
  *
  * Writes to an admin-only table; never reads anything back to a visitor.
  */
 import { gte, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { z } from 'zod';
-import { permissionRequests } from '../db/schema.ts';
+import { permissionRequestMedia, permissionRequests } from '../db/schema.ts';
 import { ulid } from '../ids.ts';
 import { SLUG_MAX_LENGTH, SLUG_PATTERN } from '../slug.ts';
+import { publicPhotoIds } from './catalog.ts';
 import { getPublicItemBySlug } from './items.ts';
 
 export const MIN_FILL_SECONDS = 3;
 export const MAX_FORM_AGE_SECONDS = 2 * 3600;
 export const DAILY_NOTIFY = 30;
 export const DAILY_STORE = 100;
+/** Highest photo number a form may name (items have far fewer). */
+const MAX_PHOTO_NO = 500;
 
 const TURNSTILE_VERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 
@@ -63,13 +71,27 @@ const block = (max: number) =>
     .pipe(z.string().max(max));
 
 export const ContactForm = z.object({
+  /** A general message, or asking to use photos (D-102). */
+  about: z.enum(['message', 'photo']).catch('message'),
   name: line(100).pipe(z.string().min(1, 'Please give your name.')),
   email: line(254).pipe(z.email('Please give an email address the owner can reply to.')),
   item: z.string().max(SLUG_MAX_LENGTH).regex(SLUG_PATTERN).or(z.literal('')).default(''),
+  /** Ticked photo numbers (1 = the item's first photo); bad values are dropped. */
+  photos: z
+    .array(z.unknown())
+    .max(100)
+    .default([])
+    .transform((list) =>
+      [...new Set(list.map((v) => Number(v)))].filter(
+        (n) => Number.isInteger(n) && n >= 1 && n <= MAX_PHOTO_NO,
+      ),
+    ),
+  /** A pasted link to a photo on this site, when the visitor came without one. */
+  photoLink: line(500).default(''),
   intendedUse: block(1000).default(''),
   whereUsed: line(300).default(''),
   creditLine: line(200).default(''),
-  message: block(5000).pipe(z.string().min(1, 'Please write a message.')),
+  message: block(5000).default(''),
   /** Honeypot: hidden from people; any value means a bot. */
   website: z.string().max(200).default(''),
   /** The signed time the form was shown. */
@@ -90,6 +112,40 @@ export function defang(text: string): string {
 /** A header value: no line breaks or control characters (no header injection). */
 export function headerSafe(text: string, max = 200): string {
   return stripControls(text, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+/**
+ * A link to one of this site's items or photos, as a visitor might paste it:
+ * `https://host/item/<slug>` or `…/item/<slug>/photo/<n>`, with or without
+ * the `https://`, or just the path. `hostname` null (local development)
+ * accepts any host. Anything else: null.
+ */
+export function parsePhotoLink(
+  text: string,
+  hostname: string | null,
+): { slug: string; photo: number | null } | null {
+  const raw = text.trim();
+  if (!raw || raw.length > 500) return null;
+  let url: URL;
+  try {
+    url = raw.startsWith('/')
+      ? new URL(raw, 'https://' + (hostname ?? 'localhost'))
+      : new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : 'https://' + raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  if (hostname !== null && url.hostname.toLowerCase() !== hostname.toLowerCase()) return null;
+  const m = /^\/item\/([^/]+)(?:\/photo\/(\d{1,4}))?\/?$/.exec(url.pathname);
+  if (!m?.[1]) return null;
+  let slug: string;
+  try {
+    slug = decodeURIComponent(m[1]);
+  } catch {
+    return null;
+  }
+  if (!SLUG_PATTERN.test(slug) || slug.length > SLUG_MAX_LENGTH) return null;
+  return { slug, photo: m[2] ? Number(m[2]) : null };
 }
 
 // ------------------------------------------------------------------ time token
@@ -202,6 +258,8 @@ export async function handleContact(
     siteName?: string;
     /** The hostname the form is served on; null skips that check (local only). */
     hostname?: string | null;
+    /** The site's origin, for links to the photos in the email. */
+    origin?: string;
   } = {},
 ): Promise<ContactOutcome> {
   const now = opts.now ?? new Date();
@@ -228,46 +286,64 @@ export async function handleContact(
   const today = await receivedToday(env.DB, now);
   if (today >= DAILY_STORE) return { ok: false, reason: 'busy' };
 
-  // Only a public item may be named; anything else is just text in the message.
-  let itemId: string | null = null;
-  let itemTitle = '';
-  if (f.item) {
-    const found = await getPublicItemBySlug(env.DB, f.item);
-    if (found.kind === 'item') {
-      const row = await env.DB.prepare('SELECT id FROM items WHERE slug = ?')
-        .bind(found.item.slug)
-        .first<{ id: string }>();
-      itemId = row?.id ?? null;
-      itemTitle = found.item.title;
-    }
-  }
-  await drizzle(env.DB)
-    .insert(permissionRequests)
-    .values({
-      id: ulid(now.getTime()),
+  const what = await whatItsAbout(env.DB, f, opts.hostname ?? null);
+  if (what.issues.length > 0) return { ok: false, reason: 'invalid', issues: what.issues };
+  const photo = what.about === 'photo';
+
+  const id = ulid(now.getTime());
+  const db = drizzle(env.DB);
+  await db.batch([
+    db.insert(permissionRequests).values({
+      id,
       receivedAt: now.toISOString(),
       name: f.name,
       email: f.email,
-      itemId,
-      intendedUse: f.intendedUse,
-      whereUsed: f.whereUsed,
-      creditLine: f.creditLine,
+      about: what.about,
+      itemId: what.item?.itemId ?? null,
+      // A general message keeps no photo details (whatever was typed in the
+      // hidden photo fields).
+      intendedUse: photo ? f.intendedUse : '',
+      whereUsed: photo ? f.whereUsed : '',
+      creditLine: photo ? f.creditLine : '',
       message: f.message,
-    });
+    }),
+    ...what.photos.map((p) =>
+      db.insert(permissionRequestMedia).values({ requestId: id, mediaId: p.mediaId, photoNo: p.n }),
+    ),
+  ]);
 
   // The circuit breaker: past DAILY_NOTIFY the owner isn't emailed again today.
   if (today >= DAILY_NOTIFY) return { ok: true, stored: true, notified: false };
+  const title = what.item?.title ?? '';
   const subject = headerSafe(
-    itemTitle ? `Permission request: ${itemTitle} (from ${f.name})` : `Message from ${f.name}`,
+    photo
+      ? `Permission request${title ? `: ${title}` : ''} (from ${f.name})`
+      : `Message from ${f.name}`,
   );
+  // The visitor's words are defanged; the site's own links stay clickable.
+  const v = defang;
+  const origin = opts.origin ?? null;
+  const photoLines =
+    photo && what.item
+      ? [
+          `Item: ${title}`,
+          `${what.photos.length === 1 ? 'Photo' : 'Photos'}: ${what.photos.map((p) => p.n).join(', ')} of ${what.item.count}`,
+          ...(origin
+            ? what.photos.map(
+                (p) => `  ${origin}/item/${encodeURIComponent(what.item?.slug ?? '')}/photo/${p.n}`,
+              )
+            : []),
+        ]
+      : [];
   const lines = [
-    `From: ${f.name} <${f.email}>`,
-    itemTitle ? `About: ${itemTitle}` : '',
-    f.intendedUse ? `Intended use: ${f.intendedUse}` : '',
-    f.whereUsed ? `Where it will appear: ${f.whereUsed}` : '',
-    f.creditLine ? `Proposed credit: ${f.creditLine}` : '',
+    `From: ${v(f.name)} <${f.email}>`,
+    photo ? 'About: asking to use photos' : 'About: a message',
+    ...photoLines,
+    photo && f.intendedUse ? `Intended use: ${v(f.intendedUse)}` : '',
+    photo && f.whereUsed ? `Where it will appear: ${v(f.whereUsed)}` : '',
+    photo && f.creditLine ? `Proposed credit: ${v(f.creditLine)}` : '',
     '',
-    f.message,
+    v(f.message),
     '',
     '---',
     `Sent through the contact form on ${opts.siteName ?? 'the site'}. It is also in the admin, under Messages.`,
@@ -279,11 +355,79 @@ export async function handleContact(
       to: env.CONTACT_TO,
       replyTo: headerSafe(f.email, 254),
       subject,
-      text: defang(lines.join('\n')),
+      text: lines.join('\n'),
     });
     return { ok: true, stored: true, notified: true };
   } catch {
     // Stored even if the email fails: it waits in the admin's Messages.
     return { ok: true, stored: true, notified: false };
   }
+}
+
+interface WhatItsAbout {
+  about: 'message' | 'photo';
+  item: { itemId: string; slug: string; title: string; count: number } | null;
+  photos: Array<{ n: number; mediaId: string }>;
+  issues: string[];
+}
+
+/**
+ * Settles what a submission is about (D-102). A message needs its text. A
+ * photo request needs the photo: the item named by the form (ticked
+ * photos) or by a pasted link, publicly visible, and at least one of its
+ * photos (an item with a single photo, or a link to one photo, counts as
+ * chosen), plus what it would be used for.
+ */
+async function whatItsAbout(
+  d1: D1Database,
+  f: ContactInput,
+  hostname: string | null,
+): Promise<WhatItsAbout> {
+  if (f.about === 'message') {
+    return {
+      about: 'message',
+      item: null,
+      photos: [],
+      issues: f.message ? [] : ['Please write a message.'],
+    };
+  }
+  const issues: string[] = [];
+  let slug = f.item;
+  let linked: number | null = null;
+  if (!slug && f.photoLink) {
+    const parsed = parsePhotoLink(f.photoLink, hostname);
+    if (parsed) {
+      slug = parsed.slug;
+      linked = parsed.photo;
+    }
+  }
+  let item: WhatItsAbout['item'] = null;
+  let ids: string[] = [];
+  if (slug) {
+    const found = await getPublicItemBySlug(d1, slug);
+    const current =
+      found.kind === 'item' ? found.item.slug : found.kind === 'redirect' ? found.slug : null;
+    const photos = current ? await publicPhotoIds(d1, current) : null;
+    if (photos) {
+      ids = photos.mediaIds;
+      item = { itemId: photos.itemId, slug: photos.slug, title: photos.title, count: ids.length };
+    }
+  }
+  let chosen = linked !== null ? [linked] : f.photos;
+  if (chosen.length === 0 && ids.length === 1) chosen = [1];
+  const photos = chosen
+    .filter((n) => n <= ids.length)
+    .sort((a, b) => a - b)
+    .map((n) => ({ n, mediaId: ids[n - 1] ?? '' }));
+  if (!item) {
+    issues.push(
+      f.photoLink
+        ? "That link isn't to a photo on this site. Please copy the address of the photo's page."
+        : 'Please say which photo: open it on this site and choose "Ask to use this photo", or paste its link here.',
+    );
+  } else if (ids.length > 0 && photos.length === 0) {
+    issues.push("Please tick the photo or photos you'd like to use.");
+  }
+  if (!f.intendedUse) issues.push("Please say what you'd like to use it for.");
+  return { about: 'photo', item, photos, issues };
 }

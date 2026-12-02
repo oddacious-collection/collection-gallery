@@ -1,34 +1,55 @@
 ---
 /**
- * Contact and permission requests (§5.7, CON-01–07, D-101). GET shows the
- * form (?item=<slug> names a photo the visitor wants to use); POST checks and
- * stores a message and notifies the owner (packages/core/src/public/contact.ts),
- * then redirects to ?sent=1 so a reload can't send it twice. The only public
- * page that takes a POST, and the only one that loads Cloudflare Turnstile
- * (its CSP names exactly Turnstile's origin, CON-07).
+ * Contact (§5.7, CON-01–07, D-101, D-102). One form with a fork: "A message"
+ * or "Using one of my photos". The photo part (which photos, what for,
+ * where, the credit) shows only when photos are chosen, by styling alone, so
+ * it works without JavaScript; the server ignores it for a plain message.
+ *
+ * GET ?item=<slug>&photo=<n> (from a photo's "Ask to use this photo" link)
+ * opens the photo choice with that item's public photos as tick boxes, photo
+ * n ticked. Without an item the visitor can paste a link to the photo; if
+ * the form comes back with a problem, a recognised link shows the item's
+ * photos to tick. POST checks and stores the message and notifies the owner
+ * (packages/core/src/public/contact.ts), then redirects to ?sent=1 so a
+ * reload can't send it twice.
+ *
+ * The only public page that takes a POST, and the only one that loads
+ * Cloudflare Turnstile (its CSP names exactly Turnstile's origin, CON-07).
+ * Only publicly visible items and photos are ever shown here.
  */
 import { env } from 'cloudflare:workers';
 import {
   formTimeToken,
   getPublicItemBySlug,
+  getPublicItemDetail,
   handleContact,
+  parsePhotoLink,
   type ContactOutcome,
 } from '@cg/core/public';
 import Base from '../layouts/Base.astro';
+import { sourceFor } from '../lib/images.ts';
 import { contactConfigured, siteInfo } from '../lib/site.ts';
 
 const site = await siteInfo();
 const open = site.contactOpen;
 const sent = Astro.url.searchParams.get('sent') === '1';
+const url = new URL(Astro.request.url);
+// Pasted links must be to this site; locally any host will do.
+const hostname = env.ENVIRONMENT === 'local' ? null : url.hostname;
 let values: Record<string, string> = {};
+let ticked: number[] = [];
 let problem = '';
 
 if (Astro.request.method === 'POST') {
   if (!open || !contactConfigured()) return new Response(null, { status: 404 });
   const form = await Astro.request.formData().catch(() => null);
-  const raw: Record<string, string> = {};
-  for (const [k, v] of form?.entries() ?? []) if (typeof v === 'string') raw[k] = v;
-  values = raw;
+  const raw: Record<string, unknown> = {};
+  for (const [k, v] of form?.entries() ?? [])
+    if (typeof v === 'string' && k !== 'photos') raw[k] = v;
+  const photos = (form?.getAll('photos') ?? []).filter((v) => typeof v === 'string');
+  raw['photos'] = photos;
+  values = raw as Record<string, string>;
+  ticked = photos.map(Number);
   // CON-03: bursts per visitor, counted by Cloudflare for a minute (nothing stored).
   const who = Astro.request.headers.get('cf-connecting-ip') ?? 'unknown';
   const burst = await env.CONTACT_LIMITER.limit({ key: `contact:${who}` });
@@ -50,7 +71,8 @@ if (Astro.request.method === 'POST') {
         // The pass must come from this very site (staging's from staging,
         // production's from production). Locally Cloudflare's test keys
         // always name example.com, so the check is skipped there.
-        hostname: env.ENVIRONMENT === 'local' ? null : new URL(Astro.request.url).hostname,
+        hostname,
+        origin: url.origin,
       },
     );
   }
@@ -66,23 +88,47 @@ if (Astro.request.method === 'POST') {
           : outcome.reason === 'busy'
             ? 'Too many messages right now. Please try again later.'
             : 'The check that you are not a robot did not pass. Please try again.';
+} else {
+  const n = Number(url.searchParams.get('photo'));
+  if (Number.isInteger(n) && n >= 1) ticked = [n];
 }
 
-// The photo this is about (only a public item; anything else is ignored).
-const slug = (values['item'] ?? Astro.url.searchParams.get('item') ?? '').slice(0, 200);
+// The item the photos come from: named by the link that opened the form, or
+// by a link the visitor pasted (shown after a problem so they can tick). Only
+// a publicly visible item; anything else is simply not shown.
+let slug = (values['item'] ?? url.searchParams.get('item') ?? '').slice(0, 200);
+if (!slug && values['photoLink']) {
+  const linked = parsePhotoLink(values['photoLink'], hostname);
+  if (linked) {
+    slug = linked.slug;
+    if (linked.photo !== null && ticked.length === 0) ticked = [linked.photo];
+  }
+}
 const lookup = slug ? await getPublicItemBySlug(env.DB, slug) : null;
-const item = lookup?.kind === 'item' ? lookup.item : null;
+const current =
+  lookup?.kind === 'item' ? lookup.item.slug : lookup?.kind === 'redirect' ? lookup.slug : null;
+const item = current ? await getPublicItemDetail(env.DB, current) : null;
+const photos = item?.media ?? [];
+const about =
+  values['about'] === 'photo' || values['about'] === 'message'
+    ? values['about']
+    : item || url.searchParams.has('item') || url.searchParams.get('about') === 'photo'
+      ? 'photo'
+      : 'message';
+const hasVideo = photos.some((p) => p.video !== null);
+const which =
+  photos.length === 1 ? (hasVideo ? 'video' : 'photo') : hasVideo ? 'photos and videos' : 'photos';
 const token = open ? await formTimeToken(env.TURNSTILE_SECRET ?? '') : '';
 Astro.response.headers.set('Cache-Control', 'no-store');
 ---
 
 <Base
   title={item ? `Ask to use: ${item.title}` : 'Contact'}
-  description="Ask to use a photo, or send a message."
+  description="Send a message, or ask to use a photo."
   canonical="/contact"
 >
   <article class="static-page contact">
-    <h1>{item ? 'Ask to use a photo' : 'Contact'}</h1>
+    <h1>Contact</h1>
     {sent ? (
       <p class="contact-sent" role="status">
         Thank you. Your message has been sent. You'll get a reply at the address you gave, if one is
@@ -92,22 +138,36 @@ Astro.response.headers.set('Cache-Control', 'no-store');
       <p>The contact form isn't taking messages at the moment.</p>
     ) : (
       <>
-        <p>
-          Asking to use a photo? Please read <a href="/using-photos">Using my photos</a> first:
-          non-commercial sharing with credit doesn't need asking.
-        </p>
+        <p>Write to me about anything in the collection, or ask to use one of my photos.</p>
         {problem && (
           <p class="contact-problem" role="alert">
             {problem}
           </p>
         )}
         <form method="post" action="/contact" class="contact-form">
-          {item && (
-            <p>
-              About: <a href={`/item/${encodeURIComponent(item.slug)}`}>{item.title}</a>
-              <input type="hidden" name="item" value={item.slug} />
-            </p>
-          )}
+          <fieldset class="contact-about">
+            <legend>What's this about?</legend>
+            <label class="choice">
+              <input
+                type="radio"
+                id="about-message"
+                name="about"
+                value="message"
+                checked={about === 'message'}
+              />
+              A message
+            </label>
+            <label class="choice">
+              <input
+                type="radio"
+                id="about-photo"
+                name="about"
+                value="photo"
+                checked={about === 'photo'}
+              />
+              Using one of my photos
+            </label>
+          </fieldset>
           <label for="c-name">Your name</label>
           <input
             id="c-name"
@@ -127,8 +187,65 @@ Astro.response.headers.set('Cache-Control', 'no-store');
             autocomplete="email"
             value={values['email'] ?? ''}
           />
-          <fieldset>
-            <legend>If you'd like to use a photo</legend>
+          <div class="contact-photo">
+            <p>
+              Please read <a href="/using-photos">Using my photos</a> first: non-commercial sharing
+              with credit doesn't need asking.
+            </p>
+            {item ? (
+              <fieldset>
+                <legend>Which {which} would you like to use?</legend>
+                <p>
+                  From <a href={`/item/${encodeURIComponent(item.slug)}`}>{item.title}</a>
+                </p>
+                <input type="hidden" name="item" value={item.slug} />
+                {photos.length === 0 ? (
+                  <p class="muted">This item has no photos to choose from.</p>
+                ) : (
+                  <ul class="contact-photos">
+                    {photos.map((img, i) => (
+                      <li>
+                        <label>
+                          <img
+                            src={sourceFor(img, 400)}
+                            alt={img.alt}
+                            width={img.width}
+                            height={img.height}
+                            loading="lazy"
+                            decoding="async"
+                          />
+                          <span>
+                            <input
+                              type="checkbox"
+                              name="photos"
+                              value={String(i + 1)}
+                              checked={photos.length === 1 || ticked.includes(i + 1)}
+                            />
+                            {img.video ? 'Video' : 'Photo'} {i + 1}
+                          </span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </fieldset>
+            ) : (
+              <>
+                <label for="c-link">Link to the photo</label>
+                <input
+                  id="c-link"
+                  name="photoLink"
+                  maxlength="500"
+                  inputmode="url"
+                  aria-describedby="c-link-hint"
+                  value={values['photoLink'] ?? ''}
+                />
+                <p id="c-link-hint" class="muted">
+                  Easiest: open the photo on this site and choose "Ask to use this photo". Or copy
+                  the address of the photo's page and paste it here.
+                </p>
+              </>
+            )}
             <label for="c-use">What you'd use it for</label>
             <textarea
               id="c-use"
@@ -152,16 +269,19 @@ Astro.response.headers.set('Cache-Control', 'no-store');
               placeholder={`Photo: ${site.owner}`}
               value={values['creditLine'] ?? ''}
             />
-          </fieldset>
+          </div>
           <label for="c-message">Message</label>
           <textarea
             id="c-message"
             name="message"
             rows="6"
-            required
             maxlength="5000"
+            aria-describedby="c-message-hint"
             set:text={values['message'] ?? ''}
           />
+          <p id="c-message-hint" class="muted contact-photo">
+            Optional when asking to use a photo.
+          </p>
           {/* Honeypot: people never see or fill it (CON-03). */}
           <div class="contact-hp" aria-hidden="true">
             <label for="c-website">Leave this empty</label>

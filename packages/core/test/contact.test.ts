@@ -1,7 +1,8 @@
 /**
- * The contact form (§5.7, CON-01–06, D-101): spam controls, content safety,
- * storage, the owner's notification, never mail to the visitor, and the
- * 180-day deletion. Turnstile's network check is replaced by a stub.
+ * The contact form (§5.7, CON-01–06, D-101, D-102): spam controls, content
+ * safety, storage, the owner's notification, never mail to the visitor, the
+ * 180-day deletion, and naming the exact photos a request is about.
+ * Turnstile's network check is replaced by a stub.
  */
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
@@ -14,14 +15,19 @@ import {
   formTimeToken,
   handleContact,
   headerSafe,
+  parsePhotoLink,
   verifyTurnstile,
   type ContactEnv,
 } from '../src/public/contact.ts';
+import { randomKey } from '../src/ids.ts';
 import { ACTOR, count, insertCategory, insertMedia } from './db-helpers.ts';
 
 const SECRET = 'test-turnstile-secret';
 const pass = async () => new Response(JSON.stringify({ success: true }));
 const fail = async () => new Response(JSON.stringify({ success: false }));
+/** A pass earned on gallery.example (for tests that give the site's hostname). */
+const passHere = async () =>
+  new Response(JSON.stringify({ success: true, hostname: 'gallery.example' }));
 
 function fakeEnv() {
   const sent: Array<Record<string, unknown>> = [];
@@ -39,6 +45,40 @@ function fakeEnv() {
   };
   return { e, sent };
 }
+
+/** A public item with `photos` photos, each with one public size. */
+async function publicItemWithPhotos(title: string, photos: number) {
+  const item = await createItem(env.DB, { title }, ACTOR);
+  const cat = await insertCategory(`${title} cat`, `cat-${randomKey().slice(0, 10)}`);
+  await setItemCategories(env.DB, item.id, [cat], ACTOR);
+  const ids: string[] = [];
+  for (let i = 0; i < photos; i++) {
+    const id = await insertMedia(item.id, i);
+    await env.DB.prepare(
+      "INSERT INTO media_variants (key, media_id, role, width, height, format, bytes) VALUES (?, ?, 'image', 400, 300, 'image/webp', 10)",
+    )
+      .bind(randomKey(), id)
+      .run();
+    ids.push(id);
+  }
+  await setItemStatus(env.DB, item.id, 'public', ACTOR);
+  return { ...item, mediaIds: ids };
+}
+
+const asked = async (requestEmail: string) =>
+  (
+    await env.DB.prepare(
+      'SELECT r.about AS about, r.item_id AS itemId, r.intended_use AS use, m.media_id AS mediaId, m.photo_no AS n FROM permission_requests r LEFT JOIN permission_request_media m ON m.request_id = r.id WHERE r.email = ? ORDER BY m.photo_no',
+    )
+      .bind(requestEmail)
+      .all<{
+        about: string;
+        itemId: string | null;
+        use: string;
+        mediaId: string | null;
+        n: number | null;
+      }>()
+  ).results;
 
 /** A form opened 10 s before `now`. */
 async function form(fields: Record<string, string>, now: Date) {
@@ -60,6 +100,32 @@ describe('content safety (CON-04)', () => {
   });
   it('strips line breaks from anything going into a header', () => {
     expect(headerSafe('Jane\r\nBcc: victim@example.com')).toBe('Jane Bcc: victim@example.com');
+  });
+});
+
+describe('pasted links (D-102)', () => {
+  it("recognises links to this site's items and photos only", () => {
+    const host = 'gallery.example';
+    expect(parsePhotoLink('https://gallery.example/item/nwa-6254/photo/2', host)).toEqual({
+      slug: 'nwa-6254',
+      photo: 2,
+    });
+    expect(parsePhotoLink('gallery.example/item/nwa-6254/', host)).toEqual({
+      slug: 'nwa-6254',
+      photo: null,
+    });
+    expect(parsePhotoLink('/item/nwa-6254/photo/1', host)).toEqual({ slug: 'nwa-6254', photo: 1 });
+    expect(parsePhotoLink('https://GALLERY.example/item/nwa-6254', host)?.slug).toBe('nwa-6254');
+    expect(parsePhotoLink('https://evil.example/item/nwa-6254', host)).toBeNull();
+    expect(parsePhotoLink('https://gallery.example/category/meteorites', host)).toBeNull();
+    expect(parsePhotoLink('javascript:alert(1)', host)).toBeNull();
+    expect(parsePhotoLink('https://gallery.example/item/Not A Slug', host)).toBeNull();
+    expect(parsePhotoLink('', host)).toBeNull();
+    // Local development: any host.
+    expect(parsePhotoLink('http://localhost:4321/item/a-b/photo/3', null)).toEqual({
+      slug: 'a-b',
+      photo: 3,
+    });
   });
 });
 
@@ -138,26 +204,134 @@ describe('handling a submission', () => {
     expect(out.ok === false && out.reason).toBe('invalid');
   });
 
-  it('names a public item only; a private one is left out', async () => {
+  it('a plain message keeps no photo details, even if some were typed', async () => {
+    const { e, sent } = fakeEnv();
+    const now = new Date();
+    const pub = await publicItemWithPhotos('Plain message item', 2);
+    const out = await handleContact(
+      e,
+      await form(
+        { about: 'message', item: pub.slug, intendedUse: 'a book', email: 'plain@example.net' },
+        now,
+      ),
+      { now, fetcher: pass },
+    );
+    expect(out.ok).toBe(true);
+    expect(await asked('plain@example.net')).toEqual([
+      { about: 'message', itemId: null, use: '', mediaId: null, n: null },
+    ]);
+    expect(String(sent[0]?.['text'])).toContain('About: a message');
+    expect(String(sent[0]?.['text'])).not.toContain('a book');
+    // A message needs its text.
+    const empty = await handleContact(e, await form({ about: 'message', message: '' }, now), {
+      now,
+      fetcher: pass,
+    });
+    expect(empty).toEqual({ ok: false, reason: 'invalid', issues: ['Please write a message.'] });
+  });
+
+  it('a photo request records the ticked photos of a public item (D-102)', async () => {
+    const { e, sent } = fakeEnv();
+    const now = new Date();
+    const pub = await publicItemWithPhotos('Three photo item', 3);
+    const out = await handleContact(
+      e,
+      {
+        ...(await form({ about: 'photo', item: pub.slug, intendedUse: 'A school talk' }, now)),
+        email: 'photos@example.net',
+        photos: ['3', '1', 'x', '99', '1'],
+      },
+      { now, fetcher: pass, origin: 'https://gallery.example' },
+    );
+    expect(out.ok).toBe(true);
+    const rows = await asked('photos@example.net');
+    expect(rows.map((r) => [r.n, r.mediaId])).toEqual([
+      [1, pub.mediaIds[0]],
+      [3, pub.mediaIds[2]],
+    ]);
+    expect(rows[0]?.about).toBe('photo');
+    expect(rows[0]?.itemId).toBe(pub.id);
+    const text = String(sent[0]?.['text']);
+    expect(String(sent[0]?.['subject'])).toBe(
+      'Permission request: Three photo item (from Jane Visitor)',
+    );
+    expect(text).toContain('Photos: 1, 3 of 3');
+    // The site's own links stay clickable; the visitor's are defanged.
+    expect(text).toContain(`https://gallery.example/item/${pub.slug}/photo/3`);
+    expect(text).toContain('hxxps://blog[.]example[.]net/post');
+    // The admin sees which photos, with a picture of each.
+    const m = (await listMessages(env.DB)).find((x) => x.email === 'photos@example.net');
+    expect(m?.about).toBe('photo');
+    expect(m?.photos.map((p) => p.n)).toEqual([1, 3]);
+    expect(m?.photos.every((p) => p.thumbKey !== null)).toBe(true);
+  });
+
+  it('a photo request needs the photo and the use; a private item is never named', async () => {
     const { e } = fakeEnv();
     const now = new Date();
-    const pub = await createItem(env.DB, { title: 'Contact public item' }, ACTOR);
-    const cat = await insertCategory('Contact cat', `contact-cat-${Date.now()}`);
-    await setItemCategories(env.DB, pub.id, [cat], ACTOR);
-    await insertMedia(pub.id);
-    await setItemStatus(env.DB, pub.id, 'public', ACTOR);
+    const many = await publicItemWithPhotos('Two photo item', 2);
+    const one = await publicItemWithPhotos('One photo item', 1);
     const priv = await createItem(env.DB, { title: 'Contact private item' }, ACTOR);
-    await handleContact(e, await form({ item: pub.slug, email: 'pub@example.net' }, now), {
-      now,
-      fetcher: pass,
+    const ask = (fields: Record<string, unknown>) =>
+      handleContact(e, { ...fields }, { now, fetcher: passHere, hostname: 'gallery.example' });
+
+    const none = await ask(await form({ about: 'photo', intendedUse: 'x' }, now));
+    expect(none.ok === false && none.reason === 'invalid' && none.issues[0]).toMatch(
+      /Please say which photo/,
+    );
+    const unticked = await ask(
+      await form({ about: 'photo', item: many.slug, intendedUse: 'x' }, now),
+    );
+    expect(unticked.ok === false && unticked.reason === 'invalid' && unticked.issues).toEqual([
+      "Please tick the photo or photos you'd like to use.",
+    ]);
+    const noUse = await ask({
+      ...(await form({ about: 'photo', item: many.slug }, now)),
+      photos: ['2'],
     });
-    await handleContact(e, await form({ item: priv.slug, email: 'priv@example.net' }, now), {
-      now,
-      fetcher: pass,
+    expect(noUse.ok === false && noUse.reason === 'invalid' && noUse.issues).toEqual([
+      "Please say what you'd like to use it for.",
+    ]);
+    // A private item reads exactly like an unknown one (no existence leak).
+    const hidden = await ask({
+      ...(await form({ about: 'photo', item: priv.slug, intendedUse: 'x' }, now)),
+      photos: ['1'],
     });
-    const all = await listMessages(env.DB);
-    expect(all.find((m) => m.email === 'pub@example.net')?.itemId).toBe(pub.id);
-    expect(all.find((m) => m.email === 'priv@example.net')?.itemId).toBeNull();
+    expect(hidden).toEqual(none);
+
+    // An item with a single photo needs no ticking.
+    const single = await ask(
+      await form(
+        { about: 'photo', item: one.slug, intendedUse: 'x', email: 'one@example.net' },
+        now,
+      ),
+    );
+    expect(single.ok).toBe(true);
+    expect((await asked('one@example.net')).map((r) => r.mediaId)).toEqual([one.mediaIds[0]]);
+  });
+
+  it('a pasted link to a photo on this site names it; other links are refused', async () => {
+    const { e } = fakeEnv();
+    const now = new Date();
+    const many = await publicItemWithPhotos('Linked photo item', 3);
+    const ask = async (photoLink: string, email: string) =>
+      handleContact(e, await form({ about: 'photo', photoLink, intendedUse: 'x', email }, now), {
+        now,
+        fetcher: passHere,
+        hostname: 'gallery.example',
+      });
+    const ok = await ask(`gallery.example/item/${many.slug}/photo/2`, 'link@example.net');
+    expect(ok.ok).toBe(true);
+    expect((await asked('link@example.net')).map((r) => r.mediaId)).toEqual([many.mediaIds[1]]);
+    const elsewhere = await ask(`https://other.example/item/${many.slug}/photo/2`, 'x@example.net');
+    expect(elsewhere.ok === false && elsewhere.reason === 'invalid' && elsewhere.issues[0]).toMatch(
+      /isn't to a photo on this site/,
+    );
+    // A link to the item page, not one photo: they still have to tick.
+    const itemOnly = await ask(`https://gallery.example/item/${many.slug}`, 'y@example.net');
+    expect(itemOnly.ok === false && itemOnly.reason === 'invalid' && itemOnly.issues).toEqual([
+      "Please tick the photo or photos you'd like to use.",
+    ]);
   });
 
   it('stops emailing the owner past the daily limit, but keeps the messages', async () => {

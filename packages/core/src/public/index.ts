@@ -71,6 +71,7 @@ export {
   formTimeToken,
   handleContact,
   headerSafe,
+  parsePhotoLink,
   verifyTurnstile,
   type ContactEnv,
   type ContactOutcome,

@@ -589,6 +589,10 @@ export const permissionRequests = sqliteTable(
     receivedAt: text('received_at').notNull(),
     name: text('name').notNull(),
     email: text('email').notNull(),
+    /** What the visitor chose (D-102): a general message, or asking to use photos. */
+    about: text('about', { enum: ['message', 'photo'] })
+      .notNull()
+      .default('message'),
     itemId: text('item_id').references(() => items.id, { onDelete: 'set null' }),
     intendedUse: text('intended_use').notNull().default(''),
     whereUsed: text('where_used').notNull().default(''),
@@ -596,7 +600,32 @@ export const permissionRequests = sqliteTable(
     message: text('message').notNull().default(''),
     grantId: text('grant_id').references(() => permissionGrants.id, { onDelete: 'set null' }),
   },
-  (t) => [index('permission_requests_received_idx').on(t.receivedAt)],
+  (t) => [
+    index('permission_requests_received_idx').on(t.receivedAt),
+    check('permission_requests_about_check', sql`${t.about} IN ('message', 'photo')`),
+  ],
+);
+
+/**
+ * The exact photos (or videos) a permission request is about (D-102), with
+ * the number the visitor saw ("photo 2"). Removed with the request, or when
+ * the photo itself is finally deleted.
+ */
+export const permissionRequestMedia = sqliteTable(
+  'permission_request_media',
+  {
+    requestId: text('request_id')
+      .notNull()
+      .references(() => permissionRequests.id, { onDelete: 'cascade' }),
+    mediaId: text('media_id')
+      .notNull()
+      .references(() => media.id, { onDelete: 'cascade' }),
+    photoNo: integer('photo_no').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.requestId, t.mediaId] }),
+    index('permission_request_media_media_idx').on(t.mediaId),
+  ],
 );
 
 // ------------------------------------------------------------------- system (§4.6)

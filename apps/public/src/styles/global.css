@@ -936,6 +936,11 @@ body.bare main {
   align-items: center;
 }
 
+.viewer-middle {
+  display: inline-flex;
+  gap: 1.5rem;
+}
+
 body.bare :focus-visible {
   outline-color: #fff;
 }
@@ -1824,6 +1829,80 @@ body.embed {
 .contact-form button {
   justify-self: start;
   margin-top: 0.75rem;
+}
+
+.contact-form input[type='radio'],
+.contact-form input[type='checkbox'] {
+  width: auto;
+  margin: 0;
+}
+
+/* "What's this about?" (D-102): two choices, side by side when they fit. */
+.contact-form .contact-about {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+}
+
+.contact-form .contact-about legend {
+  margin-bottom: 0.25rem;
+}
+
+.contact-form .choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+}
+
+/* The photo part is grouped with a line down its side, and hidden for a
+   plain message. Styling only: without :has(), everything simply shows. */
+.contact-form div.contact-photo {
+  display: grid;
+  gap: 0.4rem;
+  border-left: 3px solid var(--line);
+  padding-left: 1rem;
+  margin: 0.5rem 0;
+}
+
+.contact-form:has(#about-message:checked) .contact-photo {
+  display: none;
+}
+
+/* The item's photos to tick. */
+.contact-photos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+  gap: 0.75rem;
+}
+
+.contact-photos label {
+  display: grid;
+  gap: 0.35rem;
+  cursor: pointer;
+}
+
+.contact-photos img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 0.35rem;
+  border: 3px solid transparent;
+}
+
+.contact-photos label:has(input:checked) img {
+  border-color: var(--link);
+}
+
+.contact-photos span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
 }
 
 /* The honeypot: off-screen for people (and hidden from screen readers). */

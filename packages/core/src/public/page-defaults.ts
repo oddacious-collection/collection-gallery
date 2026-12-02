@@ -41,7 +41,7 @@ Each item shows its licence under its photos. Some items, such as books, show ot
 
 ## Commercial or other use
 
-For commercial use, or anything the licence doesn't cover, please [ask first](/contact). I may say no, and a yes for one use isn't a yes for others. Don't imply that I endorse you or your use.
+For commercial use, or anything the licence doesn't cover, please [ask first](/contact?about=photo). I may say no, and a yes for one use isn't a yes for others. Don't imply that I endorse you or your use.
 
 ## Removing my name
 
@@ -103,7 +103,7 @@ It doesn't cover use alongside content that promotes hatred, harassment or discr
 
 ## Anything else
 
-For commercial use, or anything not covered here, please [ask first](/contact). I may say no, and a yes for one use isn't a yes for others.`,
+For commercial use, or anything not covered here, please [ask first](/contact?about=photo). I may say no, and a yes for one use isn't a yes for others.`,
 };
 
 /** Fill in the tokens. */

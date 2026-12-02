@@ -31,6 +31,11 @@ const many = item.media.length > 1;
 const hasVideo = item.media.some((m) => m.video !== null);
 const kindOf = (m: (typeof item.media)[number]) => (m.video ? 'Video' : 'Photo');
 const viewHref = (i: number) => `/item/${encodeURIComponent(item.slug)}/photo/${i + 1}`;
+// D-102: "Ask to use this photo" names the photo showing (scripts/feed.ts
+// keeps it in step with the carousel; without JavaScript, the first). The
+// form shows all the item's photos to tick, so any can still be chosen.
+const askHref = (n: number) => `/contact?item=${encodeURIComponent(item.slug)}&photo=${n}`;
+const askText = (i: number) => `Ask to use this ${item.media[i]?.video ? 'video' : 'photo'}`;
 const SIZES = '(min-width: 46rem) 44rem, 100vw';
 /** A link field shown as its host and path, without "https://" (the href stays whole). */
 const linkText = (url: string) => {
@@ -63,6 +68,7 @@ const linkText = (url: string) => {
           <li
             class="slide"
             aria-label={many ? `${kindOf(img)} ${i + 1} of ${item.media.length}` : undefined}
+            data-kind={img.video ? 'video' : 'photo'}
           >
             {img.video ? (
               <VideoSlide
@@ -179,7 +185,9 @@ const linkText = (url: string) => {
         {contactOpen && (
           <>
             {' · '}
-            <a href={`/contact?item=${encodeURIComponent(item.slug)}`}>Request to use this photo</a>
+            <a href={askHref(1)} data-ask-link>
+              {askText(0)}
+            </a>
           </>
         )}
       </p>

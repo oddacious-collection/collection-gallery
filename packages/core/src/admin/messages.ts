@@ -13,7 +13,7 @@ import { and, desc, eq, isNull, lt, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { items, permissionRequests } from '../db/schema.ts';
 import { ULID_PATTERN } from '../ids.ts';
-import { audit, run } from './db-util.ts';
+import { audit, run, slices } from './db-util.ts';
 import { DomainError } from './domain-error.ts';
 
 export const MESSAGE_RETENTION_DAYS = 180;
@@ -23,21 +23,26 @@ export interface MessageView {
   receivedAt: string;
   name: string;
   email: string;
+  /** What the visitor chose (D-102). */
+  about: 'message' | 'photo';
   itemId: string | null;
   itemTitle: string | null;
   intendedUse: string;
   whereUsed: string;
   creditLine: string;
   message: string;
+  /** The photos asked about, as numbered on the item's page, with a small image. */
+  photos: Array<{ n: number; thumbKey: string | null }>;
 }
 
 export async function listMessages(d1: D1Database, limit = 200): Promise<MessageView[]> {
-  return drizzle(d1)
+  const rows = await drizzle(d1)
     .select({
       id: permissionRequests.id,
       receivedAt: permissionRequests.receivedAt,
       name: permissionRequests.name,
       email: permissionRequests.email,
+      about: permissionRequests.about,
       itemId: permissionRequests.itemId,
       itemTitle: items.title,
       intendedUse: permissionRequests.intendedUse,
@@ -49,6 +54,44 @@ export async function listMessages(d1: D1Database, limit = 200): Promise<Message
     .leftJoin(items, eq(items.id, permissionRequests.itemId))
     .orderBy(desc(permissionRequests.receivedAt))
     .limit(limit);
+  const photos = await requestedPhotos(
+    d1,
+    rows.map((r) => r.id),
+  );
+  return rows.map((r) => ({ ...r, photos: photos.get(r.id) ?? [] }));
+}
+
+/**
+ * The photos each request names (D-102), in number order, each with its
+ * smallest public picture (a photo's smallest size, a video's poster) for
+ * a thumbnail. A photo removed since is simply no longer listed.
+ */
+async function requestedPhotos(
+  d1: D1Database,
+  ids: string[],
+): Promise<Map<string, Array<{ n: number; thumbKey: string | null }>>> {
+  const out = new Map<string, Array<{ n: number; thumbKey: string | null }>>();
+  for (const part of slices(ids)) {
+    const marks = part.map(() => '?').join(', ');
+    const { results } = await d1
+      .prepare(
+        `SELECT r.request_id AS requestId, r.photo_no AS n,
+                (SELECT v.key FROM media_variants v
+                   WHERE v.media_id = r.media_id AND v.role IN ('image', 'poster')
+                   ORDER BY v.width LIMIT 1) AS thumbKey
+         FROM permission_request_media r
+         WHERE r.request_id IN (${marks})
+         ORDER BY r.request_id, r.photo_no`,
+      )
+      .bind(...part)
+      .all<{ requestId: string; n: number; thumbKey: string | null }>();
+    for (const row of results) {
+      const list = out.get(row.requestId) ?? [];
+      list.push({ n: row.n, thumbKey: row.thumbKey });
+      out.set(row.requestId, list);
+    }
+  }
+  return out;
 }
 
 /** Messages received in the last `days` days (for the menu). */

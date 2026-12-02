@@ -982,6 +982,32 @@ a.button-link:hover {
   overflow-wrap: anywhere;
 }
 
+/* The photos a permission request names (D-102). */
+.message-photos {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.message-photos li {
+  display: grid;
+  gap: 0.25rem;
+  justify-items: center;
+  font-size: 0.9em;
+}
+
+.message-photos img,
+.message-photos .thumb {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 0.35rem;
+  background: var(--line, #ddd);
+}
+
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }

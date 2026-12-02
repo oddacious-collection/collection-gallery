@@ -35,9 +35,18 @@ function initCarousel(root: HTMLElement): void {
     const target = Math.min(Math.max(i, 0), count - 1);
     slides.scrollTo({ left: target * slides.clientWidth, behavior });
   };
+  // "Ask to use this photo" follows the photo showing (D-102).
+  const ask = root.closest('[data-item]')?.querySelector<HTMLAnchorElement>('[data-ask-link]');
   const update = () => {
     const i = index();
     if (label) label.textContent = `${i + 1} / ${count}`;
+    if (ask) {
+      const href = new URL(ask.href);
+      href.searchParams.set('photo', String(i + 1));
+      ask.href = href.pathname + href.search;
+      const kind = (slides.children[i] as HTMLElement | undefined)?.dataset['kind'] ?? 'photo';
+      ask.textContent = `Ask to use this ${kind}`;
+    }
     if (prev) prev.disabled = i <= 0;
     if (next) next.disabled = i >= count - 1;
   };

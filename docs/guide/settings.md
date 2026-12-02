@@ -31,4 +31,4 @@ After you change the text, switch it on or off, or change your pen name, the lin
 
 ## Contact
 
-**Let visitors send permission requests and messages**: turns the contact form, and the "Request to use this photo" links, on or off.
+**Let visitors send permission requests and messages**: turns the contact form, and the "Ask to use this photo" links, on or off.
