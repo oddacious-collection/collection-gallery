@@ -9,7 +9,7 @@ Decisions recorded there (§13 Decision log) are settled. Don't re-argue them. I
 
 1. **Private never leaks.** Admin-only fields, and items that are draft, private, wishlist or trashed, MUST be excluded **on the server**. They must never be sent to a public client and then hidden. That applies to HTML, JSON, search indexes, sitemaps, OG tags, embeds, random picks and media URLs. A dedicated "privacy-leak" test suite enforces this (TST-2), and it must pass before any deploy.
 2. **Nothing is lost by accident.** Deletes are soft (trash, 30 days), edits keep revision history, and backups are versioned and stored with a second provider (§9).
-3. **Privacy by default.** The public and media hosts set no cookies, use no browser storage (localStorage, sessionStorage, IndexedDB) and load no third-party scripts. The single exception is Turnstile, on `/contact` only. Raw IP addresses are never stored.
+3. **Privacy by default.** The public and media hosts set no cookies, use no browser storage (localStorage, sessionStorage, IndexedDB) and load no third-party scripts. The single exception is Turnstile, on `/contact` only. Raw IP addresses are stored only in the security log (D-98, fixed retention), never in analytics or public data.
 4. **Secure by default.** Target OWASP ASVS Level 2 (§6). Never weaken CSP or security headers to make something work. Find another way, or ask.
 5. **Only the owner creates content.** Visitors can only view, like, and submit the permission-request form.
 6. **Cheap.** Stay within Cloudflare free tiers plus Workers Paid ($5/mo). Flag any feature that would push past that before building it.

@@ -73,6 +73,20 @@ describe('robots.txt (RGT-06, D-93)', () => {
     expect(txt).not.toMatch(/User-agent: (Googlebot|Bingbot|Applebot)$/m);
     expect(txt).toContain('Sitemap: https://example.org/sitemap.xml');
   });
+
+  it('D-97: AI search fetchers that cite and link are not turned away', () => {
+    const txt = robotsTxt(true, 'https://example.org/sitemap.xml');
+    for (const ua of [
+      'OAI-SearchBot',
+      'ChatGPT-User',
+      'PerplexityBot',
+      'Claude-SearchBot',
+      'Claude-User',
+    ]) {
+      expect(txt).not.toContain(`User-agent: ${ua}
+`);
+    }
+  });
 });
 
 describe('sitemap (PUB-14, INV-1)', () => {
