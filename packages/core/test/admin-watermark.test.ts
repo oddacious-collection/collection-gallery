@@ -189,3 +189,20 @@ describe('re-making a photo (D-100)', () => {
     expect(await isRemakeUpload(env.DB, 'not-a-key')).toBe(false);
   });
 });
+
+describe("the privacy suite's planted records", () => {
+  it('are never listed for re-making (they have no real files)', async () => {
+    const item = await createItem(env.DB, { title: 'Sentinel holder' }, ACTOR);
+    await env.DB.prepare(
+      "INSERT INTO media (id, item_id, position, is_cover, kind, original_key, width, height, created_at) VALUES ('01SENTMTESTTESTTESTTEST001', ?, 0, 1, 'image', 'nosuchkey00000000000000000', 4032, 3024, ?)",
+    )
+      .bind(item.id, new Date().toISOString())
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO media_variants (key, media_id, role, width, height, format, bytes) VALUES ('nosuchvariant0000000000001', '01SENTMTESTTESTTESTTEST001', 'image', 1200, 900, 'image/webp', 10)",
+    ).run();
+    expect((await watermarkStatus(env.DB, DEFAULTS)).photos).not.toContain(
+      '01SENTMTESTTESTTESTTEST001',
+    );
+  });
+});

@@ -78,7 +78,9 @@ export interface WatermarkStatus {
  * Which photos and videos are out of date: any public file that should carry
  * the watermark (≥ 800 px, the share image, the video) carrying a different
  * text, or one that shouldn't carry any carrying one. Items in the trash are
- * left alone (restoring one shows it in the next check).
+ * left alone (restoring one shows it in the next check), and so are the
+ * privacy suite's planted test records (fixed IDs starting 01SENT, staging
+ * and local only, with no real files behind them: tests/leak/sentinels.sql).
  */
 export async function watermarkStatus(
   d1: D1Database,
@@ -100,6 +102,7 @@ export async function watermarkStatus(
     JOIN items i ON i.id = m.item_id
     JOIN media_variants v ON v.media_id = m.id
     WHERE m.deleted_at IS NULL AND i.deleted_at IS NULL
+      AND m.id NOT LIKE '01SENT%'
       AND v.role IN ('image', 'og', 'poster', 'video')
     ORDER BY m.id`);
   const stale = new Map<string, string>();
