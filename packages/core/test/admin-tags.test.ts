@@ -20,6 +20,7 @@ import {
   mergeTags,
   purgeExpiredTagTrash,
   purgeTagNow,
+  renameOrCombineTag,
   renameTag,
   restoreTag,
   trashTag,
@@ -223,5 +224,90 @@ describe("the owner's exit test (2026-12-01): rename, retype, rename back", () =
     const busy = uniq('Qzbusy');
     await publicItem('Busy tag item', [busy]);
     await rejectsWith(renameTag(env.DB, id, busy, ACTOR), 'conflict', 'tag_exists');
+  });
+});
+
+describe('one Rename box: rename, or combine with a tag that has the name (D-90)', () => {
+  const refusal = async (p: Promise<unknown>) => {
+    try {
+      await p;
+    } catch (err) {
+      expect(err).toBeInstanceOf(DomainError);
+      return err as DomainError;
+    }
+    throw new Error('expected a rejection');
+  };
+
+  it('a free name renames', async () => {
+    const old = uniq('Qzfree');
+    const item = await publicItem('Free name item', [old]);
+    const renamed = `${old}x`;
+    const r = await renameOrCombineTag(env.DB, await tagId(old), renamed, ACTOR);
+    expect(r).toEqual({ kind: 'renamed', name: renamed, items: 1 });
+    expect((await getItem(env.DB, item.id)).tagNames).toEqual([renamed]);
+  });
+
+  it('a taken name asks first, with both counts; combine keeps the typed spelling', async () => {
+    const mine = uniq('Qzmine');
+    const theirs = uniq('Qztheirs').toLowerCase();
+    const a = await publicItem('Combine A', [mine]);
+    const b = await publicItem('Combine B', [theirs]);
+    const c = await publicItem('Combine C', [mine, theirs]);
+    const id = await tagId(mine);
+    const typed = theirs.toUpperCase();
+
+    const e = await refusal(renameOrCombineTag(env.DB, id, typed, ACTOR));
+    expect(e.code).toBe('conflict');
+    expect(e.details).toMatchObject({ reasons: ['tag_exists'], tag: theirs, items: 2, mine: 2 });
+    expect((await getItem(env.DB, a.id)).tagNames).toEqual([mine]); // nothing changed yet
+
+    const r = await renameOrCombineTag(env.DB, id, typed, ACTOR, { combine: true });
+    expect(r).toEqual({ kind: 'combined', name: typed, items: 3 });
+    for (const item of [a, b, c]) {
+      expect((await getItem(env.DB, item.id)).tagNames).toEqual([typed]);
+    }
+    expect((await listTags(env.DB)).some((t) => t.name === mine)).toBe(false);
+    expect(await publicTagRedirect(env.DB, mine.toLowerCase())).toBe(theirs);
+  });
+
+  it('a name held by a tag in the trash is refused, naming it', async () => {
+    const mine = uniq('Qzlive');
+    const gone = uniq('Qzgone');
+    await publicItem('Trash clash A', [mine]);
+    await publicItem('Trash clash B', [gone]);
+    await trashTag(env.DB, await tagId(gone), ACTOR);
+    const e = await refusal(
+      renameOrCombineTag(env.DB, await tagId(mine), gone, ACTOR, { combine: true }),
+    );
+    expect(e.details).toMatchObject({ reasons: ['tag_in_trash'], tag: gone });
+  });
+
+  it('an unused tag is removed outright, not trashed; listTags marks it', async () => {
+    const used = uniq('Qzused');
+    const spare = uniq('Qzspare');
+    const item = await publicItem('Unused tag item', [used, spare]);
+    await setItemTags(env.DB, item.id, [used], ACTOR);
+    const listed = await listTags(env.DB);
+    expect(listed.find((t) => t.name === spare)?.unused).toBe(true);
+    expect(listed.find((t) => t.name === used)?.unused).toBe(false);
+
+    const id = await tagId(spare);
+    expect(await trashTag(env.DB, id, ACTOR)).toBe(0);
+    expect(await count('tags', 'id = ?', id)).toBe(0);
+    // The name is free again at once.
+    await setItemTags(env.DB, item.id, [used, spare], ACTOR);
+    expect((await getItem(env.DB, item.id)).tagNames.toSorted()).toEqual([used, spare].toSorted());
+  });
+
+  it('a tag only on items in the trash is not unused: it goes to the tag trash', async () => {
+    const t = uniq('Qzonlytrashed');
+    const item = await publicItem('Trashed item with tag', [t]);
+    await env.DB.prepare('UPDATE items SET deleted_at = ? WHERE id = ?')
+      .bind(new Date().toISOString(), item.id)
+      .run();
+    const summary = (await listTags(env.DB)).find((x) => x.name === t);
+    expect(summary).toMatchObject({ itemCount: 0, unused: false });
+    expect(await trashTag(env.DB, summary?.id ?? '', ACTOR)).toBe(1);
+    expect(await count('item_tags', 'tag_id = ?', summary?.id ?? '')).toBe(1);
   });
 });

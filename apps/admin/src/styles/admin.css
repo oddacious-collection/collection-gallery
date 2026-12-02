@@ -337,6 +337,11 @@ button[aria-busy='true'] {
   margin: 0;
 }
 
+/* The hidden attribute always wins over a display rule (e.g. the tag filter). */
+[hidden] {
+  display: none !important;
+}
+
 .item-list li {
   display: flex;
   flex-wrap: wrap;

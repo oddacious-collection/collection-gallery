@@ -33,6 +33,8 @@ export type TagRow = typeof tags.$inferSelect;
 export interface TagSummary extends TagRow {
   /** Items (not in the trash) carrying the tag. */
   itemCount: number;
+  /** No item at all has it, not even one in the trash: Delete removes it outright. */
+  unused: boolean;
 }
 
 /** Every tag, live ones by name, then the trash (newest first). */
@@ -42,10 +44,11 @@ export async function listTags(d1: D1Database): Promise<TagSummary[]> {
     SELECT t.id AS id, t.name AS name, t.slug AS slug, t.created_at AS createdAt,
            t.deleted_at AS deletedAt,
            (SELECT count(*) FROM item_tags it JOIN items i ON i.id = it.item_id
-             WHERE it.tag_id = t.id AND i.deleted_at IS NULL) AS itemCount
+             WHERE it.tag_id = t.id AND i.deleted_at IS NULL) AS itemCount,
+           NOT EXISTS (SELECT 1 FROM item_tags it WHERE it.tag_id = t.id) AS unused
     FROM tags t
     ORDER BY t.deleted_at IS NOT NULL, t.deleted_at DESC, lower(t.name)`);
-  return rows;
+  return rows.map((r) => ({ ...r, unused: Boolean(r.unused) }));
 }
 
 async function getRow(db: Db, tagId: string): Promise<TagRow> {
@@ -142,6 +145,67 @@ export async function renameTag(
   return { ...current, name, slug };
 }
 
+export interface TagChangeResult {
+  kind: 'renamed' | 'combined';
+  /** The tag's name now (the name that was typed). */
+  name: string;
+  /** Items carrying it now. */
+  items: number;
+}
+
+async function itemCount(db: Db, tagId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: sql<number>`count(*)` })
+    .from(itemTags)
+    .where(eq(itemTags.tagId, tagId));
+  return row?.n ?? 0;
+}
+
+/**
+ * The Tags page's one box (D-84, owner feedback 2026-12-01): "Rename to…".
+ * A free name (or one held only by a tag with no items) renames. A name
+ * another tag already uses is refused with that tag's item count, unless
+ * `combine` is set: then every item moves to that tag and this one goes
+ * (a merge). Either way the name that was typed is the one that survives,
+ * exactly as typed.
+ */
+export async function renameOrCombineTag(
+  d1: D1Database,
+  tagId: string,
+  newName: string,
+  actor: string,
+  opts: { combine?: boolean } = {},
+  now: Date = new Date(),
+): Promise<TagChangeResult> {
+  const name = TagName.parse(newName);
+  const slug = slugify(name, '');
+  if (!slug) throw new DomainError('invalid', { reason: 'tag_name' });
+  const db = drizzle(d1);
+  const current = await liveRow(db, tagId);
+  const [clash] =
+    slug === current.slug ? [] : await db.select().from(tags).where(eq(tags.slug, slug)).limit(1);
+  const clashItems = clash ? await itemCount(db, clash.id) : 0;
+  if (!clash || clashItems === 0) {
+    const row = await renameTag(d1, tagId, name, actor, now);
+    return { kind: 'renamed', name: row.name, items: await itemCount(db, tagId) };
+  }
+  if (clash.deletedAt !== null) {
+    throw new DomainError('conflict', { reasons: ['tag_in_trash'], tag: clash.name });
+  }
+  if (!opts.combine) {
+    throw new DomainError('conflict', {
+      reasons: ['tag_exists'],
+      tag: clash.name,
+      items: clashItems,
+      mine: await itemCount(db, tagId),
+    });
+  }
+  await mergeTags(d1, tagId, clash.id, actor, now);
+  // The typed spelling wins ("Meteorite" over "meteorite"): same address.
+  if (clash.name !== name) await renameTag(d1, clash.id, name, actor, now);
+  return { kind: 'combined', name, items: await itemCount(db, clash.id) };
+}
+
 /**
  * Merge `fromId` into `intoId` (D-84). Returns how many items changed.
  */
@@ -199,7 +263,10 @@ export async function mergeTags(
   return changed;
 }
 
-/** Move a tag to the trash (D-84). Returns how many items carry it. */
+/**
+ * Move a tag to the trash (D-84); a tag no item uses is removed outright.
+ * Returns how many items carry it.
+ */
 export async function trashTag(
   d1: D1Database,
   tagId: string,
@@ -213,6 +280,14 @@ export async function trashTag(
     .select({ n: sql<number>`count(*)` })
     .from(itemTags)
     .where(eq(itemTags.tagId, tagId));
+  if ((n?.n ?? 0) === 0) {
+    // Unused: nothing to keep, so no trash (and its name is free at once).
+    await run(db, [
+      db.delete(tags).where(eq(tags.id, tagId)),
+      audit(db, 'tag', actor, 'tag.purge', tagId, { name: row.name, reason: 'unused' }, at),
+    ]);
+    return 0;
+  }
   await run(db, [
     db.update(tags).set({ deletedAt: at }).where(eq(tags.id, tagId)),
     audit(db, 'tag', actor, 'tag.trash', tagId, { name: row.name, items: n?.n ?? 0 }, at),

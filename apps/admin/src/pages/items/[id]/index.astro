@@ -9,6 +9,7 @@ import {
   countInbox,
   listItemMedia,
   listCategoryTree,
+  listTags,
   publishBlockers,
   type CategoryNode,
 } from '@cg/core/admin';
@@ -26,13 +27,16 @@ try {
   }
   throw err;
 }
-const [tree, blockers, photos, inboxCount, fieldsView] = await Promise.all([
+const [tree, blockers, photos, inboxCount, fieldsView, allTags] = await Promise.all([
   listCategoryTree(env.DB),
   publishBlockers(env.DB, id),
   listItemMedia(env.DB, id),
   countInbox(env.DB),
   itemFieldsView(env.DB, id),
+  listTags(env.DB),
 ]);
+// Existing tag names, for suggestions and "Did you mean…?" (scripts/item-tags.ts).
+const knownTags = JSON.stringify(allTags.filter((t) => t.deletedAt === null).map((t) => t.name));
 /** Thumbnail size within a square box, aspect kept. */
 /** 83 → "1:23". */
 const clock = (s: number) => {
@@ -428,7 +432,17 @@ const REASON: Record<string, string> = {
   <form class="card" data-api={`/api/items/${id}/tags`} data-method="PUT" data-label="Tags">
     <h2>Tags</h2>
     <label for="tags">Tags, separated by commas</label>
-    <input id="tags" name="tags" type="text" data-type="list" value={item.tagNames.join(', ')} />
+    <input
+      id="tags"
+      name="tags"
+      type="text"
+      data-type="list"
+      autocomplete="off"
+      aria-describedby="tag-hints"
+      data-known-tags={knownTags}
+      value={item.tagNames.join(', ')}
+    />
+    <div id="tag-hints" data-tag-hints aria-live="polite"></div>
     {unusedSuggestions.length > 0 && (
       <>
         <p class="hint">
@@ -750,4 +764,5 @@ two lines.</pre>
   import '../../../scripts/video/upload.ts';
   import '../../../scripts/video/captions.ts';
   import '../../../scripts/new-category.ts';
+  import '../../../scripts/item-tags.ts';
 </script>
