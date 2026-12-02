@@ -15,7 +15,11 @@
  *
  * Efficiency (2026-12-01): requests run a few at a time (CONCURRENCY), each
  * with a time limit and one retry, and the total is capped (maxRequests), so
- * a slow or stuck server makes the run fail clearly instead of hanging.
+ * a slow or stuck server makes the run fail clearly instead of hanging. The
+ * time limit and the retry cover the whole response, body included
+ * (2026-12-02: on staging about 1 in 2,000 responses stalled part-way
+ * through the body; the retry fetches and checks the page again in full,
+ * logs that it did, and a page that stalls twice still fails).
  */
 
 export interface Forbidden {
@@ -109,34 +113,35 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
 
   const get = async (path: string) => {
     requests++;
-    const once = async (): Promise<Response> => {
+    /** One whole response, headers and body, within the time limit. */
+    const attempt = async (): Promise<{ res: Response; buf: Uint8Array }> => {
+      const res = await fetch(new URL(path, base), {
+        headers: { ...opts.headers, accept: '*/*' },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      return { res, buf: new Uint8Array(await res.arrayBuffer()) };
+    };
+    const once = async (): Promise<{ res: Response; buf: Uint8Array }> => {
       try {
-        return await fetch(new URL(path, base), {
-          headers: { ...opts.headers, accept: '*/*' },
-          redirect: 'manual',
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        });
+        return await attempt();
       } catch (err) {
-        // A timeout or a dropped connection: one retry, then the error stands.
+        // A timeout (before or during the body) or a dropped connection:
+        // one retry, then the error stands.
         log(`retrying ${path.slice(0, 80)} (${err instanceof Error ? err.name : 'error'})`);
         requests++;
-        return fetch(new URL(path, base), {
-          headers: { ...opts.headers, accept: '*/*' },
-          redirect: 'manual',
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        });
+        return attempt();
       }
     };
-    let res = await once();
+    let { res, buf } = await once();
     if (res.status === 429) {
       // Search is rate-limited per minute (D-53); wait the window out once.
       log(`rate-limited; waiting 61 s before retrying a search`);
       await new Promise((r) => setTimeout(r, 61_000));
       requests++;
-      res = await once();
+      ({ res, buf } = await once());
     }
     const type = res.headers.get('content-type') ?? '';
-    const buf = new Uint8Array(await res.arrayBuffer());
     // latin1 keeps every byte, so markers hidden in binary files are found too.
     const text = TEXT_TYPES.test(type)
       ? new TextDecoder().decode(buf)
