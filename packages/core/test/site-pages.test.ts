@@ -22,13 +22,15 @@ describe('site pages (PUB-12)', () => {
     expect(page.description.length).toBeLessThanOrEqual(155);
   });
 
-  it('"Using my photos" says to ask first when the default is All rights reserved', async () => {
+  it('"Using my photos" grants a revocable permission when the default is All rights reserved', async () => {
     const page = await getPublicPage(env.DB, 'using-photos', {
       ...SITE,
       license: LICENSE_INFO.arr,
     });
-    expect(page.body).toContain('Please ask first');
-    expect(page.body).not.toContain('non-commercial');
+    expect(page.body).toContain('Sharing is welcome');
+    expect(page.body).toContain('all rights reserved');
+    expect(page.body).toContain('withdraw this permission');
+    expect(page.body).toContain('Photo: Pen Name / example.org');
   });
 
   it("show the owner's saved text, and the default again after a restore", async () => {

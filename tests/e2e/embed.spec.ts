@@ -73,7 +73,8 @@ test('another website can frame the embeds, but not show our files directly', as
         .evaluate((i) => (i as HTMLImageElement).naturalWidth),
     )
     .toBeGreaterThan(0);
-  await expect(item.locator('a[rel~="license"]')).toHaveText('CC BY-NC 4.0');
+  // The default licence (D-99) has no licence page to link: the credit names it.
+  await expect(item.locator('.embed-credit')).toContainText('All rights reserved');
 
   const cat = page.frameLocator('#cat');
   await expect(cat.getByRole('heading', { name: 'Meteorites' })).toBeVisible();

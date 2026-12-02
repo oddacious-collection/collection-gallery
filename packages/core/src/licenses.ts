@@ -13,7 +13,8 @@ import { LICENSES } from './db/schema.ts';
 export type License = (typeof LICENSES)[number];
 export { LICENSES };
 
-export const SITE_DEFAULT_LICENSE: License = 'cc-by-nc'; // RGT-01
+/** RGT-01 as amended by D-99: all rights reserved, with sharing granted on Using my photos. */
+export const SITE_DEFAULT_LICENSE: License = 'arr';
 
 export interface LicenseInfo {
   code: License;

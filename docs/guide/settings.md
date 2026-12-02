@@ -9,12 +9,12 @@
 
 ## Licence
 
-- **Default licence for your photos**: the licence that applies unless something more specific says otherwise. The choices are the Creative Commons licences (CC BY, CC BY-NC, CC BY-NC-SA, CC BY-NC-ND) and **All rights reserved**.
+- **Default licence for your photos**: the licence that applies unless something more specific says otherwise. It starts as **All rights reserved**, and the "Using my photos" page gives everyone permission to share with credit, non-commercially, unaltered, a permission you can withdraw for a use you object to. The choices are the Creative Commons licences (CC BY, CC BY-NC, CC BY-NC-SA, CC BY-NC-ND) and **All rights reserved**.
 - A **category** can set its own licence: on **Categories**, open the category's Edit panel and choose **Licence for its photos**. Its subcategories follow it unless they set their own.
 - An **item** can override both, in the item's Details card.
 - If an item is in several categories with different licences, the **most restrictive** one applies (All rights reserved is the most restrictive, CC BY the least).
 
-Each public item shows its licence and a credit line under its photos, for example _Photos © 2024 Oddacious · CC BY-NC 4.0_, and the footer names the default licence. Search engines read the same information.
+Each public item shows its licence and a credit line under its photos, for example _Photos © 2024 Oddacious · All rights reserved_, and the footer names the default licence. Search engines read the same information.
 
 ## Watermark
 

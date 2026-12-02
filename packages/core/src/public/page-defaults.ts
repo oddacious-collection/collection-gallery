@@ -75,18 +75,29 @@ If this changes, for example if the site starts counting visits, this page will 
 };
 
 /**
- * Using my photos when the site default is All rights reserved: no free
- * licence to describe, so the default says to ask.
+ * Using my photos when the site default is All rights reserved (D-99): a
+ * generous permission granted up front, which, unlike a licence, can be
+ * withdrawn for a particular use (a context the owner objects to).
  */
 export const USING_PHOTOS_ALL_RIGHTS_RESERVED: PageDefault = {
   title: 'Using my photos',
-  body: `## Please ask first
+  body: `## Sharing is welcome
 
-The photos on this site are © {owner}, all rights reserved, unless an item says otherwise (each item shows its licence under its photos). If you'd like to use one, please ask first, and say where and how. I may say no, and a yes for one use isn't a yes for others. Don't imply that I endorse you or your use.
+The photos on this site are © {owner}, all rights reserved, unless an item says otherwise (each item shows its licence under its photos).
 
-When a photo is shared with permission, please credit it like this:
+You're welcome to share them without asking first, as long as:
 
-**Photo: {owner} / {domain}**`,
+- it isn't for commercial purposes;
+- you don't alter or crop them (the watermark included);
+- you credit them like this: **Photo: {owner} / {domain}**, with a link to the item's page where you can.
+
+## What this permission doesn't cover
+
+It doesn't cover use alongside content that promotes hatred, harassment or discrimination, or any use I find objectionable. I may withdraw this permission for any particular use at any time and ask for the photo to be removed. Please don't imply that I endorse you or your use.
+
+## Anything else
+
+For commercial use, or anything not covered here, please ask first. I may say no, and a yes for one use isn't a yes for others.`,
 };
 
 /** Fill in the tokens. */

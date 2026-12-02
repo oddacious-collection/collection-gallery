@@ -30,8 +30,8 @@ describe('licence resolution (RGT-02)', () => {
     expect(resolveLicense(null, ['cc-by', 'cc-by-nc-nd', null], 'cc-by-nc')).toBe('cc-by-nc-nd');
     // A category without a licence counts as the site default.
     expect(resolveLicense(null, ['cc-by', null], 'cc-by-nc-sa')).toBe('cc-by-nc-sa');
-    expect(resolveLicense(null, [], null)).toBe('cc-by-nc');
-    expect(resolveLicense('nonsense', [], 'also-nonsense')).toBe('cc-by-nc');
+    expect(resolveLicense(null, [], null)).toBe('arr'); // D-99
+    expect(resolveLicense('nonsense', [], 'also-nonsense')).toBe('arr');
     expect(mostRestrictive(['cc-by', 'arr', 'cc-by-nc'])).toBe('arr');
     expect(LICENSE_INFO.arr.url).toBeNull();
   });
@@ -53,7 +53,7 @@ describe('licence resolution (RGT-02)', () => {
     expect(await licenseOf(novel.slug)).toBe('arr'); // from the parent
 
     const rock = await publicItemIn([rocks.id]);
-    expect(await licenseOf(rock.slug)).toBe('cc-by-nc'); // site default (RGT-01)
+    expect(await licenseOf(rock.slug)).toBe('arr'); // site default (RGT-01, D-99)
 
     const both = await publicItemIn([rocks.id, novels.id]);
     expect(await licenseOf(both.slug)).toBe('arr'); // most restrictive wins
@@ -66,7 +66,7 @@ describe('licence resolution (RGT-02)', () => {
     expect(await licenseOf(rock.slug)).toBe('cc-by-nc-sa');
     await updateCategory(env.DB, rocks.id, { defaultLicense: null }, ACTOR);
     expect(await licenseOf(rock.slug)).toBe('cc-by-nc-nd'); // the new site default
-    await updateSettings(env.DB, { defaultLicense: 'cc-by-nc' }, ACTOR);
+    await updateSettings(env.DB, { defaultLicense: 'arr' }, ACTOR);
   });
 });
 
