@@ -72,6 +72,8 @@ let server: ChildProcess | null = null;
 try {
   await freePort();
   applySql(local, 'sentinels.sql');
+  // Phase B only re-checks the private files that are new since phase A.
+  const checked = new Set<string>();
   for (const phase of ['a', 'b'] as const) {
     applySql(local, `toggle-${phase}.sql`);
     // Read before starting the site: Wrangler's local D1 must not run beside it.
@@ -79,7 +81,8 @@ try {
     server = startPublic();
     await waitUntilUp();
     if (phase === 'a' && !(await selfCheck(BASE))) failures++;
-    failures += (await runPhase(phase, BASE, facts)).failures.length;
+    failures += (await runPhase(phase, BASE, facts, {}, checked)).failures.length;
+    for (const m of facts.must404) checked.add(m.path);
     stop(server);
     server = null;
     await new Promise((r) => setTimeout(r, 1500));

@@ -42,9 +42,11 @@ try {
   applySql(staging, 'sentinels.sql');
   applySql(staging, 'toggle-a.sql');
   if (!(await selfCheck(base, headers))) failures++;
-  failures += (await runPhase('a', base, privateFacts(staging), headers)).failures.length;
+  const factsA = privateFacts(staging);
+  failures += (await runPhase('a', base, factsA, headers)).failures.length;
   applySql(staging, 'toggle-b.sql');
-  failures += (await runPhase('b', base, privateFacts(staging), headers)).failures.length;
+  const checkedA = new Set(factsA.must404.map((m) => m.path));
+  failures += (await runPhase('b', base, privateFacts(staging), headers, checkedA)).failures.length;
 } finally {
   applySql(staging, 'toggle-rest.sql'); // both private between runs
 }

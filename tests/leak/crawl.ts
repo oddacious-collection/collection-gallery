@@ -12,6 +12,10 @@
  *
  * Reports never print forbidden strings or keys taken from real data: only
  * labels (e.g. "private media key #3"), so CI logs leak nothing either.
+ *
+ * Efficiency (2026-12-01): requests run a few at a time (CONCURRENCY), each
+ * with a time limit and one retry, and the total is capped (maxRequests), so
+ * a slow or stuck server makes the run fail clearly instead of hanging.
  */
 
 export interface Forbidden {
@@ -34,6 +38,8 @@ export interface CrawlOptions {
   /** Searches to run (visitor words). */
   searches: string[];
   maxRequests?: number;
+  /** Requests in flight at once (default 3: more made staging's D1 queue up). */
+  concurrency?: number;
   log?: (line: string) => void;
 }
 
@@ -48,12 +54,31 @@ export interface CrawlResult {
 const MIN_OPAQUE_MARKER = 8;
 
 const TEXT_TYPES = /^(text\/|application\/(json|xml|javascript)|image\/svg)/;
+/** A request taking longer than this is retried once, then reported. */
+const REQUEST_TIMEOUT_MS = 45_000;
+
+/** Runs `work` on every item, at most `limit` at a time, in no fixed order. */
+async function pool<T>(items: T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const item = items[next++] as T;
+      await work(item);
+    }
+  });
+  await Promise.all(runners);
+}
 
 function linksIn(html: string): string[] {
   const out: string[] = [];
   // data-video/data-captions: the files the video player loads (PUB-06).
   const attr = /\b(?:href|src|content|action|data-video|data-captions)\s*=\s*"([^"]{1,2000})"/g;
-  for (const m of html.matchAll(attr)) if (m[1]) out.push(m[1]);
+  for (const m of html.matchAll(attr)) {
+    const v = m[1] ?? '';
+    // content= also holds meta descriptions: only URL-looking values are links.
+    if (m[0].startsWith('content') && !v.startsWith('/') && !/^https?:/.test(v)) continue;
+    if (v) out.push(v);
+  }
   const srcset = /\bsrcset\s*=\s*"([^"]{1,8000})"/g;
   for (const m of html.matchAll(srcset)) {
     for (const part of (m[1] ?? '').split(',')) {
@@ -68,6 +93,7 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
   const base = new URL(opts.base);
   const log = opts.log ?? (() => {});
   const max = opts.maxRequests ?? 3000;
+  const limit = Math.max(1, opts.concurrency ?? 3);
   const failures: string[] = [];
   const seen = new Set<string>();
   const queue: string[] = [];
@@ -83,11 +109,24 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
 
   const get = async (path: string) => {
     requests++;
-    const once = () =>
-      fetch(new URL(path, base), {
-        headers: { ...opts.headers, accept: '*/*' },
-        redirect: 'manual',
-      });
+    const once = async (): Promise<Response> => {
+      try {
+        return await fetch(new URL(path, base), {
+          headers: { ...opts.headers, accept: '*/*' },
+          redirect: 'manual',
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+      } catch (err) {
+        // A timeout or a dropped connection: one retry, then the error stands.
+        log(`retrying ${path.slice(0, 80)} (${err instanceof Error ? err.name : 'error'})`);
+        requests++;
+        return fetch(new URL(path, base), {
+          headers: { ...opts.headers, accept: '*/*' },
+          redirect: 'manual',
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+      }
+    };
     let res = await once();
     if (res.status === 429) {
       // Search is rate-limited per minute (D-53); wait the window out once.
@@ -198,26 +237,49 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     }
   }
 
+  /** Fetches queued paths, a few at a time, until the queue stays empty. */
+  const drain = async (visit: (path: string) => Promise<void>) => {
+    let active = 0;
+    await new Promise<void>((resolve, reject) => {
+      const pump = () => {
+        while (active < limit && queue.length > 0 && requests < max) {
+          const path = queue.shift() as string;
+          active++;
+          visit(path)
+            .catch((err: unknown) =>
+              fail(`${path.slice(0, 80)}: ${err instanceof Error ? err.message : 'error'}`),
+            )
+            .finally(() => {
+              active--;
+              pump();
+            })
+            .catch(reject);
+        }
+        if (active === 0 && (queue.length === 0 || requests >= max)) resolve();
+      };
+      pump();
+    });
+  };
+
   const feedContexts = new Set<string>(['']);
-  while (queue.length > 0 && requests < max) {
-    const path = queue.shift() as string;
+  await drain(async (path) => {
     const { res, type, text } = await get(path);
     const where = path.length > 120 ? `${path.slice(0, 117)}...` : path;
     scan(where, res, text, path);
     if (path.startsWith('/media/')) {
       files++;
-      continue;
+      return;
     }
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get('location');
       if (loc) enqueue(loc);
-      continue;
+      return;
     }
     if (res.status === 429) {
       // Search rate limit (D-53): the page is still scanned; just don't retry.
-      continue;
+      return;
     }
-    if (!type.startsWith('text/html')) continue;
+    if (!type.startsWith('text/html')) return;
     pages++;
     for (const link of linksIn(text)) enqueue(link);
     // Every list this page belongs to gets its feed fragments crawled too.
@@ -227,39 +289,41 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     if (u.pathname === '/search' && u.searchParams.get('q')) {
       feedContexts.add(`q=${encodeURIComponent(u.searchParams.get('q') ?? '')}`);
     }
-  }
-  for (const ctx of feedContexts) {
-    for (const sub of ctx.startsWith('in=') ? ['', '&sub=0'] : ['']) {
-      for (let offset = 0; offset < 500 && requests < max; offset += 5) {
-        const path = `/feed?${ctx}${sub}${ctx ? '&' : ''}offset=${offset}&limit=5`;
-        const { res, text } = await get(path);
-        scan(path, res, text);
-        for (const link of linksIn(text)) enqueue(link);
-        if (!text.includes('<article')) break;
-      }
+  });
+  // Feed fragments: each list walked in order (it ends at the first empty
+  // fragment), several lists at once.
+  const lists = [...feedContexts].flatMap((ctx) =>
+    (ctx.startsWith('in=') ? ['', '&sub=0'] : ['']).map((sub) => ({ ctx, sub })),
+  );
+  await pool(lists, limit, async ({ ctx, sub }) => {
+    for (let offset = 0; offset < 500 && requests < max; offset += 5) {
+      const path = `/feed?${ctx}${sub}${ctx ? '&' : ''}offset=${offset}&limit=5`;
+      const { res, text } = await get(path);
+      scan(path, res, text);
+      for (const link of linksIn(text)) enqueue(link);
+      if (!text.includes('<article')) break;
     }
-  }
+  });
   // Links found in feed fragments (more items, photos).
-  while (queue.length > 0 && requests < max) {
-    const path = queue.shift() as string;
+  await drain(async (path) => {
     const { res, text } = await get(path);
     scan(path, res, text);
     if (path.startsWith('/media/')) files++;
     else pages++;
-  }
+  });
   if (requests >= max) fail(`stopped at ${max} requests; raise maxRequests`);
 
-  for (const m of opts.must404) {
+  await pool(opts.must404, limit, async (m) => {
     const { res, text } = await get(m.path);
     scan(m.label, res, text);
     if (res.status !== 404) fail(`${m.label}: answered ${res.status}, expected 404`);
     else if (!m.path.startsWith('/media/') && text !== reference.text) {
       fail(`${m.label}: 404 body differs from an unknown page`);
     }
-  }
-  for (const path of opts.must200) {
+  });
+  await pool(opts.must200, limit, async (path) => {
     const { res } = await get(path);
     if (res.status !== 200) fail(`${path}: answered ${res.status}, expected 200`);
-  }
+  });
   return { requests, pages, files, failures };
 }
