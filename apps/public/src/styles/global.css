@@ -1590,3 +1590,48 @@ body.bare :focus-visible {
   font-weight: 600;
   cursor: pointer;
 }
+
+/* ------------------------------------------------------------ Surprise me (PUB-09, D-83) */
+
+.surprise {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0.3rem 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.surprise::before {
+  content: '⚄';
+  margin-right: 0.45rem;
+  font-weight: 400;
+}
+
+.surprise:hover {
+  background: var(--chip-hover);
+}
+
+.back-link .surprise {
+  margin-left: 1rem;
+}
+
+.spin {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--page) 85%, transparent);
+}
+
+.spin img {
+  width: min(60vw, 18rem);
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--radius-lg);
+  box-shadow: 0 10px 40px rgb(0 0 0 / 25%);
+}

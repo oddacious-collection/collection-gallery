@@ -32,6 +32,7 @@ import {
   contextQuery,
   listOptionsFromUrl,
   oldTagRedirect,
+  scopeQuery,
   pageFromUrl,
   viewFromUrl,
 } from '../lib/context.ts';
@@ -111,7 +112,14 @@ Astro.response.headers.set('Cache-Control', 'no-store');
             ? 'No matches'
             : `${results.total} match${results.total === 1 ? '' : 'es'}`}
         </h2>
-        {results.total > 0 && <ViewSwitch view={view} defaultView="grid" />}
+        {results.total > 0 && (
+          <>
+            <a class="surprise" href={`/shuffle${scopeQuery(context)}`} data-surprise>
+              Surprise me
+            </a>
+            <ViewSwitch view={view} defaultView="grid" />
+          </>
+        )}
       </div>
       <FilterPanel
         context={context}
@@ -157,4 +165,5 @@ Astro.response.headers.set('Cache-Control', 'no-store');
   import '../scripts/feed.ts';
   import '../scripts/masonry.ts';
   import '../scripts/filters.ts';
+  import '../scripts/surprise.ts';
 </script>

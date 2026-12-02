@@ -24,6 +24,7 @@ import {
   hasListFilters,
   listOptionsFromUrl,
   oldTagRedirect,
+  scopeQuery,
   pageFromUrl,
   viewFromUrl,
 } from '../lib/context.ts';
@@ -55,6 +56,9 @@ if (shown === 0 && page > 1) return new Response(null, { status: 404 });
       {total} item{total === 1 ? '' : 's'}
       {filtered ? '' : ', newest first'}.
     </p>
+    <a class="surprise" href={`/shuffle${scopeQuery(context)}`} data-surprise>
+      Surprise me
+    </a>
     <ViewSwitch view={view} defaultView="feed" />
   </div>
   <FilterPanel
@@ -85,4 +89,5 @@ if (shown === 0 && page > 1) return new Response(null, { status: 404 });
   import '../scripts/feed.ts';
   import '../scripts/masonry.ts';
   import '../scripts/filters.ts';
+  import '../scripts/surprise.ts';
 </script>

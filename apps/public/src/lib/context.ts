@@ -13,6 +13,7 @@
  */
 import {
   LIST_SORTS,
+  SHUFFLE_CODE,
   MAX_FILTER_VALUES,
   type ListContext,
   type ListFilters,
@@ -27,7 +28,11 @@ const uniqueSlugs = (values: string[]) =>
   [...new Set(values.map((v) => v.trim()).filter((v) => SLUG.test(v)))].slice(0, MAX_FILTER_VALUES);
 
 /** The filters and sort in an address; values that make no sense are ignored. */
-export function listOptionsFromUrl(url: URL): { filters?: ListFilters; sort?: ListSort } {
+export function listOptionsFromUrl(url: URL): {
+  filters?: ListFilters;
+  sort?: ListSort;
+  shuffle?: { code: string; n: number };
+} {
   const p = url.searchParams;
   const filters: ListFilters = {};
   const cats = uniqueSlugs(p.getAll('cat'));
@@ -58,9 +63,16 @@ export function listOptionsFromUrl(url: URL): { filters?: ListFilters; sort?: Li
   const sort = (LIST_SORTS as readonly string[]).includes(sortParam)
     ? (sortParam as ListSort)
     : undefined;
+  // Shuffle mode (D-83): the code and which surprise this is.
+  const code = p.get('shuffle') ?? '';
+  const n = Number.parseInt(p.get('n') ?? '1', 10);
+  const shuffle = SHUFFLE_CODE.test(code)
+    ? { code, n: Number.isFinite(n) ? Math.min(Math.max(n, 1), 100_000) : 1 }
+    : undefined;
   return {
     ...(Object.keys(filters).length ? { filters } : {}),
     ...(sort ? { sort } : {}),
+    ...(shuffle ? { shuffle } : {}),
   };
 }
 
@@ -96,6 +108,23 @@ export function appendListOptions(p: URLSearchParams, ctx: ListContext): void {
     if (field.max !== undefined) p.set(`f.${field.key}.max`, String(field.max));
   }
   if (ctx.sort) p.set('sort', ctx.sort);
+  if (ctx.shuffle) {
+    p.set('shuffle', ctx.shuffle.code);
+    p.set('n', String(ctx.shuffle.n));
+  }
+}
+
+/** The list without its sort or shuffle: the scope "Surprise me" shuffles (D-83). */
+export function listScope(ctx: ListContext): ListContext {
+  const rest: ListContext = { ...ctx };
+  delete rest.sort;
+  delete rest.shuffle;
+  return rest;
+}
+
+/** The scope's query string (see listScope). */
+export function scopeQuery(ctx: ListContext): string {
+  return contextQuery(listScope(ctx));
 }
 
 /** Any filter set (sort aside). */

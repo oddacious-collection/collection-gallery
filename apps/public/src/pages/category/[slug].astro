@@ -31,6 +31,7 @@ import {
   contextQuery,
   listOptionsFromUrl,
   oldTagRedirect,
+  scopeQuery,
   pageFromUrl,
   viewFromUrl,
 } from '../../lib/context.ts';
@@ -129,6 +130,9 @@ const description = category.description
         {children.length > 0 &&
           (descendants ? ', including subcategories' : ' filed directly here')}
       </h2>
+      <a class="surprise" href={`/shuffle${scopeQuery(context)}`} data-surprise>
+        Surprise me
+      </a>
       <ViewSwitch view={view} defaultView="feed" />
     </div>
     <FilterPanel
@@ -176,4 +180,5 @@ const description = category.description
   import '../../scripts/feed.ts';
   import '../../scripts/masonry.ts';
   import '../../scripts/filters.ts';
+  import '../../scripts/surprise.ts';
 </script>

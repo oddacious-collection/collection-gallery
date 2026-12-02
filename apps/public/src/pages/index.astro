@@ -1,5 +1,5 @@
 ---
-/** Home (PUB-01): intro, top-level categories, recently posted items. ("Surprise me" arrives in M3.) */
+/** Home (PUB-01): intro, "Surprise me" (D-83), top-level categories, recently posted items. */
 import { env } from 'cloudflare:workers';
 import { categoryCovers, listContextCards, listPublicCategories } from '@cg/core/public';
 import Base from '../layouts/Base.astro';
@@ -25,6 +25,11 @@ const description = `${owner}'s collection of collections.`;
   <section class="intro">
     <h1>{SITE_NAME}</h1>
     <p>{description}</p>
+    <p>
+      <a class="surprise" href="/shuffle" data-surprise>
+        Surprise me
+      </a>
+    </p>
   </section>
 
   {top.length > 0 && (
@@ -82,3 +87,7 @@ const description = `${owner}'s collection of collections.`;
     )}
   </section>
 </Base>
+
+<script>
+  import '../scripts/surprise.ts';
+</script>

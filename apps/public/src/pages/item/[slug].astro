@@ -24,7 +24,7 @@ import {
 import Base from '../../layouts/Base.astro';
 import ItemArticle from '../../components/ItemArticle.astro';
 import FeedControls from '../../components/FeedControls.astro';
-import { contextFromUrl, contextQuery, itemHref } from '../../lib/context.ts';
+import { contextFromUrl, contextQuery, itemHref, scopeQuery } from '../../lib/context.ts';
 import { mediaUrl } from '../../lib/images.ts';
 
 const slug = String(Astro.params['slug']);
@@ -47,6 +47,11 @@ const around = await listContextCards(env.DB, context, Math.max(position - 1, 0)
 const prev = position > 0 ? around.cards[0] : undefined;
 const next = around.cards[position > 0 ? 2 : 1];
 const total = around.total;
+
+// Shuffle mode (D-83): the next surprise of the same shuffle.
+const nextSurprise = context.shuffle
+  ? `/shuffle/${context.shuffle.code}${scopeQuery(context)}${scopeQuery(context) ? '&' : '?'}n=${context.shuffle.n + 1}`
+  : null;
 
 let back: { href: string; label: string };
 if (context.kind === 'category') {
@@ -82,6 +87,11 @@ const og = item.media[0]?.og;
 >
   <p class="back-link">
     <a href={back.href}>← {back.label}</a>
+    {nextSurprise && (
+      <a class="surprise" href={nextSurprise} data-surprise>
+        Another surprise
+      </a>
+    )}
   </p>
   <div
     class="feed"
@@ -102,4 +112,5 @@ const og = item.media[0]?.og;
 
 <script>
   import '../../scripts/feed.ts';
+  import '../../scripts/surprise.ts';
 </script>

@@ -42,6 +42,7 @@ export {
   listPublicFilterFields,
   listPublicTags,
   publicTagRedirect,
+  shufflePick,
   toFtsQuery,
   type CardPage,
   type ListContext,
@@ -57,6 +58,7 @@ export {
   type PublicItemDetail,
 } from './catalog.ts';
 export { MEDIA_CACHE_CONTROL, parseRange, servePublicMedia } from './media.ts';
+export { SHUFFLE_CODE, newShuffleCode, shuffleOrder, shuffleSpot } from './shuffle.ts';
 export { escapeHtml, markdownToText, renderInline, renderMarkdown, safeHref } from './markdown.ts';
 
 /** Settings keys that may appear on public pages. Everything else is admin-only. */

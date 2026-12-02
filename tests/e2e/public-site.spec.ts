@@ -33,6 +33,8 @@ const PAGES = [
   '/items?view=masonry',
   '/category/meteorites?view=masonry',
   '/search?q=olivine&view=list',
+  // Shuffle mode (D-83).
+  '/item/gibeon-iron-meteorite?shuffle=testtest&n=1',
   // Filtered and sorted (D-82).
   '/items?tag=iron&sort=category&view=list',
   '/collections',
@@ -384,6 +386,41 @@ test.describe('filters and sorts (PUB-03, D-82)', () => {
     expect(to.pathname).toBe('/items');
     expect(to.searchParams.getAll('tag')).toEqual(['space-rocks']);
     expect(to.searchParams.get('view')).toBe('list');
+  });
+});
+
+test.describe('surprise me and shuffle (PUB-09/10, D-83)', () => {
+  test('works without JavaScript, no repeats in a round, nothing stored or cached', async ({
+    request,
+  }) => {
+    const start = await request.get(`${PUBLIC}/shuffle`, { maxRedirects: 0 });
+    expect(start.status()).toBe(302);
+    expect(start.headers()['cache-control']).toBe('no-store');
+    expectNoCookies(start);
+    const first = new URL(start.headers()['location'] ?? '', PUBLIC);
+    const code = first.pathname.split('/').pop() ?? '';
+    expect(code).toMatch(/^[a-z0-9]{8}$/);
+
+    const picks: string[] = [];
+    for (let n = 1; n <= PUBLIC_SLUGS.length; n++) {
+      const res = await request.get(`${PUBLIC}/shuffle/${code}?n=${n}`, { maxRedirects: 0 });
+      expect(res.status()).toBe(302);
+      const to = new URL(res.headers()['location'] ?? '', PUBLIC);
+      expect(to.searchParams.get('shuffle')).toBe(code);
+      picks.push(to.pathname.replace('/item/', ''));
+    }
+    expect([...picks].sort()).toEqual([...PUBLIC_SLUGS].sort());
+    // The same code gives the same order (a reload, a shared link).
+    const again = await request.get(`${PUBLIC}/shuffle/${code}?n=2`, { maxRedirects: 0 });
+    expect(new URL(again.headers()['location'] ?? '', PUBLIC).pathname).toBe(`/item/${picks[1]}`);
+  });
+
+  test('a shuffled item offers another surprise of the same shuffle', async ({ page }) => {
+    await page.goto(`${PUBLIC}/item/gibeon-iron-meteorite?shuffle=testtest&n=3`);
+    await expect(page.locator('.back-link a[data-surprise]')).toHaveAttribute(
+      'href',
+      '/shuffle/testtest?n=4',
+    );
   });
 });
 

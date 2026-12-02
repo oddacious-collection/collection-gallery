@@ -14,6 +14,7 @@
  */
 import { sql, type SQL } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
+import { SHUFFLE_CODE, shuffleOrder, shuffleSpot } from './shuffle.ts';
 import { SLUG_MAX_LENGTH, SLUG_PATTERN } from '../slug.ts';
 import { publiclyVisible } from './items.ts';
 
@@ -125,7 +126,15 @@ export type ListContext = (
   | { kind: 'all' }
   | { kind: 'category'; slug: string; descendants: boolean }
   | { kind: 'search'; q: string; category?: string }
-) & { filters?: ListFilters; sort?: ListSort };
+) & {
+  filters?: ListFilters;
+  sort?: ListSort;
+  /**
+   * Shuffle mode (PUB-10, D-83): the order a shuffle code stands for, in the
+   * cycle that holds surprise number `n` (1-based).
+   */
+  shuffle?: { code: string; n: number };
+};
 
 export const SEARCH_MAX_RESULTS = 1000;
 export const SEARCH_MAX_QUERY = 100;
@@ -283,6 +292,56 @@ function baseCondition(ctx: ListContext): SQL | null {
     : baseCondition({ kind: 'category', slug: ctx.category, descendants: true });
 }
 
+/** Every id in a context's scope (no order needed: shuffleOrder sorts them). */
+async function scopeIds(db: Db, ctx: ListContext): Promise<string[]> {
+  const cond = contextCondition(ctx);
+  if (!cond) return [];
+  if (ctx.kind === 'search') {
+    const match = toFtsQuery(ctx.q);
+    if (!match) return [];
+    const rows = await db.all<{ id: string }>(sql`SELECT items.id AS id
+      FROM search_index JOIN items ON items.id = search_index.item_id
+      WHERE search_index MATCH ${match} AND ${publiclyVisible} AND ${cond}
+      LIMIT ${SEARCH_MAX_RESULTS}`);
+    return rows.map((r) => r.id);
+  }
+  const rows = await db.all<{ id: string }>(
+    sql`SELECT items.id AS id FROM items WHERE ${publiclyVisible} AND ${cond}`,
+  );
+  return rows.map((r) => r.id);
+}
+
+/** The shuffled order of a shuffle context's cycle (D-83). */
+async function shuffledIds(db: Db, ctx: ListContext): Promise<string[]> {
+  if (!ctx.shuffle) return [];
+  const ids = await scopeIds(db, ctx);
+  const { cycle } = shuffleSpot(ctx.shuffle.n, ids.length);
+  return shuffleOrder(ids, ctx.shuffle.code, cycle);
+}
+
+/**
+ * The item for surprise number `n` (1-based) of shuffle `code` over a
+ * context's scope: its URL name, or null when the scope is empty.
+ */
+export async function shufflePick(
+  d1: D1Database,
+  ctx: ListContext,
+  code: string,
+  n: number,
+): Promise<string | null> {
+  if (!SHUFFLE_CODE.test(code)) return null;
+  const db = drizzle(d1);
+  const ids = await scopeIds(db, ctx);
+  if (ids.length === 0) return null;
+  const { cycle, index } = shuffleSpot(n, ids.length);
+  const id = shuffleOrder(ids, code, cycle)[index];
+  if (!id) return null;
+  const row = await db.get<{ slug: string }>(
+    sql`SELECT items.slug AS slug FROM items WHERE items.id = ${id} AND ${publiclyVisible}`,
+  );
+  return row?.slug ?? null;
+}
+
 /** Internal ids of a context's items, in display order. */
 async function contextIds(
   db: Db,
@@ -295,6 +354,10 @@ async function contextIds(
   const lim = Math.min(Math.max(Math.trunc(limit), 1), 100);
   const off = Math.min(Math.max(Math.trunc(offset), 0), SEARCH_MAX_RESULTS);
 
+  if (ctx.shuffle) {
+    const order = await shuffledIds(db, ctx);
+    return { ids: order.slice(off, off + lim), total: order.length };
+  }
   const { with: prefix, order } = orderOf(ctx);
   if (ctx.kind === 'search') {
     const match = toFtsQuery(ctx.q);
@@ -565,6 +628,14 @@ export async function contextPosition(
 ): Promise<number | null> {
   if (!validSlug(slug)) return null;
   const db = drizzle(d1);
+  if (ctx.shuffle) {
+    const order = await shuffledIds(db, ctx);
+    const row = await db.get<{ id: string }>(
+      sql`SELECT items.id AS id FROM items WHERE items.slug = ${slug} AND ${publiclyVisible}`,
+    );
+    const index = row ? order.indexOf(row.id) : -1;
+    return index === -1 ? null : index;
+  }
   if (ctx.kind === 'search') {
     const { ids } = await contextIds(db, ctx, 0, 100);
     // Search contexts are short; walk them in pages.

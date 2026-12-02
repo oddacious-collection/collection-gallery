@@ -155,6 +155,9 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     if (url.origin !== base.origin) return;
     // Feed views of searches show the same items the feed fragments cover.
     if (url.pathname === '/search' && url.searchParams.has('view')) return;
+    // Shuffle links make a new random code each time and "Another surprise"
+    // counts up forever (D-83): they are checked below with a fixed code.
+    if (url.pathname.startsWith('/shuffle')) return;
     url.hash = '';
     const key = url.pathname + url.search;
     if (seen.has(key)) return;
@@ -178,6 +181,18 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     enqueue(p);
   }
   for (const q of opts.searches) enqueue(`/search?q=${encodeURIComponent(q)}`);
+  // Surprise me (D-83): a fixed code walked for 20 picks over everything and
+  // over the leak-test category; each pick redirects to a public item, which
+  // is then crawled like any page (shuffle links there are not followed).
+  for (const scope of ['', 'in=leak-test&']) {
+    for (let n = 1; n <= 20; n++) {
+      const path = `/shuffle/leaktest?${scope}n=${n}`;
+      if (!seen.has(path)) {
+        seen.add(path);
+        queue.push(path);
+      }
+    }
+  }
 
   const feedContexts = new Set<string>(['']);
   while (queue.length > 0 && requests < max) {
