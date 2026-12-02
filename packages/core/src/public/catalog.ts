@@ -62,6 +62,8 @@ export interface PublicCard {
   title: string;
   postedAt: string | null;
   cover: PublicImage | null;
+  /** Names of the categories the item is filed in (the List view, D-81). */
+  categories: string[];
 }
 
 export interface PublicCategory {
@@ -288,13 +290,31 @@ async function mediaFor(db: Db, rows: ItemRowLite[]): Promise<Map<string, Public
   return out;
 }
 
-function cardsOf(rows: ItemRowLite[], media: Map<string, PublicImage[]>): PublicCard[] {
+function cardsOf(
+  rows: ItemRowLite[],
+  media: Map<string, PublicImage[]>,
+  categoryNames: Map<string, string[]> = new Map(),
+): PublicCard[] {
   return rows.map((r) => ({
     slug: r.slug,
     title: r.title,
     postedAt: r.postedAt,
     cover: media.get(r.id)?.[0] ?? null,
+    categories: categoryNames.get(r.id) ?? [],
   }));
+}
+
+/** Category names of these (public) items, by item id, alphabetical. */
+async function categoryNamesOf(db: Db, rows: ItemRowLite[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (rows.length === 0) return out;
+  const names = await db.all<{ itemId: string; name: string }>(sql`
+    SELECT ic.item_id AS itemId, c.name AS name
+    FROM item_categories ic JOIN categories c ON c.id = ic.category_id
+    WHERE ic.item_id IN (${idList(rows.map((r) => r.id))})
+    ORDER BY c.name`);
+  for (const n of names) out.set(n.itemId, [...(out.get(n.itemId) ?? []), n.name]);
+  return out;
 }
 
 // ------------------------------------------------------------------ categories
@@ -397,7 +417,8 @@ export async function listContextCards(
   const db = drizzle(d1);
   const { ids, total } = await contextIds(db, ctx, offset, limit);
   const rows = await itemRows(db, ids);
-  return { cards: cardsOf(rows, await mediaFor(db, rows)), total };
+  const [media, names] = await Promise.all([mediaFor(db, rows), categoryNamesOf(db, rows)]);
+  return { cards: cardsOf(rows, media, names), total };
 }
 
 /** Full public items of a context, for the feed (PUB-05). */

@@ -1,5 +1,10 @@
 ---
-/** A grid of item cards linking into the feed with this list as context (PUB-05). */
+/**
+ * A grid of item cards linking into the feed with this list as context
+ * (PUB-05). `masonry` keeps each cover at its own height (D-81): native CSS
+ * grid lanes where the browser has them, scripts/masonry.ts elsewhere, plain
+ * columns without either. Covers have explicit sizes, so nothing shifts.
+ */
 import type { ListContext, PublicCard } from '@cg/core/public';
 import { itemHref } from '../lib/context.ts';
 import { clock } from '../lib/images.ts';
@@ -10,18 +15,27 @@ interface Props {
   context: ListContext;
   /** Eager-load the first few covers (above the fold). */
   eagerCount?: number;
+  layout?: 'grid' | 'masonry';
 }
-const { cards, context, eagerCount = 0 } = Astro.props;
+const { cards, context, eagerCount = 0, layout = 'grid' } = Astro.props;
 const SIZES = '(min-width: 70rem) 16rem, (min-width: 40rem) 30vw, 50vw';
 ---
 
-<ul class="card-grid">
+<ul
+  class={layout === 'masonry' ? 'card-masonry' : 'card-grid'}
+  data-masonry={layout === 'masonry' ? '' : undefined}
+>
   {cards.map((card, i) => (
     <li class="card">
       <a href={itemHref(card.slug, context)}>
         {card.cover ? (
           <>
-            <Photo image={card.cover} sizes={SIZES} eager={i < eagerCount} class="card-img" />
+            <Photo
+              image={card.cover}
+              sizes={SIZES}
+              eager={i < eagerCount}
+              class={layout === 'masonry' ? 'card-img-free' : 'card-img'}
+            />
             {card.cover.video && (
               <span class="video-badge">
                 <span class="visually-hidden">Video </span>

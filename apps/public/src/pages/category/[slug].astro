@@ -17,6 +17,7 @@ import {
 } from '@cg/core/public';
 import Base from '../../layouts/Base.astro';
 import CardGrid from '../../components/CardGrid.astro';
+import CardList from '../../components/CardList.astro';
 import FeedList from '../../components/FeedList.astro';
 import Pager from '../../components/Pager.astro';
 import ViewSwitch from '../../components/ViewSwitch.astro';
@@ -42,7 +43,7 @@ const size = view === 'feed' ? FEED_PAGE_SIZE : PAGE_SIZE;
 const offset = (page - 1) * size;
 const children = all.filter((c) => c.parentSlug === slug);
 
-const grid = view === 'grid' ? await listContextCards(env.DB, context, offset, size) : null;
+const grid = view !== 'feed' ? await listContextCards(env.DB, context, offset, size) : null;
 const feed = view === 'feed' ? await listContextItems(env.DB, context, offset, size) : null;
 const total = grid?.total ?? feed?.total ?? 0;
 const shown = grid?.cards.length ?? feed?.items.length ?? 0;
@@ -52,7 +53,7 @@ const og = grid?.cards[0]?.cover?.og ?? feed?.items[0]?.media[0]?.og ?? null;
 const ogAlt = grid?.cards[0]?.cover?.alt ?? feed?.items[0]?.media[0]?.alt ?? category.name;
 const trail = categoryTrail(all, slug);
 const self = `/category/${encodeURIComponent(slug)}`;
-const keep = view === 'grid' ? '?view=grid' : '';
+const keep = view === 'feed' ? '' : `?view=${view}`;
 const description = category.description
   ? markdownToText(category.description)
   : `${category.name}: ${category.itemCount} item${category.itemCount === 1 ? '' : 's'}.`;
@@ -112,7 +113,7 @@ const description = category.description
     {children.length > 0 && (
       <p class="muted small">
         {descendants ? (
-          <a href={`${self}?sub=0${view === 'grid' ? '&view=grid' : ''}`}>
+          <a href={`${self}?sub=0${view === 'feed' ? '' : `&view=${view}`}`}>
             Only items filed directly here
           </a>
         ) : (
@@ -121,9 +122,11 @@ const description = category.description
       </p>
     )}
     {shown === 0 && <p class="muted">No items filed directly here.</p>}
-    {grid && grid.cards.length > 0 && (
-      <CardGrid cards={grid.cards} context={context} eagerCount={4} />
+    {grid && view === 'grid' && <CardGrid cards={grid.cards} context={context} eagerCount={4} />}
+    {grid && view === 'masonry' && (
+      <CardGrid cards={grid.cards} context={context} eagerCount={4} layout="masonry" />
     )}
+    {grid && view === 'list' && <CardList cards={grid.cards} context={context} />}
     {feed && feed.items.length > 0 && (
       <FeedList
         items={feed.items}
@@ -139,4 +142,5 @@ const description = category.description
 
 <script>
   import '../../scripts/feed.ts';
+  import '../../scripts/masonry.ts';
 </script>

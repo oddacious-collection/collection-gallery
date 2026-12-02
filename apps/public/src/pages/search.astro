@@ -18,6 +18,7 @@ import {
 } from '@cg/core/public';
 import Base from '../layouts/Base.astro';
 import CardGrid from '../components/CardGrid.astro';
+import CardList from '../components/CardList.astro';
 import Pager from '../components/Pager.astro';
 import FeedList from '../components/FeedList.astro';
 import ViewSwitch from '../components/ViewSwitch.astro';
@@ -110,8 +111,15 @@ Astro.response.headers.set('Cache-Control', 'no-store');
               total={feed.total}
               contextQuery={contextQuery(context)}
             />
+          ) : view === 'list' ? (
+            <CardList cards={results.cards} context={context} />
           ) : (
-            <CardGrid cards={results.cards} context={context} eagerCount={4} />
+            <CardGrid
+              cards={results.cards}
+              context={context}
+              eagerCount={4}
+              layout={view === 'masonry' ? 'masonry' : 'grid'}
+            />
           )}
           <Pager page={page} total={results.total} pageSize={size} feed={view === 'feed'} />
         </>
@@ -122,4 +130,5 @@ Astro.response.headers.set('Cache-Control', 'no-store');
 
 <script>
   import '../scripts/feed.ts';
+  import '../scripts/masonry.ts';
 </script>

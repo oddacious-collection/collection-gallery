@@ -1,9 +1,10 @@
 ---
-/** Every public item, newest first: the vertical feed by default, or a grid (?view=grid). */
+/** Every public item, newest first: the vertical feed by default, or grid, list or masonry (?view=; D-81). */
 import { env } from 'cloudflare:workers';
 import { listContextCards, listContextItems, type ListContext } from '@cg/core/public';
 import Base from '../layouts/Base.astro';
 import CardGrid from '../components/CardGrid.astro';
+import CardList from '../components/CardList.astro';
 import FeedList from '../components/FeedList.astro';
 import Pager from '../components/Pager.astro';
 import ViewSwitch from '../components/ViewSwitch.astro';
@@ -14,7 +15,7 @@ const view = viewFromUrl(Astro.url, 'feed');
 const page = pageFromUrl(Astro.url);
 const size = view === 'feed' ? FEED_PAGE_SIZE : PAGE_SIZE;
 const offset = (page - 1) * size;
-const grid = view === 'grid' ? await listContextCards(env.DB, context, offset, size) : null;
+const grid = view !== 'feed' ? await listContextCards(env.DB, context, offset, size) : null;
 const feed = view === 'feed' ? await listContextItems(env.DB, context, offset, size) : null;
 const total = grid?.total ?? feed?.total ?? 0;
 const shown = grid?.cards.length ?? feed?.items.length ?? 0;
@@ -29,7 +30,11 @@ if (shown === 0 && page > 1) return new Response(null, { status: 404 });
     </p>
     <ViewSwitch view={view} defaultView="feed" />
   </div>
-  {grid && <CardGrid cards={grid.cards} context={context} eagerCount={4} />}
+  {grid && view === 'grid' && <CardGrid cards={grid.cards} context={context} eagerCount={4} />}
+  {grid && view === 'masonry' && (
+    <CardGrid cards={grid.cards} context={context} eagerCount={4} layout="masonry" />
+  )}
+  {grid && view === 'list' && <CardList cards={grid.cards} context={context} />}
   {feed && feed.items.length > 0 && (
     <FeedList items={feed.items} context={context} offset={offset} total={total} contextQuery="" />
   )}
@@ -38,4 +43,5 @@ if (shown === 0 && page > 1) return new Response(null, { status: 404 });
 
 <script>
   import '../scripts/feed.ts';
+  import '../scripts/masonry.ts';
 </script>

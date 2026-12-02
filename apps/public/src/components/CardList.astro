@@ -1,0 +1,42 @@
+---
+/**
+ * The List view of a list (PUB-02, D-81): a small cover, the title, the
+ * posted date and the categories, linking into the feed with this list as
+ * context (PUB-05).
+ */
+import type { ListContext, PublicCard } from '@cg/core/public';
+import { itemHref } from '../lib/context.ts';
+import { formatDate } from '../lib/site.ts';
+import Photo from './Photo.astro';
+
+interface Props {
+  cards: PublicCard[];
+  context: ListContext;
+}
+const { cards, context } = Astro.props;
+---
+
+<ul class="card-list">
+  {cards.map((card) => (
+    <li>
+      <a href={itemHref(card.slug, context)}>
+        {card.cover ? (
+          <Photo image={card.cover} sizes="6rem" class="card-list-img" />
+        ) : (
+          <span class="card-list-img card-empty" aria-hidden="true" />
+        )}
+        <span class="card-list-text">
+          <span class="card-title">{card.title}</span>
+          {card.postedAt && (
+            <time class="muted" datetime={card.postedAt}>
+              {formatDate(card.postedAt)}
+            </time>
+          )}
+          {card.categories.length > 0 && (
+            <span class="muted card-list-cats">{card.categories.join(' · ')}</span>
+          )}
+        </span>
+      </a>
+    </li>
+  ))}
+</ul>

@@ -42,12 +42,17 @@ export function pageFromUrl(url: URL, max = 1000): number {
 
 export const PAGE_SIZE = 24;
 
-/** How a list is shown (PUB-02): the vertical feed or a grid of covers. */
-export type ListView = 'feed' | 'grid';
+/**
+ * How a list is shown (PUB-02, D-81): the vertical feed, a grid of covers, a
+ * list (small cover, title, date, categories) or masonry (covers at their
+ * own heights, reading left to right).
+ */
+export const LIST_VIEWS = ['feed', 'grid', 'list', 'masonry'] as const;
+export type ListView = (typeof LIST_VIEWS)[number];
 
 export function viewFromUrl(url: URL, fallback: ListView): ListView {
   const v = url.searchParams.get('view');
-  return v === 'feed' || v === 'grid' ? v : fallback;
+  return (LIST_VIEWS as readonly string[]).includes(v ?? '') ? (v as ListView) : fallback;
 }
 
 /** Items per page in the feed layout (more load as you scroll). */

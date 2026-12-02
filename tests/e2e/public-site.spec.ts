@@ -28,6 +28,11 @@ const PAGES = [
   '/category/pallasites',
   '/category/meteorites?view=grid',
   '/items?view=grid',
+  // List and Masonry (D-81).
+  '/items?view=list',
+  '/items?view=masonry',
+  '/category/meteorites?view=masonry',
+  '/search?q=olivine&view=list',
   '/collections',
   '/search?q=olivine&view=feed',
   '/item/seymchan-pallasite-slice',
@@ -301,6 +306,45 @@ test.describe('item page and feed (PUB-04, PUB-05)', () => {
       'href',
       `${PUBLIC}/item/seymchan-pallasite-slice`,
     );
+  });
+});
+
+test.describe('list views (PUB-02, D-81)', () => {
+  test('masonry cards never overlap, and read left to right', async ({ page }) => {
+    await page.goto(`${PUBLIC}/items?view=masonry`);
+    const cards = page.locator('[data-masonry] > li');
+    await expect(cards.first()).toBeVisible();
+    const boxes = await cards.evaluateAll((els) =>
+      els.map((el) => el.getBoundingClientRect().toJSON() as DOMRect),
+    );
+    expect(boxes.length).toBeGreaterThan(2);
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i];
+        const b = boxes[j];
+        if (!a || !b) continue;
+        const overlap =
+          a.left < b.right - 1 &&
+          b.left < a.right - 1 &&
+          a.top < b.bottom - 1 &&
+          b.top < a.bottom - 1;
+        expect(overlap, `cards ${i} and ${j} overlap`).toBe(false);
+      }
+    }
+    // Newest first across the top row: the second card sits right of the first.
+    const [first, second] = boxes;
+    const width = page.viewportSize()?.width ?? 0;
+    if (first && second && first.width * 2 < width) {
+      expect(second.left).toBeGreaterThan(first.left);
+    }
+  });
+
+  test('the list view shows the date and categories', async ({ page }) => {
+    await page.goto(`${PUBLIC}/category/meteorites?view=list`);
+    const first = page.locator('.card-list li').first();
+    await expect(first.locator('.card-title')).toHaveText('Seymchan pallasite slice');
+    await expect(first.locator('time')).toBeVisible();
+    await expect(first.locator('.card-list-cats')).toHaveText('Pallasites');
   });
 });
 
