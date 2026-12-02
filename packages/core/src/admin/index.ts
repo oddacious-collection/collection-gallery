@@ -24,6 +24,7 @@ export * from './tags.ts';
 export * from './category-tags.ts';
 export * from './settings.ts';
 export * from './pages.ts';
+export * from './watermark.ts';
 export {
   LICENSE_INFO,
   LICENSES,

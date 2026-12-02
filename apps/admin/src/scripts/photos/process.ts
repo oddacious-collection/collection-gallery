@@ -21,9 +21,11 @@ import {
   stripJpegMetadata,
   uploadPlan,
   verifyPart,
+  watermarkEligible,
   type InputKind,
   type PlannedPart,
 } from '@cg/core/media';
+import { drawWatermark, loadWatermarkFont } from './watermark.ts';
 
 export type PhotoErrorCode =
   | 'gif'
@@ -147,6 +149,13 @@ async function encodeJpeg(c: HTMLCanvasElement, quality: number): Promise<Uint8A
   return stripJpegMetadata(bytes);
 }
 
+export interface PhotoOptions {
+  /** The watermark text for public sizes ≥ 800 px and the share image (D-100); null: none. */
+  watermark?: string | null;
+  /** Re-making public files (D-100): don't encode the private copy again. */
+  publicOnly?: boolean;
+}
+
 export interface ProcessedPhoto {
   width: number;
   height: number;
@@ -162,7 +171,10 @@ export async function processPhoto(
   file: Blob,
   encodeWebp: WebpEncoder,
   onStep: (label: string) => void = () => {},
+  opts: PhotoOptions = {},
 ): Promise<ProcessedPhoto> {
+  const watermark = opts.watermark ?? null;
+  if (watermark) await loadWatermarkFont();
   onStep('Checking the file type');
   const kind = await checkInput(file);
   onStep('Opening the photo');
@@ -177,7 +189,9 @@ export async function processPhoto(
   }
 
   try {
-    const plan = uploadPlan(master.width, master.height);
+    const plan = uploadPlan(master.width, master.height).filter(
+      (p) => !opts.publicOnly || p.role !== 'original',
+    );
     const files = new Map<string, Uint8Array>();
     for (const part of plan) {
       onStep(`Making the ${partLabel(part)}`);
@@ -188,6 +202,7 @@ export async function processPhoto(
       } else {
         const scaled = drawScaled(master, master.width, master.height, part.width, part.height);
         try {
+          if (watermark && watermarkEligible(part)) drawWatermark(scaled, watermark);
           bytes =
             part.format === 'image/jpeg'
               ? await encodeJpeg(scaled, JPEG_QUALITY.og)
@@ -229,7 +244,9 @@ export async function processPoster(
   height: number,
   encodeWebp: WebpEncoder,
   onStep: (label: string) => void = () => {},
+  watermark: string | null = null,
 ): Promise<Map<string, Uint8Array>> {
+  if (watermark) await loadWatermarkFont();
   const master = drawScaled(frame, width, height, width, height);
   try {
     const files = new Map<string, Uint8Array>();
@@ -240,6 +257,8 @@ export async function processPoster(
       const scaled = drawScaled(master, width, height, part.width, part.height);
       let bytes: Uint8Array;
       try {
+        const role = part.role === 'og' ? 'og' : 'poster';
+        if (watermark && watermarkEligible({ ...part, role })) drawWatermark(scaled, watermark);
         bytes =
           part.format === 'image/jpeg'
             ? await encodeJpeg(scaled, JPEG_QUALITY.og)

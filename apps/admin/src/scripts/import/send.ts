@@ -75,6 +75,10 @@ interface Planned {
 
 const enc = (s: string) => encodeURIComponent(s);
 
+/** The watermark text new items get (D-100), from the import page; null: none. */
+const watermark = (): string | null =>
+  document.querySelector<HTMLElement>('[data-import]')?.dataset['watermark'] || null;
+
 /** One photo into an item; returns the new media's ID. */
 export async function sendPhoto(
   itemId: string,
@@ -82,7 +86,7 @@ export async function sendPhoto(
   sourceHash: string,
   say: (s: string) => void,
 ): Promise<string> {
-  const photo = await processPhoto(file, encodeWebp, say);
+  const photo = await processPhoto(file, encodeWebp, say, { watermark: watermark() });
   const began = (await send(
     'POST',
     `/api/items/${enc(itemId)}/media`,
@@ -105,7 +109,7 @@ export async function sendPhoto(
   const done = await send(
     'POST',
     `/api/uploads/${enc(began.uploadId)}/finalize`,
-    JSON.stringify({ sourceHash }),
+    JSON.stringify({ sourceHash, watermark: watermark() }),
   );
   return String(done['mediaId'] ?? '');
 }
@@ -132,10 +136,20 @@ export async function sendVideo(
     pct('Making the full-quality copy'),
     register,
   );
-  const pub = await convertVideo(src, choices, 'public', pct('Making the web version'), register);
+  const pub = await convertVideo(src, choices, 'public', pct('Making the web version'), register, {
+    watermark: watermark(),
+  });
   say('Making the poster');
-  const frame = await posterFrame(src, Math.min(1, choices.end / 2));
-  const posters = await processPoster(frame, pub.info.width, pub.info.height, encodeWebp);
+  const posterTimeS = Math.min(1, choices.end / 2);
+  const frame = await posterFrame(src, posterTimeS);
+  const posters = await processPoster(
+    frame,
+    pub.info.width,
+    pub.info.height,
+    encodeWebp,
+    () => {},
+    watermark(),
+  );
   const began = (await send(
     'POST',
     `/api/items/${enc(itemId)}/media/videos`,
@@ -170,7 +184,11 @@ export async function sendVideo(
     if (!bytes) throw new SendError('A poster file is missing.');
     await send('PUT', `${base}/${enc(part.name)}`, bytes as Uint8Array<ArrayBuffer>, part.format);
   }
-  const done = await send('POST', `${base}/finalize`, JSON.stringify({ sourceHash }));
+  const done = await send(
+    'POST',
+    `${base}/finalize`,
+    JSON.stringify({ sourceHash, watermark: watermark(), posterTimeS }),
+  );
   return { mediaId: String(done['mediaId'] ?? ''), trimmed };
 }
 

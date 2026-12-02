@@ -84,11 +84,11 @@ interface Began {
 }
 
 async function uploadOne(
-  target: { beginUrl: string; finishLabel: string },
+  target: { beginUrl: string; finishLabel: string; watermark: string | null },
   file: File,
   say: (s: string) => void,
 ): Promise<void> {
-  const photo = await processPhoto(file, encodeWebp, say);
+  const photo = await processPhoto(file, encodeWebp, say, { watermark: target.watermark });
   say('Starting the upload');
   const began = (await request(
     'POST',
@@ -119,7 +119,7 @@ async function uploadOne(
   await request(
     'POST',
     `/api/uploads/${encodeURIComponent(began.uploadId)}/finalize`,
-    JSON.stringify({}),
+    JSON.stringify({ watermark: target.watermark }),
     'application/json',
   );
 }
@@ -132,6 +132,8 @@ function init(section: HTMLElement): void {
       section.dataset['beginUrl'] ??
       (itemId ? `/api/items/${encodeURIComponent(itemId)}/media` : ''),
     finishLabel: section.dataset['finishLabel'] ?? 'Attaching the photo to the item',
+    // The watermark text for this item (D-100), decided by the server; empty: none.
+    watermark: section.dataset['watermark'] || null,
   };
   const input = section.querySelector<HTMLInputElement>('input[data-photo-input]');
   const progress = section.querySelector<HTMLElement>('[data-photo-progress]');

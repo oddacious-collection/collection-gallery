@@ -154,6 +154,13 @@ export const media = sqliteTable(
     width: integer('width').notNull(),
     height: integer('height').notNull(),
     durationS: real('duration_s'),
+    /**
+     * Videos: the poster frame's time in the master, in seconds (D-100), so the
+     * poster can be made again from a clean frame. Null for videos from before
+     * it was recorded: the importer's rule then applies (1 s, or half of a
+     * shorter clip). ADMIN.
+     */
+    posterTimeS: real('poster_time_s'),
     hasAudio: integer('has_audio', { mode: 'boolean' }).notNull().default(false),
     captionsKey: text('captions_key'), // media-private (MED-12, M4)
     altText: text('alt_text').notNull().default(''), // PUBLIC
@@ -196,6 +203,8 @@ export const mediaVariants = sqliteTable(
     format: text('format').notNull(), // MIME type, e.g. image/webp
     bytes: integer('bytes').notNull(),
     watermarked: integer('watermarked', { mode: 'boolean' }).notNull().default(false),
+    /** The watermark text drawn into this file (MED-06, D-100); null = none. */
+    watermarkText: text('watermark_text'),
   },
   (t) => [
     index('media_variants_media_idx').on(t.mediaId),
@@ -217,6 +226,8 @@ export const mediaUploads = sqliteTable(
     itemId: text('item_id').references(() => items.id, { onDelete: 'cascade' }),
     /** JSON: the planned files, each with its storage key (see admin/media.ts). */
     parts: text('parts').notNull(),
+    /** Set for a re-make (D-100): the media whose public files this upload replaces. */
+    replacesMediaId: text('replaces_media_id').references(() => media.id, { onDelete: 'cascade' }),
     createdAt: text('created_at').notNull(),
   },
   (t) => [index('media_uploads_created_idx').on(t.createdAt)],

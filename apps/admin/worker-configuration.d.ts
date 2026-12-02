@@ -8,6 +8,7 @@ interface __BaseEnv_Env {
 	ADMIN_ORIGIN: string;
 	PUBLIC_ORIGIN: string;
 	OWNER_NAME: string;
+	SITE_DOMAIN: string;
 	ACCESS_TEAM_DOMAIN: string;
 	ACCESS_AUD: string;
 	ADMIN_EMAIL?: string;
@@ -24,6 +25,7 @@ declare namespace Cloudflare {
 		ADMIN_ORIGIN: string;
 		PUBLIC_ORIGIN: string;
 		OWNER_NAME: string;
+		SITE_DOMAIN: string;
 		ACCESS_TEAM_DOMAIN: string;
 		ACCESS_AUD: string;
 	}
@@ -34,7 +36,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "ENVIRONMENT" | "ADMIN_ORIGIN" | "PUBLIC_ORIGIN" | "OWNER_NAME" | "ACCESS_TEAM_DOMAIN" | "ACCESS_AUD" | "ADMIN_EMAIL">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "ENVIRONMENT" | "ADMIN_ORIGIN" | "PUBLIC_ORIGIN" | "OWNER_NAME" | "SITE_DOMAIN" | "ACCESS_TEAM_DOMAIN" | "ACCESS_AUD" | "ADMIN_EMAIL">> {}
 }
 declare module "*.txt" {
 	const value: string;

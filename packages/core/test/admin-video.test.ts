@@ -9,7 +9,9 @@ import { DomainError } from '../src/admin/domain-error.ts';
 import { createItem, setItemCategories, setItemStatus } from '../src/admin/items.ts';
 import {
   VIDEO_CHUNK_BYTES,
+  beginVideoRemake,
   beginVideoUpload,
+  finalizeRemakeUpload,
   cleanupStaleUploads,
   finalizeUpload,
   storeUploadPart,
@@ -204,5 +206,63 @@ describe('video uploads (D-60)', () => {
     expect(await cleanupStaleUploads(env.DB, env, later)).toBeGreaterThan(0);
     expect(await count('media_uploads', 'id = ?', v.uploadId)).toBe(0);
     expect(await count('media_upload_chunks', 'upload_id = ?', v.uploadId)).toBe(0);
+  });
+});
+
+describe('re-making a video with the watermark (D-100)', () => {
+  it('swaps the public video, poster and share image; keeps the master; records the text and poster time', async () => {
+    const v = await begin({ seconds: 2 });
+    await sendChunks(v, 'original');
+    await sendChunks(v, 'video');
+    await sendPosters(v);
+    const { mediaId } = await finalizeUpload(env.DB, env, v.uploadId, '', ACTOR, new Date(), {
+      posterTimeS: 1.5,
+    });
+    const row = await env.DB.prepare(
+      'SELECT original_key AS k, poster_time_s AS t FROM media WHERE id = ?',
+    )
+      .bind(mediaId)
+      .first<{ k: string; t: number }>();
+    expect(row?.t).toBe(1.5);
+    const before = (
+      await env.DB.prepare('SELECT key FROM media_variants WHERE media_id = ?')
+        .bind(mediaId)
+        .all<{ key: string }>()
+    ).results.map((r) => r.key);
+
+    const pub = await makeMp4({ seconds: 2 });
+    const info = verifyMp4Header(pub, pub.length);
+    const began = await beginVideoRemake(env.DB, env, mediaId, {
+      width: info.width,
+      height: info.height,
+      durationS: info.durationS,
+      hasAudio: info.hasAudio,
+      videoBytes: pub.length,
+    });
+    expect(began.parts.map((p) => p.name)).not.toContain('original');
+    const remake: Video = { ...v, uploadId: began.uploadId, parts: began.parts, pub };
+    await sendChunks(remake, 'video');
+    await sendPosters(remake);
+    const text = '© Oddacious · example.org';
+    const done = await finalizeRemakeUpload(env.DB, env, began.uploadId, text, ACTOR);
+    expect(done.mediaId).toBe(mediaId);
+
+    const after = (
+      await env.DB.prepare(
+        'SELECT key, role, width, height, watermark_text AS t FROM media_variants WHERE media_id = ?',
+      )
+        .bind(mediaId)
+        .all<{ key: string; role: string; width: number; height: number; t: string | null }>()
+    ).results;
+    expect(after.some((x) => before.includes(x.key))).toBe(false);
+    expect(after.find((x) => x.role === 'video')?.t).toBe(text);
+    expect(after.find((x) => x.role === 'og')?.t).toBe(text);
+    for (const k of before) expect(await env.MEDIA_PUBLIC.head(k)).toBeNull();
+    // The master is untouched.
+    const master = await env.DB.prepare('SELECT original_key AS k FROM media WHERE id = ?')
+      .bind(mediaId)
+      .first<{ k: string }>();
+    expect(master?.k).toBe(row?.k);
+    expect(await env.MEDIA_PRIVATE.head(row?.k ?? '')).not.toBeNull();
   });
 });

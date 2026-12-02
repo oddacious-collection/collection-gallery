@@ -38,14 +38,14 @@ function editorScript(): string {
   return name;
 }
 
-const PAGE = (script: string, inbox = false) => `<!doctype html>
+const PAGE = (script: string, inbox = false, watermark = '') => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Photo harness</title>
 <script type="module" src="/_astro/${script}"></script></head>
 <body><main>
 ${
   inbox
     ? `<section data-photos data-begin-url="/api/inbox/uploads" data-finish-label="Adding the photo to the inbox">`
-    : `<section data-photos data-item-id="${ITEM}">`
+    : `<section data-photos data-item-id="${ITEM}" data-watermark="${watermark}">`
 }
   <label for="photo-input">Add photos</label>
   <input id="photo-input" type="file" accept="image/*" multiple data-photo-input>
@@ -57,6 +57,8 @@ interface Capture {
   plan: PlannedPart[] | null;
   files: Map<string, Buffer>;
   finalized: boolean;
+  /** What finalize was sent (D-100: the watermark text drawn). */
+  finalizeBody: Record<string, unknown> | null;
   requests: string[];
   /** CSP / Trusted Types violations and page errors, across reloads. */
   violations: string[];
@@ -64,11 +66,15 @@ interface Capture {
   progress: string[];
 }
 
-async function harness(page: Page, opts: { inbox?: boolean } = {}): Promise<Capture> {
+async function harness(
+  page: Page,
+  opts: { inbox?: boolean; watermark?: string } = {},
+): Promise<Capture> {
   const capture: Capture = {
     plan: null,
     files: new Map(),
     finalized: false,
+    finalizeBody: null,
     requests: [],
     violations: [],
     progress: [],
@@ -120,16 +126,18 @@ async function harness(page: Page, opts: { inbox?: boolean } = {}): Promise<Capt
       return route.fulfill({
         status: 200,
         headers: { ...headers, 'content-type': 'text/html; charset=utf-8' },
-        body: PAGE(script, opts.inbox === true),
+        body: PAGE(script, opts.inbox === true, opts.watermark ?? ''),
       });
     }
     if (url.pathname.startsWith('/_astro/')) {
       const file = path.join(ASSETS, path.basename(url.pathname));
       const type = file.endsWith('.wasm')
         ? 'application/wasm'
-        : file.endsWith('.css')
-          ? 'text/css'
-          : 'text/javascript';
+        : file.endsWith('.ttf')
+          ? 'font/ttf'
+          : file.endsWith('.css')
+            ? 'text/css'
+            : 'text/javascript';
       return route.fulfill({
         status: 200,
         headers: { ...headers, 'content-type': type },
@@ -155,6 +163,7 @@ async function harness(page: Page, opts: { inbox?: boolean } = {}): Promise<Capt
       return json(200, { name: put[1] });
     }
     if (req.method() === 'POST' && url.pathname.endsWith('/finalize')) {
+      capture.finalizeBody = req.postDataJSON() as Record<string, unknown>;
       capture.finalized = true;
       return json(201, { mediaId: '01J0000000000000000000MEDIA' });
     }
@@ -346,4 +355,32 @@ test('the inbox page uploads to the inbox with the same pipeline (D-55)', async 
   }
   expect(capture.progress.join(' | ')).toContain('Adding the photo to the inbox');
   expect(capture.violations).toEqual([]);
+});
+
+test('the watermark (D-100): drawn into the share image, not into small sizes', async ({
+  page,
+}) => {
+  const capture = await harness(page, { watermark: '© Oddacious · example.org' });
+  await page.setInputFiles('input[data-photo-input]', FIXTURE);
+  await expect.poll(() => capture.finalized, { timeout: 120_000 }).toBe(true);
+  expect(capture.finalizeBody).toEqual({ watermark: '© Oddacious · example.org' });
+  expect(capture.violations).toEqual([]);
+
+  // 400×600 upright: the right edge is the green band. The pill (black at
+  // 35 %) sits bottom-right: 8 px margin, 20 px tall, centred 582 px down.
+  const viewer = await page.context().newPage();
+  const at = async (name: string) => {
+    const part = capture.plan?.find((p) => p.name === name) as PlannedPart;
+    return pixel(viewer, capture.files.get(name) as Buffer, part.format, 388, 582);
+  };
+  const og = await at('og');
+  const plain = await at('w600');
+  expect(near(plain, [0, 192, 0]), `w600 corner is untouched: ${plain.join(',')}`).toBe(true);
+  // The share image's corner is darker green: under the pill.
+  expect((og[1] ?? 0) < (plain[1] ?? 0) - 30, `og corner is darkened: ${og.join(',')}`).toBe(true);
+  expect((og[1] ?? 0) > 60, `og corner is still green: ${og.join(',')}`).toBe(true);
+  // Away from the corner, the share image is unchanged.
+  expect(
+    near(await pixel(viewer, capture.files.get('og') as Buffer, 'image/jpeg', 20, 20), [224, 0, 0]),
+  ).toBe(true);
 });

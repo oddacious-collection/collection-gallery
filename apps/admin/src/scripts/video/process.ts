@@ -17,6 +17,7 @@ import {
   BufferTarget,
   CanvasSink,
   Conversion,
+  type VideoSample,
   Input,
   Mp4OutputFormat,
   Output,
@@ -24,6 +25,7 @@ import {
   canEncodeAudio,
   type InputVideoTrack,
 } from 'mediabunny';
+import { drawWatermarkOn, loadWatermarkFont } from '../photos/watermark.ts';
 import {
   Mp4Error,
   VIDEO_MAX_DURATION_S,
@@ -169,6 +171,11 @@ export interface VideoChoices {
   removeAudio: boolean;
 }
 
+export interface ConvertOptions {
+  /** The public file only: the watermark text drawn on every frame (D-100). */
+  watermark?: string | null;
+}
+
 export interface ConvertedVideo {
   bytes: Uint8Array;
   info: Mp4Info;
@@ -181,8 +188,28 @@ export async function convertVideo(
   which: 'master' | 'public',
   onProgress: (fraction: number) => void,
   register: (cancel: () => Promise<void>) => void = () => {},
+  opts: ConvertOptions = {},
 ): Promise<ConvertedVideo> {
   const size = outputSize(src.width, src.height);
+  // The watermark (D-100): drawn on each frame of the public file only; the
+  // master stays clean. One canvas is reused: Mediabunny copies each returned
+  // frame before asking for the next one.
+  const mark = which === 'public' ? (opts.watermark ?? null) : null;
+  let process: ((sample: VideoSample) => HTMLCanvasElement) | undefined;
+  if (mark) {
+    await loadWatermarkFont();
+    const canvas = document.createElement('canvas');
+    canvas.width = size.width;
+    canvas.height = size.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new VideoError('cannot_encode', 'no 2d canvas');
+    process = (sample) => {
+      ctx.clearRect(0, 0, size.width, size.height);
+      sample.draw(ctx, 0, 0, size.width, size.height);
+      drawWatermarkOn(ctx, size.width, size.height, mark);
+      return canvas;
+    };
+  }
   const length = choices.end - choices.start;
   const ratio = (size.width * size.height) / (1920 * 1080);
   const sourceBps = (src.file.size * 8) / src.durationS;
@@ -210,6 +237,7 @@ export async function convertVideo(
       quality: new Quality({ bitrate, bitrateMode: tuning.bitrateMode }),
       forceTranscode: true,
       allowRotationMetadata: false,
+      ...(process ? { process, processedWidth: size.width, processedHeight: size.height } : {}),
     },
     audio: keepAudio
       ? trimStart

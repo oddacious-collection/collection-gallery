@@ -33,6 +33,7 @@ import {
 } from '../db/schema.ts';
 import { logEvent } from '../errors.ts';
 import { RANDOM_KEY_PATTERN, ULID_PATTERN, randomKey, ulid } from '../ids.ts';
+import { DrawnWatermark, finalizeRemake, recordedWatermark } from './watermark.ts';
 import {
   MAX_BYTES,
   Mp4Error,
@@ -83,6 +84,8 @@ const StoredPart = z.object({
   multipartId: z.string().min(1).optional(),
   durationS: z.number().positive().optional(),
   hasAudio: z.boolean().optional(),
+  /** Inbox photos: the watermark text drawn into this file (D-100), or null. */
+  watermark: z.string().nullable().optional(),
 });
 type StoredPart = z.infer<typeof StoredPart>;
 const StoredParts = z.array(StoredPart);
@@ -280,8 +283,12 @@ export async function finalizeUpload(
   altText: string,
   actor: string,
   now: Date = new Date(),
-  /** The importer's SHA-256 of the file this came from (D-70). */
-  opts: { sourceHash?: string } = {},
+  /**
+   * sourceHash: the importer's SHA-256 of the file this came from (D-70).
+   * watermark: the text the browser drew into the public files (D-100).
+   * posterTimeS: videos: the poster frame's time in the master (D-100).
+   */
+  opts: { sourceHash?: string; watermark?: string | null; posterTimeS?: number } = {},
 ): Promise<{ mediaId: string }> {
   const db = drizzle(d1);
   const alt = AltText.parse(altText);
@@ -316,17 +323,21 @@ export async function finalizeUpload(
     }),
     ...heads
       .filter(({ part }) => part.role !== 'original')
-      .map(({ part, head }) =>
-        db.insert(mediaVariants).values({
+      .map(({ part, head }) => {
+        const role = part.role === 'og' ? 'og' : 'image';
+        const text = recordedWatermark({ ...part, role }, opts.watermark);
+        return db.insert(mediaVariants).values({
           key: part.key,
           mediaId,
-          role: part.role === 'og' ? 'og' : 'image',
+          role,
           width: part.width,
           height: part.height,
           format: part.format,
           bytes: head?.size ?? 0,
-        }),
-      ),
+          watermarked: text !== null,
+          watermarkText: text,
+        });
+      }),
     db.delete(mediaUploads).where(eq(mediaUploads.id, uploadId)),
     ...renumberOps(db, [...active, mediaId]),
     ...change.ops([...active, mediaId]),
@@ -757,12 +768,18 @@ export async function finalizeInboxUpload(
   uploadId: string,
   actor: string,
   now: Date = new Date(),
+  /** The text the browser drew into the public files (D-100). */
+  watermark: string | null = null,
 ): Promise<{ inboxId: string }> {
   const db = drizzle(d1);
   const upload = await loadUpload(db, uploadId, now);
   if (upload.itemId !== null) throw new DomainError('not_found', { reason: 'item_upload' });
   const { heads, original } = await storedFiles(buckets, uploadId, upload.parts);
-  const parts: InboxPart[] = heads.map(({ part, head }) => ({ ...part, bytes: head?.size ?? 0 }));
+  const parts: InboxPart[] = heads.map(({ part, head }) => ({
+    ...part,
+    bytes: head?.size ?? 0,
+    watermark: part.role === 'original' ? null : recordedWatermark(part, watermark),
+  }));
   const at = now.toISOString();
   const id = ulid(now.getTime());
   await run(db, [
@@ -882,6 +899,8 @@ export async function assignInboxPhotos(
             height: p.height,
             format: p.format,
             bytes: p.bytes,
+            watermarked: Boolean(p.watermark),
+            watermarkText: p.watermark ?? null,
           }),
         ),
       db.delete(inboxPhotos).where(eq(inboxPhotos.id, inboxId)),
@@ -1281,7 +1300,7 @@ async function finalizeVideo(
   alt: string,
   actor: string,
   at: string,
-  opts: { sourceHash?: string } = {},
+  opts: { sourceHash?: string; watermark?: string | null; posterTimeS?: number } = {},
 ): Promise<{ mediaId: string }> {
   const change = await itemMediaChange(db, itemId, at);
   if (change.item.deletedAt !== null) throw new DomainError('conflict', { reasons: ['in_trash'] });
@@ -1306,6 +1325,10 @@ async function finalizeVideo(
       width: master.width,
       height: master.height,
       durationS: master.durationS ?? null,
+      posterTimeS:
+        opts.posterTimeS !== undefined && master.durationS !== undefined
+          ? Math.min(Math.max(opts.posterTimeS, 0), master.durationS)
+          : null,
       hasAudio: master.hasAudio ?? false,
       altText: alt,
       contentHash: null,
@@ -1314,21 +1337,175 @@ async function finalizeVideo(
     }),
     ...heads
       .filter(({ part }) => part.role !== 'original')
-      .map(({ part, head }) =>
-        db.insert(mediaVariants).values({
+      .map(({ part, head }) => {
+        const role = part.role === 'video' ? 'video' : part.role === 'og' ? 'og' : 'poster';
+        const text = recordedWatermark({ ...part, role }, opts.watermark);
+        return db.insert(mediaVariants).values({
           key: part.key,
           mediaId,
-          role: part.role === 'video' ? 'video' : part.role === 'og' ? 'og' : 'poster',
+          role,
           width: part.width,
           height: part.height,
           format: part.format,
           bytes: head?.size ?? 0,
-        }),
-      ),
+          watermarked: text !== null,
+          watermarkText: text,
+        });
+      }),
     db.delete(mediaUploads).where(eq(mediaUploads.id, uploadId)),
     ...renumberOps(db, [...active, mediaId]),
     ...change.ops([...active, mediaId]),
     audit(db, 'media', actor, 'media.add', mediaId, { itemId, kind: 'video' }, at),
   ]);
   return { mediaId };
+}
+
+// ------------------------------------------------------------------ video re-make (D-100)
+
+export const VideoRemakeBegin = VideoBegin.omit({ masterBytes: true });
+export type VideoRemakeBegin = z.infer<typeof VideoRemakeBegin>;
+
+/**
+ * Starts re-making a video's public files (D-100): the browser has made the
+ * public video again from the private master (with the watermark) and a new
+ * poster from a clean master frame. Same files and checks as a new video,
+ * minus the master, which stays as it is. Finished by `finalizeRemakeUpload`.
+ */
+export async function beginVideoRemake(
+  d1: D1Database,
+  buckets: MediaBuckets,
+  mediaId: string,
+  input: VideoRemakeBegin,
+  now: Date = new Date(),
+): Promise<{ uploadId: string; parts: VideoUploadPart[] }> {
+  const db = drizzle(d1);
+  const v = VideoRemakeBegin.parse(input);
+  const row = await getMediaRow(db, mediaId);
+  if (row.deletedAt !== null) throw new DomainError('not_found');
+  if (row.kind !== 'video') throw new DomainError('invalid', { reason: 'not_a_video' });
+  if (
+    Math.max(v.width, v.height) > VIDEO_MAX_LONG_EDGE ||
+    Math.min(v.width, v.height) > VIDEO_MAX_SHORT_EDGE
+  ) {
+    throw new DomainError('invalid', { reason: 'video_too_large_picture' });
+  }
+  const poster = uploadPlan(v.width, v.height).filter((p) => p.role !== 'original');
+  const uploadId = randomKey();
+  const video: StoredPart = {
+    name: 'video',
+    role: 'video',
+    format: 'video/mp4',
+    width: v.width,
+    height: v.height,
+    maxBytes: VIDEO_MAX_BYTES,
+    key: randomKey(),
+    bytes: v.videoBytes,
+    chunkSize: VIDEO_CHUNK_BYTES,
+    durationS: v.durationS,
+    hasAudio: v.hasAudio,
+  };
+  const mpu = await buckets.MEDIA_PUBLIC.createMultipartUpload(video.key, {
+    httpMetadata: { contentType: 'video/mp4' },
+    customMetadata: { upload: uploadId, part: video.name },
+  });
+  video.multipartId = mpu.uploadId;
+  const parts: StoredPart[] = [
+    video,
+    ...poster.map((p): StoredPart => ({
+      ...p,
+      role: p.role === 'og' ? 'og' : 'poster',
+      name: p.role === 'og' ? 'og' : `poster-${p.name}`,
+      key: randomKey(),
+    })),
+  ];
+  await db.insert(mediaUploads).values({
+    id: uploadId,
+    itemId: row.itemId,
+    parts: JSON.stringify(parts),
+    replacesMediaId: mediaId,
+    createdAt: now.toISOString(),
+  });
+  return {
+    uploadId,
+    parts: parts.map(({ key: _key, multipartId: _mpu, ...p }) =>
+      p.format === 'video/mp4' ? { ...p, chunks: chunkCount(p) } : p,
+    ),
+  };
+}
+
+/**
+ * Finishes a re-make of a photo or a video (D-100): completes a video's
+ * file, checks every new file is stored by this upload, then in one batch
+ * swaps the public file records (captions and the master are untouched), and
+ * afterwards deletes the old public files.
+ */
+export async function finalizeRemakeUpload(
+  d1: D1Database,
+  buckets: MediaBuckets,
+  uploadId: string,
+  drawn: string | null,
+  actor: string,
+  now: Date = new Date(),
+): Promise<{ mediaId: string; replaced: number }> {
+  const db = drizzle(d1);
+  const upload = await loadUpload(db, uploadId, now);
+  if (!upload.replacesMediaId) throw new DomainError('not_found');
+  if (!upload.parts.some((p) => p.format === 'video/mp4')) {
+    return finalizeRemake(d1, buckets, uploadId, drawn, actor, now);
+  }
+  const text = DrawnWatermark.parse(drawn);
+  const mediaId = upload.replacesMediaId;
+  await completeVideoFiles(db, buckets, uploadId, upload.parts);
+  const heads = await Promise.all(
+    upload.parts.map(async (p) => ({ part: p, head: await buckets.MEDIA_PUBLIC.head(p.key) })),
+  );
+  const missing = heads
+    .filter(
+      ({ part, head }) =>
+        !head ||
+        head.customMetadata?.['upload'] !== uploadId ||
+        (part.format === 'video/mp4' && head.size !== part.bytes),
+    )
+    .map(({ part }) => part.name);
+  if (missing.length > 0)
+    throw new DomainError('conflict', { reasons: ['missing_files'], missing });
+
+  const roles = ['video', 'poster', 'og'] as const;
+  const old = await db
+    .select({ key: mediaVariants.key })
+    .from(mediaVariants)
+    .where(and(eq(mediaVariants.mediaId, mediaId), inArray(mediaVariants.role, [...roles])));
+  const at = now.toISOString();
+  await run(db, [
+    db
+      .delete(mediaVariants)
+      .where(and(eq(mediaVariants.mediaId, mediaId), inArray(mediaVariants.role, [...roles]))),
+    ...heads.map(({ part, head }) => {
+      const role = part.role === 'video' ? 'video' : part.role === 'og' ? 'og' : 'poster';
+      const recorded = recordedWatermark({ ...part, role }, text);
+      return db.insert(mediaVariants).values({
+        key: part.key,
+        mediaId,
+        role,
+        width: part.width,
+        height: part.height,
+        format: part.format,
+        bytes: head?.size ?? 0,
+        watermarked: recorded !== null,
+        watermarkText: recorded,
+      });
+    }),
+    db.delete(mediaUploads).where(eq(mediaUploads.id, uploadId)),
+    audit(
+      db,
+      'media',
+      actor,
+      'media.remake',
+      mediaId,
+      { watermark: text, files: heads.length },
+      at,
+    ),
+  ]);
+  await Promise.allSettled(old.map((o) => buckets.MEDIA_PUBLIC.delete(o.key)));
+  return { mediaId, replaced: old.length };
 }

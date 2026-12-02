@@ -350,12 +350,20 @@ function init(root: HTMLElement): void {
           'public',
           (p) => progress('Making the web version', p),
           (c) => (cancel = c),
+          { watermark: root.dataset['watermark'] || null },
         );
         if (stopped) throw new VideoError('cancelled');
         cancel = null;
         progress('Making the poster', 0);
         const frame = await posterFrame(s, posterTime);
-        const posterFiles = await processPoster(frame, pub.info.width, pub.info.height, encodeWebp);
+        const posterFiles = await processPoster(
+          frame,
+          pub.info.width,
+          pub.info.height,
+          encodeWebp,
+          () => {},
+          root.dataset['watermark'] || null,
+        );
 
         progress('Starting the upload', 0);
         const began = (await request(
@@ -408,7 +416,16 @@ function init(root: HTMLElement): void {
           );
         }
         progress('Attaching the video to the item', 1);
-        await request('POST', `${base}/finalize`, JSON.stringify({}), 'application/json');
+        await request(
+          'POST',
+          `${base}/finalize`,
+          JSON.stringify({
+            watermark: root.dataset['watermark'] || null,
+            // The poster's time in the (trimmed) master, so it can be made again (D-100).
+            posterTimeS: Math.min(Math.max(posterTime - pick.start, 0), pick.end - pick.start),
+          }),
+          'application/json',
+        );
         say('Video added.', 'ok');
         window.location.reload();
       } catch (err) {

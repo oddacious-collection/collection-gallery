@@ -11,10 +11,17 @@ import {
   SLIDESHOW_MAX_SECONDS,
   SLIDESHOW_MIN_SECONDS,
   getSettings,
+  watermarkStatus,
 } from '@cg/core/admin';
 import Admin from '../layouts/Admin.astro';
+import { watermarkDefaults } from '../lib/watermark.ts';
 
 const s = await getSettings(env.DB, { ownerName: env.OWNER_NAME });
+// Photos and videos whose public files carry a different watermark (D-100).
+const wm = await watermarkStatus(env.DB, watermarkDefaults());
+const outOfDate = wm.photos.length + wm.videos.length;
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const outOfDateText = `${count(wm.photos.length, 'photo')} and ${count(wm.videos.length, 'video')} need the current watermark.`;
 ---
 
 <Admin title="Settings · Admin">
@@ -75,6 +82,15 @@ const s = await getSettings(env.DB, { ownerName: env.OWNER_NAME });
       <code>{'{owner}'}</code> becomes your pen name and <code>{'{domain}'}</code> the site's
       address. Changing it means re-making the public photos and videos, which the admin does for
       you.
+    </p>
+    <p class={outOfDate > 0 ? 'warning' : 'hint'}>
+      {outOfDate > 0 ? (
+        <>
+          {outOfDateText} <a href="/tools/watermark">Re-make them</a>
+        </>
+      ) : (
+        'Every public photo and video carries the current watermark.'
+      )}
     </p>
 
     <h2>Slideshow</h2>

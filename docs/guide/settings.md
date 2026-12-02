@@ -21,7 +21,9 @@ Each public item shows its licence and a credit line under its photos, for examp
 - **Put a small watermark on public photos and videos**: on or off for the whole site. An item can still turn it on or off for itself (in its Details card).
 - **Watermark text**: "{owner}" becomes your pen name and "{domain}" the site's address.
 
-The watermark is drawn into the public copies of your photos (800 pixels wide and up) and videos; your originals never change. After you change the text or switch it on or off, the admin re-makes the public copies.
+The watermark is white text on a faint dark band in the bottom-right corner, drawn into the public copies of your photos (800 pixels and up, and the picture shown when someone shares a link) and of your videos (every frame, and the poster). Your originals never change, and new photos and videos get it as you add them.
+
+After you change the text, switch it on or off, or change your pen name, the line under the watermark settings says how many photos and videos need the new watermark. **Re-make them** opens a page that does it in this browser, one at a time: keep the tab open on a computer. Photos take a few seconds each; a video takes about as long as it plays, or a little longer. Stopping is safe: starting again carries on with what's left, and the old copies stay on the site until each new one is ready.
 
 ## Slideshow
 

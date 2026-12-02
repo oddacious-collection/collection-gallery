@@ -68,3 +68,11 @@ export {
   type CaptionsErrorReason,
 } from './vtt.ts';
 export { encoderTuning, type EncoderTuning } from './encoders.ts';
+export {
+  WATERMARK_MIN_EDGE,
+  WATERMARK_STYLE,
+  WATERMARK_TEXT_MAX,
+  watermarkBox,
+  watermarkEligible,
+  type WatermarkBox,
+} from './watermark.ts';

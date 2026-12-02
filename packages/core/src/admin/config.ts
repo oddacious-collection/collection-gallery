@@ -8,6 +8,22 @@ export const AdminConfigSchema = z
     ADMIN_ORIGIN: Origin,
     PUBLIC_ORIGIN: Origin,
     OWNER_NAME: OwnerName,
+    /**
+     * The site's real domain (e.g. example.org), for the watermark's {domain}
+     * (MED-06): staging must still name the real site. Optional: without it, the
+     * public origin's host is used.
+     */
+    SITE_DOMAIN: z
+      .string()
+      .max(253)
+      .refine((v) => {
+        try {
+          return new URL(`https://${v}`).hostname === v && v.includes('.');
+        } catch {
+          return false;
+        }
+      }, 'must be a bare domain such as example.org')
+      .optional(),
     /** e.g. https://myteam.cloudflareaccess.com — also the JWT issuer. */
     ACCESS_TEAM_DOMAIN: z
       .string()
