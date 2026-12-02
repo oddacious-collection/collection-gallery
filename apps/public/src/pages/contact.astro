@@ -45,7 +45,13 @@ if (Astro.request.method === 'POST') {
         CONTACT_FROM: env.CONTACT_FROM ?? '',
       },
       raw,
-      { siteName: site.name },
+      {
+        siteName: site.name,
+        // The pass must come from this very site (staging's from staging,
+        // production's from production). Locally Cloudflare's test keys
+        // always name example.com, so the check is skipped there.
+        hostname: env.ENVIRONMENT === 'local' ? null : new URL(Astro.request.url).hostname,
+      },
     );
   }
   if (outcome.ok) return Astro.redirect('/contact?sent=1', 303);

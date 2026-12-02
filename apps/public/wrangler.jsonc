@@ -64,8 +64,9 @@
         "ENVIRONMENT": "staging",
         "PUBLIC_ORIGIN": "SET_AT_DEPLOY",
         "OWNER_NAME": "Oddacious",
-        // The owner's Turnstile widget's site key goes here once created (O-12);
-        // TURNSTILE_SECRET and CONTACT_TO are Worker secrets.
+        // The owner's Turnstile widget (O-12): the site key is public; the
+        // secret, TURNSTILE_SECRET, and CONTACT_TO are Worker secrets.
+        "TURNSTILE_SITE_KEY": "0x4AAAAAAGdILHqNS7QJGxU6",
         "CONTACT_FROM": "oddacious@oddacioustreasures.com",
       },
       "d1_databases": [

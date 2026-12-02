@@ -201,11 +201,39 @@ describe('the inbox (CON-06)', () => {
   it('Turnstile: an empty token never reaches the network', async () => {
     let called = false;
     expect(
-      await verifyTurnstile('', SECRET, async () => {
+      await verifyTurnstile('', SECRET, 'gallery.example', async () => {
         called = true;
         return pass();
       }),
     ).toBe(false);
     expect(called).toBe(false);
+  });
+
+  it('Turnstile: a pass earned on another site is refused', async () => {
+    const answer = (hostname: string) => async () =>
+      new Response(JSON.stringify({ success: true, hostname }));
+    expect(await verifyTurnstile('t', SECRET, 'gallery.example', answer('gallery.example'))).toBe(
+      true,
+    );
+    expect(await verifyTurnstile('t', SECRET, 'Gallery.Example', answer('gallery.example'))).toBe(
+      true,
+    );
+    expect(
+      await verifyTurnstile('t', SECRET, 'gallery.example', answer('staging.gallery.example')),
+    ).toBe(false);
+    // No hostname in the answer at all: refused too.
+    expect(await verifyTurnstile('t', SECRET, 'gallery.example', pass)).toBe(false);
+    // Null (local development only) skips the hostname check.
+    expect(await verifyTurnstile('t', SECRET, null, answer('example.com'))).toBe(true);
+
+    const { e, sent } = fakeEnv();
+    const now = new Date();
+    const out = await handleContact(e, await form({ email: 'elsewhere@example.net' }, now), {
+      now,
+      fetcher: answer('other.example'),
+      hostname: 'gallery.example',
+    });
+    expect(out).toEqual({ ok: false, reason: 'bot' });
+    expect(sent).toHaveLength(0);
   });
 });

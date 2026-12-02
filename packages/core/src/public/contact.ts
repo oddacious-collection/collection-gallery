@@ -7,7 +7,8 @@
  *
  * Spam controls (CON-03), cheapest first: a honeypot field; a signed time
  * token (the form must be open at least MIN_FILL_SECONDS, and is valid for
- * MAX_FORM_AGE_SECONDS); Cloudflare Turnstile, verified here; a per-visitor
+ * MAX_FORM_AGE_SECONDS); Cloudflare Turnstile, verified here, including that
+ * the pass was earned on this site's own hostname; a per-visitor
  * burst limit (the caller's rate-limit binding; nothing is stored); a daily
  * circuit breaker (only DAILY_NOTIFY messages a day reach the owner's
  * mailbox; past DAILY_STORE nothing more is accepted that day).
@@ -134,10 +135,18 @@ export async function formTimeOk(
 
 export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 
-/** Asks Cloudflare whether a Turnstile token is genuine (single use, fresh). */
+/**
+ * Asks Cloudflare whether a Turnstile token is genuine (single use, fresh)
+ * and, unless `hostname` is null, that it was earned on that hostname: one
+ * widget may list several sites (staging and production), and a pass from
+ * one must not be spent on another (Cloudflare's guidance). Null is for
+ * local development only, where Cloudflare's test keys always answer
+ * "example.com".
+ */
 export async function verifyTurnstile(
   token: string,
   secret: string,
+  hostname: string | null,
   fetcher: Fetcher = (u, i) => fetch(u, i),
 ): Promise<boolean> {
   if (!token) return false;
@@ -147,8 +156,9 @@ export async function verifyTurnstile(
   try {
     const res = await fetcher(TURNSTILE_VERIFY, { method: 'POST', body });
     if (!res.ok) return false;
-    const data = (await res.json()) as { success?: unknown };
-    return data.success === true;
+    const data = (await res.json()) as { success?: unknown; hostname?: unknown };
+    if (data.success !== true) return false;
+    return hostname === null || data.hostname === hostname.toLowerCase();
   } catch {
     return false;
   }
@@ -186,7 +196,13 @@ async function receivedToday(d1: D1Database, now: Date): Promise<number> {
 export async function handleContact(
   env: ContactEnv,
   raw: Record<string, unknown>,
-  opts: { now?: Date; fetcher?: Fetcher; siteName?: string } = {},
+  opts: {
+    now?: Date;
+    fetcher?: Fetcher;
+    siteName?: string;
+    /** The hostname the form is served on; null skips that check (local only). */
+    hostname?: string | null;
+  } = {},
 ): Promise<ContactOutcome> {
   const now = opts.now ?? new Date();
   const parsed = ContactForm.safeParse(raw);
@@ -200,7 +216,13 @@ export async function handleContact(
     const age = now.getTime() / 1000 - Number(t ?? 0);
     return { ok: false, reason: age < MIN_FILL_SECONDS && age >= 0 ? 'too_fast' : 'expired' };
   }
-  if (!(await verifyTurnstile(f['cf-turnstile-response'], env.TURNSTILE_SECRET, opts.fetcher))) {
+  const passed = await verifyTurnstile(
+    f['cf-turnstile-response'],
+    env.TURNSTILE_SECRET,
+    opts.hostname ?? null,
+    opts.fetcher,
+  );
+  if (!passed) {
     return { ok: false, reason: 'bot' };
   }
   const today = await receivedToday(env.DB, now);
