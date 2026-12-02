@@ -397,3 +397,99 @@ document.addEventListener('click', (event) => {
   const parentId = list.dataset['parentId'] || null;
   void send(button, '/api/categories', 'PUT', { parentId, order });
 });
+
+// ------------------------------------------------------------------ drag and drop (D-86)
+//
+// On a computer (a precise pointer, no touch) photos and categories can also
+// be dragged into a new order; the ↑/↓ buttons stay, and they are the way to
+// do it with a keyboard or on a phone (D-50). A row only moves among its
+// siblings; on drop the new order is saved exactly as the buttons save it.
+
+const mouseOnly = window.matchMedia('(pointer: fine)').matches && navigator.maxTouchPoints === 0;
+
+type DragKind = 'photos' | 'categories';
+function dragKind(list: HTMLElement | null): DragKind | null {
+  if (!list) return null;
+  if (list.dataset['itemId'] && list.querySelector(':scope > [data-media-id]')) return 'photos';
+  if (list.dataset['parentId'] !== undefined && list.querySelector(':scope > [data-category-id]')) {
+    return 'categories';
+  }
+  return null;
+}
+
+function rowsOf(list: HTMLElement, kind: DragKind): HTMLElement[] {
+  const attr = kind === 'photos' ? 'data-media-id' : 'data-category-id';
+  return Array.from(list.children).filter(
+    (c): c is HTMLElement => c instanceof HTMLElement && c.hasAttribute(attr),
+  );
+}
+
+function saveOrder(list: HTMLElement, kind: DragKind, row: HTMLElement): void {
+  if (kind === 'photos') {
+    const order = rowsOf(list, kind).map((r) => r.dataset['mediaId'] ?? '');
+    const itemId = list.dataset['itemId'] ?? '';
+    void send(row, `/api/items/${encodeURIComponent(itemId)}/media/order`, 'PUT', { order });
+  } else {
+    const order = rowsOf(list, kind).map((r) => r.dataset['categoryId'] ?? '');
+    const parentId = list.dataset['parentId'] || null;
+    void send(row, '/api/categories', 'PUT', { parentId, order });
+  }
+}
+
+if (mouseOnly) {
+  let dragged: HTMLElement | null = null;
+  let startOrder = '';
+  for (const list of Array.from(document.querySelectorAll<HTMLElement>('ul, ol'))) {
+    const kind = dragKind(list);
+    if (!kind) continue;
+    list.classList.add('drag-list');
+    for (const row of rowsOf(list, kind)) {
+      row.draggable = true;
+      row.title = 'Drag to reorder (or use the ↑/↓ buttons)';
+    }
+  }
+  document.addEventListener('dragstart', (e) => {
+    const row =
+      e.target instanceof HTMLElement ? e.target.closest<HTMLElement>('[draggable="true"]') : null;
+    const list = row?.parentElement ?? null;
+    const kind = dragKind(list);
+    if (!row || !list || !kind) return;
+    dragged = row;
+    startOrder = rowsOf(list, kind)
+      .map((r) => r.dataset['mediaId'] ?? r.dataset['categoryId'])
+      .join();
+    row.classList.add('dragging');
+    e.dataTransfer?.setData('text/plain', '');
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+  });
+  document.addEventListener('dragover', (e) => {
+    if (!dragged) return;
+    const over =
+      e.target instanceof HTMLElement ? e.target.closest<HTMLElement>('[draggable="true"]') : null;
+    // Siblings only: never into another list or level.
+    if (!over || over === dragged || over.parentElement !== dragged.parentElement) return;
+    e.preventDefault();
+    const box = over.getBoundingClientRect();
+    const horizontal = getComputedStyle(over.parentElement ?? over).display.includes('grid');
+    const after = horizontal
+      ? e.clientX > box.left + box.width / 2
+      : e.clientY > box.top + box.height / 2;
+    over.parentElement?.insertBefore(dragged, after ? over.nextSibling : over);
+  });
+  document.addEventListener('drop', (e) => {
+    if (dragged) e.preventDefault();
+  });
+  document.addEventListener('dragend', () => {
+    const row = dragged;
+    dragged = null;
+    if (!row) return;
+    row.classList.remove('dragging');
+    const list = row.parentElement;
+    const kind = dragKind(list);
+    if (!list || !kind) return;
+    const now = rowsOf(list, kind)
+      .map((r) => r.dataset['mediaId'] ?? r.dataset['categoryId'])
+      .join();
+    if (now !== startOrder) saveOrder(list, kind, row);
+  });
+}

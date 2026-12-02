@@ -960,3 +960,13 @@ a.button-link:hover {
 .archive-parts > li {
   margin: 0.6rem 0;
 }
+
+/* Drag and drop (D-86): mouse only; the ↑/↓ buttons stay. */
+.drag-list > [draggable='true'] {
+  cursor: grab;
+}
+
+.drag-list > .dragging {
+  opacity: 0.45;
+  outline: 2px dashed var(--line-strong, #888);
+}
