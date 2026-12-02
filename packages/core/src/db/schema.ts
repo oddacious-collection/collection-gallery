@@ -450,6 +450,24 @@ export const categoryFields = sqliteTable(
 );
 
 /**
+ * Tags a category suggests for its items and its subcategories' items
+ * (D-91): one-click buttons in the item editor, never applied on their own.
+ * Stored by name like hashtag rules, so a suggestion needs no tag row until
+ * it is first used; renames and combines update it. Admin-only.
+ */
+export const categoryTagSuggestions = sqliteTable(
+  'category_tag_suggestions',
+  {
+    categoryId: text('category_id')
+      .notNull()
+      .references(() => categories.id, { onDelete: 'cascade' }),
+    tagName: text('tag_name').notNull(),
+    position: integer('position').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.categoryId, t.tagName] })],
+);
+
+/**
  * One row per value; a single-value field uses position 0 only. Values are
  * stored as text in a canonical form: numbers as plain decimals, dates as
  * YYYY, YYYY-MM or YYYY-MM-DD, yes/no as 1 or 0.

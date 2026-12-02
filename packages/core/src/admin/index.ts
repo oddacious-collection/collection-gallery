@@ -21,6 +21,7 @@ export * from './items.ts';
 export * from './categories.ts';
 export * from './fields.ts';
 export * from './tags.ts';
+export * from './category-tags.ts';
 export * from './item-list.ts';
 export * from './wishlist.ts';
 export * from './purge.ts';

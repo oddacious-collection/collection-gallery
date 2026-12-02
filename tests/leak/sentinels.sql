@@ -74,6 +74,11 @@ INSERT OR IGNORE INTO tags (id, name, slug, created_at, deleted_at) VALUES
 INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES
   ('01SENTP0000000000000000001', '01SENTG0000000000000000003');
 
+-- D-91: a tag suggestion on the PUBLIC test category (admin-only data). It's
+-- never used on an item, so no tag exists for it: it must appear nowhere.
+INSERT OR IGNORE INTO category_tag_suggestions (category_id, tag_name, position) VALUES
+  ('01SENTC0000000000000000001', 'SENTINEL-SQL-CATEGORY-TAG-SUGGESTION', 0);
+
 -- An old slug of a private item must 404 (never redirect); one of a public item redirects.
 INSERT OR IGNORE INTO slug_redirects (old_slug, item_id, created_at) VALUES
   ('sentinel-sql-private-old-slug', '01SENTV0000000000000000001', '1901-02-03T04:05:06.000Z'),

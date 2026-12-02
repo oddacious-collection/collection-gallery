@@ -10,7 +10,16 @@ While you type, existing tags that match appear as buttons under the box: click 
 
 Tag names are words in Latin-alphabet languages: letters (accents are fine), digits, spaces, hyphens, apostrophes, ampersands, full stops, slashes, brackets and plus signs. Emoji and other scripts are refused with a message, never dropped silently.
 
-Imported Instagram drafts also show their old hashtags as one-click suggestions. See [Instagram import and review](import.md).
+If the item's categories suggest tags, they appear as one-click buttons under the box; see below. Imported Instagram drafts also show their old hashtags as one-click suggestions. See [Instagram import and review](import.md).
+
+## Suggested tags for a category
+
+On **Categories**, a category's **Fields & tags** page has a **Suggested tags** box. Type the tags that suit most of its items, separated by commas, and save. Then every item in that category, or in one of its subcategories, shows them under its Tags box as buttons: one click adds the tag and saves. In the review queue the buttons follow the categories you tick.
+
+- A subcategory also shows its parent categories' suggestions.
+- A suggestion doesn't create a tag: the tag appears on the Tags page once it's on an item.
+- Renaming or combining a tag updates suggestions. A tag in the trash isn't suggested until you restore it. Deleting a tag for good also removes it from suggestions.
+- To give **every** item in a category a tag at once, use the Items list instead: filter by the category, tick **Select all on this page**, and choose **Add tag**.
 
 ## The Tags page
 

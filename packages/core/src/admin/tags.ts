@@ -16,7 +16,13 @@
  */
 import { and, asc, eq, isNotNull, lt, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
-import { hashtagRules, itemTags, tagRedirects, tags } from '../db/schema.ts';
+import {
+  categoryTagSuggestions,
+  hashtagRules,
+  itemTags,
+  tagRedirects,
+  tags,
+} from '../db/schema.ts';
 import { slugify } from '../slug.ts';
 import { audit, run, type Db, type Op } from './db-util.ts';
 import { DomainError } from './domain-error.ts';
@@ -71,6 +77,37 @@ function ruleOps(db: Db, from: string, to: string, at: string): Op[] {
       .set({ tagName: to, updatedAt: at })
       .where(sql`lower(${hashtagRules.tagName}) = lower(${from})`),
   ];
+}
+
+/**
+ * Category tag suggestions (D-91) naming `from` (any case) name `to`
+ * instead; a category that suggests both keeps one.
+ */
+function suggestionOps(db: Db, from: string, to: string): Op[] {
+  const s = categoryTagSuggestions;
+  const ops: Op[] = [];
+  if (from.toLowerCase() !== to.toLowerCase()) {
+    ops.push(
+      db
+        .delete(s)
+        .where(
+          sql`lower(${s.tagName}) = lower(${from}) AND ${s.categoryId} IN (SELECT category_id FROM category_tag_suggestions WHERE lower(tag_name) = lower(${to}))`,
+        ),
+    );
+  }
+  ops.push(
+    db
+      .update(s)
+      .set({ tagName: to })
+      .where(sql`lower(${s.tagName}) = lower(${from})`),
+  );
+  return ops;
+}
+
+/** Deleting a tag for good also takes it off category suggestions (D-91). */
+function dropSuggestionOps(db: Db, name: string): Op[] {
+  const s = categoryTagSuggestions;
+  return [db.delete(s).where(sql`lower(${s.tagName}) = lower(${name})`)];
 }
 
 /** Old addresses of `fromId` (and `oldSlug` itself) point at `toId`. */
@@ -138,6 +175,7 @@ export async function renameTag(
   ops.push(
     db.update(tags).set({ name, slug }).where(eq(tags.id, tagId)),
     ...ruleOps(db, current.name, name, at),
+    ...suggestionOps(db, current.name, name),
     audit(db, 'tag', actor, 'tag.rename', tagId, { from: current.name, to: name }, at),
     ...reindexItemsByTagOps(db, tagId),
   );
@@ -257,6 +295,7 @@ export async function mergeTags(
   await run(db, [
     ...redirectOps(db, from.slug, fromId, intoId, at),
     ...ruleOps(db, from.name, into.name, at),
+    ...suggestionOps(db, from.name, into.name),
     db.delete(tags).where(eq(tags.id, fromId)),
     audit(db, 'tag', actor, 'tag.merge', fromId, { from: from.name, into: into.name, changed }, at),
   ]);
@@ -284,6 +323,7 @@ export async function trashTag(
     // Unused: nothing to keep, so no trash (and its name is free at once).
     await run(db, [
       db.delete(tags).where(eq(tags.id, tagId)),
+      ...dropSuggestionOps(db, row.name),
       audit(db, 'tag', actor, 'tag.purge', tagId, { name: row.name, reason: 'unused' }, at),
     ]);
     return 0;
@@ -325,6 +365,7 @@ export async function purgeTagNow(
   if (row.deletedAt === null) throw new DomainError('conflict', { reasons: ['not_in_trash'] });
   await run(db, [
     db.delete(tags).where(eq(tags.id, tagId)),
+    ...dropSuggestionOps(db, row.name),
     audit(db, 'tag', actor, 'tag.purge', tagId, { name: row.name }, now.toISOString()),
   ]);
 }
@@ -347,6 +388,7 @@ export async function purgeExpiredTagTrash(
   if (old.length === 0) return 0;
   await run(db, [
     ...old.map((t) => db.delete(tags).where(eq(tags.id, t.id))),
+    ...old.flatMap((t) => dropSuggestionOps(db, t.name)),
     ...old.map((t) => audit(db, 'tag', TAG_PURGE_ACTOR, 'tag.purge', t.id, { name: t.name }, at)),
   ]);
   return old.length;

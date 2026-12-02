@@ -169,3 +169,30 @@ test('item tags: suggestions while typing and "Did you mean…?"', async ({ page
   await expect(box).toHaveValue('Meteorites, Iron');
   await expect(p.locator('[data-tag-hints] button')).toHaveCount(0);
 });
+
+const REVIEW_PAGE = `
+<form data-review="ITEM1" data-filter="all">
+  <fieldset><legend>Categories</legend>
+    <label><input type="checkbox" name="categoryIds" value="C1" /> Meteorites</label>
+    <label><input type="checkbox" name="categoryIds" value="C2" /> Books</label>
+  </fieldset>
+  <label for="review-tags">Tags, separated by commas</label>
+  <input id="review-tags" name="tags" type="text" value="" />
+  <div data-category-tags='{"C1":["Fusion crust","Iron"],"C2":["Iron","Signed"]}'></div>
+  <p data-review-message role="status"></p>
+</form>`;
+
+test('review queue: the ticked categories suggest tags (D-91)', async ({ page: p }) => {
+  await harness(p, 'data-category-tags', REVIEW_PAGE);
+  const offered = p.locator('[data-category-tags] button:visible');
+  await expect(offered).toHaveCount(0);
+  await p.getByLabel('Meteorites').check();
+  await expect(offered).toHaveText(['+ Fusion crust', '+ Iron']);
+  const box = p.getByLabel('Tags, separated by commas');
+  await box.fill('iron');
+  await expect(offered).toHaveText(['+ Fusion crust']);
+  await p.getByRole('button', { name: '+ Fusion crust' }).click();
+  await expect(box).toHaveValue('iron, Fusion crust');
+  await p.getByLabel('Books').check();
+  await expect(offered).toHaveText(['+ Signed']);
+});

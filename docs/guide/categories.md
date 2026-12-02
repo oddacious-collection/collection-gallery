@@ -18,9 +18,14 @@ On the **Categories** page:
 - **↑ / ↓** change the order among its neighbours. On a computer you can also drag categories with the mouse.
 - **Delete** works only for an empty category.
 
-## Fields for a category
+## Fields and suggested tags for a category
 
-Each category's **Fields** link chooses which of your fields its items get, and in what order. Subcategories get them too. See [Fields](fields.md).
+Each category's **Fields & tags** link opens a page with two parts:
+
+- **Fields**: which of your fields its items get, and in what order. Subcategories get them too. See [Fields](fields.md).
+- **Suggested tags**: tags that suit its items, separated by commas. Every item in the category, or in one of its subcategories, shows them as one-click buttons under its Tags box, in the item editor and in the review queue. Nothing is added to an item until you click one. See [Tags](tags.md#suggested-tags-for-a-category).
+
+A classification with a fixed list of answers, such as a meteorite's group (L, LL, H), usually works better as a **Choice list** field than as tags: every item gets a dropdown, spelling can't drift, and public choice fields become filters on the public site.
 
 ## On the public site
 

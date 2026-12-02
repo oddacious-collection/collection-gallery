@@ -85,6 +85,13 @@
       "when": 1796168402706,
       "tag": "0011_tag_trash",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796183535161,
+      "tag": "0012_category_tags",
+      "breakpoints": true
     }
   ]
 }

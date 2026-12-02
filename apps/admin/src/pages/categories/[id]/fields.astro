@@ -5,15 +5,28 @@
  * script of its own; ↑/↓ also work with a keyboard (D-86).
  */
 import { env } from 'cloudflare:workers';
-import { FIELD_TYPE_LABEL, categoryFieldIds, listCategoryTree, listFields } from '@cg/core/admin';
+import {
+  FIELD_TYPE_LABEL,
+  categoryFieldIds,
+  categoryTagNames,
+  inheritedTagNames,
+  listCategoryTree,
+  listFields,
+  listTags,
+} from '@cg/core/admin';
 import Admin from '../../../layouts/Admin.astro';
 
 const id = String(Astro.params['id']);
-const [tree, fields, picked] = await Promise.all([
+const [tree, fields, picked, suggested, inheritedTags, allTags] = await Promise.all([
   listCategoryTree(env.DB),
   listFields(env.DB),
   categoryFieldIds(env.DB, id),
+  categoryTagNames(env.DB, id),
+  inheritedTagNames(env.DB, id),
+  listTags(env.DB),
 ]);
+// Existing tag names, for suggestions and "Did you mean…?" while typing (scripts/item-tags.ts).
+const knownTags = JSON.stringify(allTags.filter((t) => t.deletedAt === null).map((t) => t.name));
 const category = tree.find((c) => c.id === id);
 if (!category) return new Response(null, { status: 404 });
 
@@ -47,11 +60,11 @@ const moved = (from: number, to: number) => {
 };
 ---
 
-<Admin title={`Fields for ${category.name} · Admin`}>
+<Admin title={`Fields and tags for ${category.name} · Admin`}>
   <p>
     <a href="/categories">← Categories</a>
   </p>
-  <h1>Fields for {category.name}</h1>
+  <h1>Fields and tags for {category.name}</h1>
   <p class="hint">
     Items in {category.name} and its subcategories get these fields. An item shows each field once,
     even if several of its categories pick it. Define new fields on the <a href="/fields">Fields</a>
@@ -167,4 +180,43 @@ const moved = (from: number, to: number) => {
       </ul>
     )}
   </section>
+
+  <section class="card" id="tags">
+    <h2>Suggested tags</h2>
+    <p class="hint">
+      Items in {category.name} and its subcategories show these as one-click buttons under their
+      Tags box. Nothing is added to an item until you click one there.
+    </p>
+    {inheritedTags.length > 0 && (
+      <ul>
+        {inheritedTags.map((a) => (
+          <li>
+            Already from {a.category}: {a.tags.join(', ')}
+          </li>
+        ))}
+      </ul>
+    )}
+    <form data-api={`/api/categories/${id}/tags`} data-method="PUT" data-label="Suggested tags">
+      <label for="suggested-tags">Tags, separated by commas</label>
+      <input
+        id="suggested-tags"
+        name="tags"
+        type="text"
+        data-type="list"
+        autocomplete="off"
+        aria-describedby="tag-hints"
+        data-known-tags={knownTags}
+        value={suggested.join(', ')}
+      />
+      <div id="tag-hints" data-tag-hints aria-live="polite"></div>
+      <p data-api-message role="status"></p>
+      <div class="actions">
+        <button type="submit">Save suggested tags</button>
+      </div>
+    </form>
+  </section>
 </Admin>
+
+<script>
+  import '../../../scripts/item-tags.ts';
+</script>
