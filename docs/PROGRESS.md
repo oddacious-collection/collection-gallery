@@ -1,8 +1,8 @@
 # Progress
 
-## Status: M2 and M3 exit tests passed on staging (2026-12-01); waiting for the owner's sign-off of both reviews, then the M5 kickoff. CI (CodeQL, gitleaks, ZAP) runs once GitHub is back. Deploys run from the owner's computer while GitHub is suspended (D-76).
+## Status: M2 and M3 signed off by the owner (2026-12-01); next is the M5 kickoff. CI (CodeQL, gitleaks, ZAP) runs once GitHub is back. Deploys run from the owner's computer while GitHub is suspended (D-76).
 
-## M3 Organization & discovery (kickoff approved 2026-12-01; building starts after the M2 review)
+## M3 Organization & discovery (signed off 2026-12-01)
 
 **Scope (§12):** PUB-02/03 layouts, filters and sorts; ADM-07 to ADM-12 (tags, custom fields, bulk, admin filters, wishlist, parting); PUB-09/10 Surprise me and shuffle. **Exit criteria:** all ACs pass; the leak suite covers the new fields.
 
@@ -29,7 +29,7 @@
 11. [x] Desktop drag-and-drop for categories and photos (D-86; 2026-12-01); the buttons stay as the keyboard path.
 12. [x] Tests (2026-12-01; built step by step): every AC as an automated test where feasible; e2e and axe for the new views, filters and admin screens; the leak suite covers every new field, list, filter option, tag-list entry and shuffle order (exit criterion).
 13. [x] Documentation (D-88, owner request 2026-12-01; done 2026-12-01): the owner's handbook in `docs/guide/` (plain-language how-tos for everything in the admin), shown in the admin under **Help** with contents, links and a search box; M3 features documented with each step, then one pass for M1, M2 and M4. Plus a maintainer guide in the repo (how it fits together, run/test/deploy including D-76, an index of runbooks and decisions).
-14. [x] Owner exit test on staging (2026-12-01: fields, filters, views, shuffle, bulk, tags; the tag test led to D-90–D-92 and the forms fix); M3 review below, awaiting sign-off.
+14. [x] Owner exit test on staging (2026-12-01: fields, filters, views, shuffle, bulk, tags; the tag test led to D-90–D-92 and the forms fix); M3 review below, signed off 2026-12-01.
 
 **Step 2 notes (2026-12-01):** migration 0009 is hand-written: D1 enforces foreign keys during migrations and dropping `field_definitions` would cascade into the values, so both tables are copied aside, dropped dependent-first and rebuilt. Tried on old-style data (two categories with the same field key): every field, pick and value kept, the clashing key got the field id appended, `foreign_key_check` clean. Values now RESTRICT deleting their field (D-78 in the database). Revision snapshots stay version 1 with optional `notes` and `fieldValues`, so older revisions still load; restoring one from before M3 leaves notes and values alone. Notes are in the item editor (Private records), revisions and the spreadsheet (`notes` column). Leak sentinels: a notes marker, an admin field with two values, a retired public field and a public field the item's categories don't pick. Owner override (2026-12-01): M3 started before the M2 exit test, which can run any time.
 
@@ -55,7 +55,7 @@
 
 **Step 13 notes (2026-12-01):** the owner's handbook is 14 pages in `docs/guide/` (all milestones so far, not just M3), shown in the admin under **Help** (`/help`: contents and a search box; `/help/{page}`), rendered with the restricted Markdown renderer, which gained an optional `linkBase` so links between pages work (public text passes none). Pages link as `page.md`, which works on GitHub and in the app. `scripts/check-help.ts` (part of `npm run lint`) fails on a missing title, a broken link, a page missing from the contents, or Markdown the renderer can't show. The maintainer guide is `docs/MAINTAINING.md`.
 
-### M3 review summary (2026-12-01; exit test passed, awaiting the owner's sign-off)
+### M3 review summary (2026-12-01; exit test passed; signed off by the owner)
 
 **Built (steps 2–13), all on staging (deployed from the owner's computer, D-76), each deploy smoke-tested and leak-crawled:**
 
@@ -76,7 +76,7 @@
 
 **Owner exit test:** passed 2026-12-01. **Still open:** the M2 exit test (re-run the import for the videos, CSV round trip, archive), and CI (CodeQL, gitleaks, ZAP) once GitHub is back. **Next:** the owner signs off M3, then the M5 kickoff (M4 is done); D-93 adds search-engine work to M5.
 
-## M2 Import / export (exit test passed 2026-12-01; awaiting sign-off)
+## M2 Import / export (signed off 2026-12-01)
 
 Kickoff approved 2026-11-27 with the recommended answers (D-69 to D-72): import into staging now and move to production at M7 with the restore tooling; the import runs in the admin on the owner's desktop, resumable and idempotent; videos over 120 s imported as their first 120 s and flagged; Instagram's downsized photos imported as they are; Claude drafts the import plan file (reading the remaining captions with the stop-and-ask rule) and the owner reviews it. D-42 and D-62 settled the caption, hashtag, title and review rules earlier.
 
@@ -141,7 +141,7 @@ The suspension also locked the owner out of admin and all of staging, because Gi
 - [ ] Run the import from the desktop on staging (step 9), then the exit test.
 - [ ] Add Google as a second Access login method (D-74, `docs/runbooks/access-setup.md`), so staging can be reached while GitHub is suspended. Postponed by the owner (2026-11-29).
 
-### M2 review summary (2026-12-01: exit test passed on staging; awaiting sign-off)
+### M2 review summary (2026-12-01: exit test passed on staging; signed off by the owner)
 
 **Where it stands:** all the code is done, reviewed and on staging (deployed from the owner's computer, D-76; Google login, D-74). All three exit criteria are met on staging (2026-12-01). Only CI (CodeQL, gitleaks, ZAP) waits for GitHub.
 
