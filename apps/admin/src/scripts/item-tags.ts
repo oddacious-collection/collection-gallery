@@ -1,12 +1,16 @@
 /**
- * The item editor's Tags box (D-90): while typing, existing tags that match
- * the word being typed are offered as buttons; a tag that would be new but
- * looks like an existing one (meteorite / meteorites, one letter off) gets a
- * "Did you mean…?" button. Clicking one only changes the box; Save tags saves.
- * Elements are built with textContent (Trusted Types, no inline styles).
+ * Tag boxes (D-90, D-92): the item editor's Tags box and a category's
+ * suggested tags. Each is an input
+ * with `data-known-tags` (the existing tag names, JSON) whose
+ * `aria-describedby` names the element that holds its hint buttons.
+ *
+ * - While typing, existing tags matching the word being typed are offered.
+ * - A tag that would be new but looks like an existing one (meteorite /
+ *   meteorites, one letter off) gets a "Did you mean…?" button.
+ *
+ * Every list is A–Z (D-92). Clicking only changes the box: the form's own
+ * Save button saves. Built with textContent (Trusted Types, no inline styles).
  */
-const input = document.querySelector('input[data-known-tags]') as HTMLInputElement | null;
-const hints = document.querySelector('[data-tag-hints]') as HTMLElement | null;
 
 /** The server matches tags by their address (slug), so compare those. */
 const key = (s: string) =>
@@ -16,6 +20,11 @@ const key = (s: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
+
+/** The tag order (D-92), same options as packages/core/src/tag-order.ts. */
+const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
+const az = (list: string[]) =>
+  [...list].sort((a, b) => collator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0));
 
 /** Edit distance, stopping early once it passes 1. */
 function withinOne(a: string, b: string): boolean {
@@ -49,19 +58,23 @@ export function nearTag(typed: string, known: string): boolean {
   return Math.min(a.length, b.length) >= 4 && withinOne(a, b);
 }
 
-if (input && hints) {
-  let known: string[] = [];
+const parseList = (raw: string | undefined): string[] => {
   try {
-    known = JSON.parse(input.dataset['knownTags'] ?? '[]') as string[];
+    const v = JSON.parse(raw ?? '[]') as unknown;
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
   } catch {
-    known = [];
+    return [];
   }
+};
+
+function attach(input: HTMLInputElement, hints: HTMLElement): void {
+  const known = az(parseList(input.dataset['knownTags']));
   const knownKeys = new Set(known.map(key));
   const tokens = () => input.value.split(',').map((s) => s.trim());
 
   const setTokens = (list: string[]) => {
     input.value = list.filter(Boolean).join(', ');
-    // Marks the Tags section unsaved, like typing does.
+    // Marks the section unsaved, like typing does.
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.focus();
   };
@@ -94,14 +107,15 @@ if (input && hints) {
     const last = list[list.length - 1] ?? '';
     const lastKey = key(last);
 
-    // 1. Existing tags matching the word being typed.
+    // 1. Existing tags matching the word being typed: those starting with it
+    //    are picked first, then the 8 picked are shown A–Z.
     let offered = false;
     if (lastKey && !knownKeys.has(lastKey)) {
-      const matches = known
-        .filter((t) => !chosen.has(key(t)) && key(t).includes(lastKey))
-        // Tags that start with what's typed come first.
-        .sort((x, y) => Number(!key(x).startsWith(lastKey)) - Number(!key(y).startsWith(lastKey)))
-        .slice(0, 6);
+      const starts = known.filter((t) => !chosen.has(key(t)) && key(t).startsWith(lastKey));
+      const inside = known.filter(
+        (t) => !chosen.has(key(t)) && !key(t).startsWith(lastKey) && key(t).includes(lastKey),
+      );
+      const matches = az([...starts, ...inside].slice(0, 8));
       if (matches.length > 0) {
         offered = true;
         row(
@@ -130,4 +144,10 @@ if (input && hints) {
 
   input.addEventListener('input', render);
   input.addEventListener('focus', render);
+}
+
+for (const el of Array.from(document.querySelectorAll('input[data-known-tags]'))) {
+  const input = el as HTMLInputElement;
+  const hints = document.getElementById(input.getAttribute('aria-describedby') ?? '');
+  if (hints) attach(input, hints);
 }

@@ -28,6 +28,7 @@ import {
   tags,
 } from '../db/schema.ts';
 import { ulid } from '../ids.ts';
+import { sortTagNames } from '../tag-order.ts';
 import { slugify, uniqueSlug } from '../slug.ts';
 import { audit, run, type Db, type Op } from './db-util.ts';
 import { DomainError } from './domain-error.ts';
@@ -302,12 +303,11 @@ export async function getItem(d1: D1Database, id: string): Promise<AdminItem> {
         .select({ name: tags.name })
         .from(tags)
         .where(and(inArray(tags.id, rel.tagIds), isNull(tags.deletedAt)))
-        .orderBy(tags.name)
     : [];
   return {
     ...row,
     categoryIds: rel.categoryIds,
-    tagNames: tagRows.map((t) => t.name),
+    tagNames: sortTagNames(tagRows.map((t) => t.name)), // D-92
     mediaCount: rel.mediaIds.length,
   };
 }

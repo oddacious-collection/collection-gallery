@@ -46,8 +46,8 @@ const TAGS_PAGE = `
 const ITEM_PAGE = `
 <form>
   <label for="tags">Tags, separated by commas</label>
-  <input id="tags" name="tags" type="text" data-known-tags='["Meteorites","Iron","Pallasite"]' />
-  <div data-tag-hints></div>
+  <input id="tags" name="tags" type="text" aria-describedby="hints" data-known-tags='["Meteorites","Iron","Pallasite"]' />
+  <div id="hints" data-tag-hints></div>
 </form>`;
 
 type Patch = { name: string; combine?: boolean };
@@ -156,7 +156,7 @@ test('Find a tag hides rows that do not match', async ({ page: p }) => {
 });
 
 test('item tags: suggestions while typing and "Did you mean…?"', async ({ page: p }) => {
-  await harness(p, 'data-tag-hints', ITEM_PAGE);
+  await harness(p, 'data-known-tags', ITEM_PAGE);
   const box = p.getByLabel('Tags, separated by commas');
   await box.fill('meteorit');
   // A match for the word being typed is offered (once, not also as "Did you mean").
@@ -195,4 +195,42 @@ test('review queue: the ticked categories suggest tags (D-91)', async ({ page: p
   await expect(box).toHaveValue('iron, Fusion crust');
   await p.getByLabel('Books').check();
   await expect(offered).toHaveText(['+ Signed']);
+});
+
+const BULK_PAGE = `
+<div data-bulk data-bulk-max="50">
+  <label><input type="checkbox" data-bulk-all /> Select all</label>
+  <span data-bulk-count></span>
+  <label for="bulk-action">Action</label>
+  <select id="bulk-action" data-bulk-action disabled>
+    <option value="">Choose an action…</option>
+    <option value="add-tag">Add a tag…</option>
+    <option value="remove-tag">Remove a tag…</option>
+  </select>
+  <input id="bulk-tag" data-bulk-value="tag" type="text" list="bulk-tags"
+    data-all-tags='["Iron","achondrite","Pallasite"]' hidden />
+  <datalist id="bulk-tags"></datalist>
+  <button type="button" data-bulk-apply disabled>Apply</button>
+  <p data-bulk-message role="status"></p>
+</div>
+<ul>
+  <li><input type="checkbox" data-bulk-pick value="A" data-tags='["iron","Olivine"]' aria-label="Select A" /></li>
+  <li><input type="checkbox" data-bulk-pick value="B" data-tags='["Fusion crust"]' aria-label="Select B" /></li>
+</ul>`;
+
+test('bulk tag dropdown: every tag to add; only the ticked items’ tags to remove', async ({
+  page: p,
+}) => {
+  await harness(p, 'data-bulk-pick', BULK_PAGE);
+  const options = () =>
+    p
+      .locator('#bulk-tags option')
+      .evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+  await p.getByLabel('Select A', { exact: true }).check();
+  await p.getByLabel('Action').selectOption('add-tag');
+  await expect.poll(options).toEqual(['achondrite', 'Iron', 'Pallasite']);
+  await p.getByLabel('Action').selectOption('remove-tag');
+  await expect.poll(options).toEqual(['iron', 'Olivine']);
+  await p.getByLabel('Select B', { exact: true }).check();
+  await expect.poll(options).toEqual(['Fusion crust', 'iron', 'Olivine']);
 });

@@ -13,6 +13,7 @@ import {
   listCategoryTree,
   listFields,
   listTags,
+  tagNamesForItems,
   parseAdminListQuery,
   searchAdminItems,
 } from '@cg/core/admin';
@@ -38,10 +39,17 @@ const filtered = hasAdminFilters(query);
 const clearHref = adminListHref({ view: query.view, sort: query.sort, dir: query.dir, page: 1 });
 const indent = (depth: number) => '– '.repeat(depth);
 const bulk = view !== 'trash';
-const thumbs = await coverThumbKeys(
-  env.DB,
-  rows.map((r) => r.id),
-);
+const [thumbs, rowTags] = await Promise.all([
+  coverThumbKeys(
+    env.DB,
+    rows.map((r) => r.id),
+  ),
+  // Each row's tags, for the bulk "Remove a tag" list (D-92).
+  tagNamesForItems(
+    env.DB,
+    rows.map((r) => r.id),
+  ),
+]);
 // After "Publish" in the editor (?published=<id>): confirm, with a link to the public page.
 const publishedId = Astro.url.searchParams.get('published');
 let published: { title: string; url: string } | null = null;
@@ -332,8 +340,11 @@ const labels: Record<View, string> = {
               maxlength="50"
               list="bulk-tags"
               placeholder="Tag name"
+              autocomplete="off"
+              data-all-tags={JSON.stringify(tagsLive.map((t) => t.name))}
               hidden
             />
+            {/* Every tag A–Z; "Remove a tag" swaps in the ticked items' tags (bulk.ts). */}
             <datalist id="bulk-tags">
               {tagsLive.map((t) => (
                 <option value={t.name} />
@@ -375,6 +386,7 @@ const labels: Record<View, string> = {
                 class="bulk-pick"
                 value={item.id}
                 data-bulk-pick
+                data-tags={JSON.stringify(rowTags.get(item.id) ?? [])}
                 aria-label={`Select ${item.title}`}
               />
             )}

@@ -62,7 +62,44 @@ if (bar) {
     if (later) later.hidden = need !== 'watermark' && need !== 'license';
     if (apply) apply.disabled = n === 0 || !action?.value;
     if (all) all.checked = n > 0 && n === picks().length;
+    fillTagList();
   };
+
+  // The tag dropdown: every tag for "Add a tag"; for "Remove a tag", only the
+  // tags the ticked items have. A–Z either way (D-92).
+  const tagList = document.getElementById('bulk-tags');
+  const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
+  const parse = (raw: string | undefined): string[] => {
+    try {
+      const v = JSON.parse(raw ?? '[]') as unknown;
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  };
+  let listed = '';
+  function fillTagList(): void {
+    const box = valueFor('tag');
+    if (!tagList || !box) return;
+    let names = parse(box.dataset['allTags']);
+    if (action?.value === 'remove-tag') {
+      const have = new Set<string>();
+      for (const p of picks().filter((x) => x.checked)) {
+        for (const t of parse(p.dataset['tags'])) have.add(t);
+      }
+      names = [...have];
+    }
+    names.sort((a, b) => collator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0));
+    const next = JSON.stringify(names);
+    if (next === listed) return;
+    listed = next;
+    tagList.replaceChildren();
+    for (const n of names) {
+      const option = document.createElement('option');
+      option.value = n;
+      tagList.appendChild(option);
+    }
+  }
   document.addEventListener('change', (e) => {
     const t = e.target as HTMLInputElement | null;
     if (t?.matches('input[data-bulk-pick]')) refresh();

@@ -11,6 +11,7 @@ import {
   listCategoryTree,
   listTags,
   publishBlockers,
+  sortTagNames,
   suggestedTagsForItem,
   type CategoryNode,
 } from '@cg/core/admin';
@@ -66,7 +67,7 @@ const suggestions: string[] = item.suggestedTags
 // Tags its categories suggest (D-91) that it doesn't have yet.
 const hasTag = (s: string) => item.tagNames.some((t) => t.toLowerCase() === s.toLowerCase());
 const categorySuggestions = categoryTags.filter((s) => !hasTag(s));
-const unusedSuggestions = suggestions.filter(
+const unusedSuggestions = sortTagNames(suggestions).filter(
   (s) => !item.tagNames.some((t) => t.toLowerCase() === s.toLowerCase()),
 );
 const REASON: Record<string, string> = {

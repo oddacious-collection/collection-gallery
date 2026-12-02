@@ -25,6 +25,16 @@ const search = context.kind === 'search';
 const sort = context.sort ?? (search ? 'best' : 'newest');
 const active = hasListFilters(context);
 const TOP_TAGS = 20;
+// D-92: tags arrive A–Z. The first block is the most used, shown A–Z; the
+// rest (under More tags) stay A–Z.
+const topSlugs = new Set(
+  [...tags]
+    .sort((a, b) => b.count - a.count)
+    .slice(0, TOP_TAGS)
+    .map((t) => t.slug),
+);
+const topTags = tags.filter((t) => topSlugs.has(t.slug));
+const moreTags = tags.filter((t) => !topSlugs.has(t.slug));
 
 // Categories in tree order, with their depth.
 const depthOf = new Map<string, number>();
@@ -127,7 +137,7 @@ const clear = (() => {
           form="none"
         />
         <ul class="filter-checks">
-          {tags.slice(0, TOP_TAGS).map((t) => (
+          {topTags.map((t) => (
             <li data-tag-name={t.name.toLowerCase()}>
               <label>
                 <input
@@ -141,14 +151,11 @@ const clear = (() => {
             </li>
           ))}
         </ul>
-        {tags.length > TOP_TAGS && (
-          <details
-            class="more-tags"
-            open={tags.slice(TOP_TAGS).some((t) => f.tags?.includes(t.slug))}
-          >
-            <summary>More tags ({tags.length - TOP_TAGS})</summary>
+        {moreTags.length > 0 && (
+          <details class="more-tags" open={moreTags.some((t) => f.tags?.includes(t.slug))}>
+            <summary>More tags ({moreTags.length})</summary>
             <ul class="filter-checks">
-              {tags.slice(TOP_TAGS).map((t) => (
+              {moreTags.map((t) => (
                 <li data-tag-name={t.name.toLowerCase()}>
                   <label>
                     <input

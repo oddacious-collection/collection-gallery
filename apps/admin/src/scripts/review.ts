@@ -51,6 +51,9 @@ if (form) {
         if (!have.has(tag.toLowerCase()) && !offer.includes(tag)) offer.push(tag);
       }
     }
+    // A–Z (D-92), the same order as packages/core/src/tag-order.ts.
+    const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
+    offer.sort((a, b) => collator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0));
     categoryTags.replaceChildren();
     if (offer.length === 0) return;
     const hint = document.createElement('p');

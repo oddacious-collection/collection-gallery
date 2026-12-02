@@ -80,6 +80,7 @@ import {
   type ItemCreateInput,
   type ItemUpdateInput,
 } from './validation.ts';
+import { sortTagNames } from '../tag-order.ts';
 
 export {
   LIST_COLUMNS,
@@ -192,7 +193,7 @@ export async function exportSheet(d1: D1Database): Promise<SheetRecord[]> {
     open_to_parting: r.openToParting ? 'yes' : 'no',
     notes: r.notes,
     categories: (catsOf.get(r.id) ?? []).sort(),
-    tags: (tagsOf.get(r.id) ?? []).sort((a, b) => a.localeCompare(b)),
+    tags: sortTagNames(tagsOf.get(r.id) ?? []), // D-92
     source_caption: r.sourceCaption ?? '',
     suggested_tags: r.suggestedTags ? (JSON.parse(r.suggestedTags) as string[]) : [],
     import_key: r.importKey ?? '',

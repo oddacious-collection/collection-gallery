@@ -14,6 +14,8 @@ import { drizzle } from 'drizzle-orm/d1';
 import { z } from 'zod';
 import { ITEM_STATUSES, items } from '../db/schema.ts';
 import { ULID_PATTERN } from '../ids.ts';
+import { sortTagNames } from '../tag-order.ts';
+import { slices } from './db-util.ts';
 
 export const ADMIN_LIST_VIEWS = ['all', 'draft', 'public', 'private', 'wishlist', 'trash'] as const;
 export const ADMIN_LIST_SORTS = [
@@ -230,4 +232,25 @@ export async function searchAdminItems(
     db.get<{ n: number }>(sql`SELECT count(*) AS n FROM items WHERE ${where}`),
   ]);
   return { rows, total: counted?.n ?? 0 };
+}
+
+/** The live tags of each listed item, A–Z (D-92): the bulk bar's "Remove a tag" list. */
+export async function tagNamesForItems(
+  d1: D1Database,
+  itemIds: readonly string[],
+): Promise<Map<string, string[]>> {
+  const db = drizzle(d1);
+  const out = new Map<string, string[]>();
+  for (const part of slices(itemIds)) {
+    const rows = await db.all<{ itemId: string; name: string }>(sql`
+      SELECT it.item_id AS itemId, t.name AS name
+      FROM item_tags it JOIN tags t ON t.id = it.tag_id AND t.deleted_at IS NULL
+      WHERE it.item_id IN (${sql.join(
+        part.map((id) => sql`${id}`),
+        sql`, `,
+      )})`);
+    for (const r of rows) out.set(r.itemId, [...(out.get(r.itemId) ?? []), r.name]);
+  }
+  for (const [id, names] of out) out.set(id, sortTagNames(names));
+  return out;
 }

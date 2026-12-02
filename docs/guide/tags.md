@@ -21,6 +21,10 @@ On **Categories**, a category's **Fields & tags** page has a **Suggested tags** 
 - Renaming or combining a tag updates suggestions. A tag in the trash isn't suggested until you restore it. Deleting a tag for good also removes it from suggestions.
 - To give **every** item in a category a tag at once, use the Items list instead: filter by the category, tick **Select all on this page**, and choose **Add tag**.
 
+## Order
+
+Tags are always listed A–Z, ignoring capitals and accents, with numbers in number order (C2 before C10): on items, on the Tags page, in suggestions and dropdowns, and on the public site. The public filter shows the 20 most-used tags first and the rest under **More tags**, each part A–Z.
+
 ## The Tags page
 
 **Tags** in the menu lists every tag with how many items use it. Type in **Find a tag** to narrow the list. Click **Change** on a tag to rename or delete it.

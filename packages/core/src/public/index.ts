@@ -58,6 +58,7 @@ export {
   type PublicItemDetail,
 } from './catalog.ts';
 export { MEDIA_CACHE_CONTROL, parseRange, servePublicMedia } from './media.ts';
+export { compareTagNames, sortByTagName, sortTagNames } from '../tag-order.ts';
 export { SHUFFLE_CODE, newShuffleCode, shuffleOrder, shuffleSpot } from './shuffle.ts';
 export { escapeHtml, markdownToText, renderInline, renderMarkdown, safeHref } from './markdown.ts';
 

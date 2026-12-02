@@ -81,19 +81,19 @@ describe('suggested tags per category (D-91)', () => {
     );
   });
 
-  it('items in a subcategory get the parent’s suggestions first, and nothing is applied', async () => {
+  it('items in a subcategory also get the parent’s suggestions, A–Z, and nothing is applied', async () => {
     const { parent, child, item } = await setup();
     const a = uniq('Qzparenttag');
     const b = uniq('Qzchildtag');
     await setCategoryTagNames(env.DB, parent.id, [a], ACTOR);
     await setCategoryTagNames(env.DB, child.id, [b, a], ACTOR);
-    expect(await suggestedTagsForItem(env.DB, item.id)).toEqual([a, b]);
+    expect(await suggestedTagsForItem(env.DB, item.id)).toEqual([b, a]); // A–Z (D-92)
     expect((await getItem(env.DB, item.id)).tagNames).toEqual([]);
     expect(await inheritedTagNames(env.DB, child.id)).toEqual([
       { category: parent.name, tags: [a] },
     ]);
     const map = await categoryTagSuggestionMap(env.DB);
-    expect(map[child.id]).toEqual([a, b]);
+    expect(map[child.id]).toEqual([b, a]);
     expect(map[parent.id]).toEqual([a]);
   });
 
@@ -132,7 +132,7 @@ describe('suggested tags per category (D-91)', () => {
     expect(e.details).toMatchObject({ reasons: ['tag_in_trash'], tag: t });
 
     await restoreTag(env.DB, id, ACTOR);
-    expect(await suggestedTagsForItem(env.DB, item.id)).toEqual([t, keep]);
+    expect(await suggestedTagsForItem(env.DB, item.id)).toEqual([keep, t]);
 
     await trashTag(env.DB, id, ACTOR);
     await purgeTagNow(env.DB, id, ACTOR);

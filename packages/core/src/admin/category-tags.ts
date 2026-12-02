@@ -16,23 +16,24 @@ import { drizzle } from 'drizzle-orm/d1';
 import { z } from 'zod';
 import { categories, categoryTagSuggestions, tags } from '../db/schema.ts';
 import { slugify } from '../slug.ts';
+import { sortTagNames } from '../tag-order.ts';
 import { audit, run, slices } from './db-util.ts';
 import { DomainError } from './domain-error.ts';
 import { TagName } from './validation.ts';
 
 export const MAX_SUGGESTED_TAGS = 50;
 
-/** A category's own suggestions, in its order. */
+/** A category's own suggestions, A–Z (D-92). */
 export async function categoryTagNames(d1: D1Database, categoryId: string): Promise<string[]> {
   const rows = await drizzle(d1)
     .select({ name: categoryTagSuggestions.tagName })
     .from(categoryTagSuggestions)
     .where(eq(categoryTagSuggestions.categoryId, categoryId))
     .orderBy(asc(categoryTagSuggestions.position));
-  return rows.map((r) => r.name);
+  return sortTagNames(rows.map((r) => r.name));
 }
 
-/** Replace a category's suggestions with `names`, in that order. */
+/** Replace a category's suggestions with `names` (kept A–Z, D-92). */
 export async function setCategoryTagNames(
   d1: D1Database,
   categoryId: string,
@@ -64,7 +65,7 @@ export async function setCategoryTagNames(
       bySlug.set(t.slug, t.name);
     }
   }
-  const list = [...bySlug.values()];
+  const list = sortTagNames([...bySlug.values()]);
   await run(db, [
     db.delete(categoryTagSuggestions).where(eq(categoryTagSuggestions.categoryId, categoryId)),
     ...list.map((tagName, position) =>
@@ -77,8 +78,7 @@ export async function setCategoryTagNames(
 
 /**
  * The suggestions for an item: from each of its categories and their
- * parents, top-level categories first, each tag once; tags in the trash left
- * out.
+ * parents, each tag once, A–Z (D-92); tags in the trash left out.
  */
 export async function suggestedTagsForItem(d1: D1Database, itemId: string): Promise<string[]> {
   const db = drizzle(d1);
@@ -98,7 +98,7 @@ export async function suggestedTagsForItem(d1: D1Database, itemId: string): Prom
     const s = slugify(r.name, '');
     if (s && !hidden.has(s) && !out.has(s)) out.set(s, r.name);
   }
-  return [...out.values()];
+  return sortTagNames([...out.values()]);
 }
 
 /** For the category page: what its parent categories already suggest, top first. */
@@ -119,12 +119,12 @@ export async function inheritedTagNames(
     group.tags.push(r.name);
     out.set(r.id, group);
   }
-  return [...out.values()];
+  return [...out.values()].map((g) => ({ ...g, tags: sortTagNames(g.tags) }));
 }
 
 /**
- * Every category's suggestions, its parents' first, tags in the trash left
- * out: for pages where categories are ticked before saving (the review queue).
+ * Every category's suggestions with its parents', A–Z (D-92), tags in the
+ * trash left out: for pages where categories are ticked before saving (the review queue).
  */
 export async function categoryTagSuggestionMap(d1: D1Database): Promise<Record<string, string[]>> {
   const db = drizzle(d1);
@@ -143,5 +143,6 @@ export async function categoryTagSuggestionMap(d1: D1Database): Promise<Record<s
     const list = (out[r.cat] ??= []);
     if (!list.includes(r.name)) list.push(r.name);
   }
+  for (const k of Object.keys(out)) out[k] = sortTagNames(out[k] ?? []);
   return out;
 }

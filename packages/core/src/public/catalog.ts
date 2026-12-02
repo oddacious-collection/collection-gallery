@@ -16,6 +16,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { SHUFFLE_CODE, shuffleOrder, shuffleSpot } from './shuffle.ts';
 import { SLUG_MAX_LENGTH, SLUG_PATTERN } from '../slug.ts';
+import { sortByTagName, sortTagNames } from '../tag-order.ts';
 import { publiclyVisible } from './items.ts';
 
 type Db = ReturnType<typeof drizzle>;
@@ -674,7 +675,7 @@ async function details(d1: D1Database, db: Db, rows: ItemRowLite[]): Promise<Pub
     db.all<{ itemId: string; name: string }>(sql`
       SELECT it.item_id AS itemId, t.name AS name
       FROM item_tags it JOIN tags t ON t.id = it.tag_id AND t.deleted_at IS NULL
-      WHERE it.item_id IN (${ids}) ORDER BY t.name`),
+      WHERE it.item_id IN (${ids})`),
     listPublicCategories(d1),
     // INV-1: public, live fields that apply to the item (one of its
     // categories, or one above, picks the field). Nothing else is selected.
@@ -745,7 +746,7 @@ async function details(d1: D1Database, db: Db, rows: ItemRowLite[]): Promise<Pub
       .filter((c) => c.itemId === r.id)
       .map((c) => ({ trail: categoryTrail(allCats, c.slug) }))
       .filter((c) => c.trail.length > 0),
-    tags: tagRows.filter((t) => t.itemId === r.id).map((t) => t.name),
+    tags: sortTagNames(tagRows.filter((t) => t.itemId === r.id).map((t) => t.name)), // D-92
     fields: fieldsOf(r.id),
   }));
 }
@@ -791,17 +792,17 @@ export interface PublicTag {
   count: number;
 }
 
-/** Tags used on public items (never trashed ones), most used first. */
+/** Tags used on public items (never trashed ones), A–Z (D-92), each with its count. */
 export async function listPublicTags(d1: D1Database): Promise<PublicTag[]> {
   const db = drizzle(d1);
-  return db.all<PublicTag>(sql`
+  const rows = await db.all<PublicTag>(sql`
     SELECT t.name AS name, t.slug AS slug, count(*) AS count
     FROM tags t
     JOIN item_tags it ON it.tag_id = t.id
     JOIN items ON items.id = it.item_id
     WHERE t.deleted_at IS NULL AND ${publiclyVisible}
-    GROUP BY t.id
-    ORDER BY count DESC, lower(t.name)`);
+    GROUP BY t.id`);
+  return sortByTagName(rows);
 }
 
 export interface PublicFilterField {

@@ -24,6 +24,7 @@ import {
   tags,
 } from '../db/schema.ts';
 import { slugify } from '../slug.ts';
+import { compareTagNames } from '../tag-order.ts';
 import { audit, run, type Db, type Op } from './db-util.ts';
 import { DomainError } from './domain-error.ts';
 import { itemsTagChange } from './items.ts';
@@ -43,7 +44,7 @@ export interface TagSummary extends TagRow {
   unused: boolean;
 }
 
-/** Every tag, live ones by name, then the trash (newest first). */
+/** Every tag, live ones A–Z (D-92), then the trash (newest first). */
 export async function listTags(d1: D1Database): Promise<TagSummary[]> {
   const db = drizzle(d1);
   const rows = await db.all<TagSummary>(sql`
@@ -52,9 +53,14 @@ export async function listTags(d1: D1Database): Promise<TagSummary[]> {
            (SELECT count(*) FROM item_tags it JOIN items i ON i.id = it.item_id
              WHERE it.tag_id = t.id AND i.deleted_at IS NULL) AS itemCount,
            NOT EXISTS (SELECT 1 FROM item_tags it WHERE it.tag_id = t.id) AS unused
-    FROM tags t
-    ORDER BY t.deleted_at IS NOT NULL, t.deleted_at DESC, lower(t.name)`);
-  return rows.map((r) => ({ ...r, unused: Boolean(r.unused) }));
+    FROM tags t`);
+  return rows
+    .map((r) => ({ ...r, unused: Boolean(r.unused) }))
+    .sort((a, b) => {
+      if ((a.deletedAt === null) !== (b.deletedAt === null)) return a.deletedAt === null ? -1 : 1;
+      if (a.deletedAt !== b.deletedAt) return (b.deletedAt ?? '') < (a.deletedAt ?? '') ? -1 : 1;
+      return compareTagNames(a.name, b.name);
+    });
 }
 
 async function getRow(db: Db, tagId: string): Promise<TagRow> {

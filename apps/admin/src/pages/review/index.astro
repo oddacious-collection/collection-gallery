@@ -16,6 +16,7 @@ import {
   repeatSiblings,
   reviewFlags,
   reviewQueue,
+  sortTagNames,
   type CategoryNode,
   type QueueFilter,
 } from '@cg/core/admin';
@@ -47,7 +48,7 @@ for (const node of tree) {
 }
 const selected = new Set(item?.categoryIds ?? []);
 const suggestions: string[] = item?.suggestedTags
-  ? (JSON.parse(item.suggestedTags) as string[]).filter(
+  ? sortTagNames(JSON.parse(item.suggestedTags) as string[]).filter(
       (s) => !item.tagNames.some((t) => t.toLowerCase() === s.toLowerCase()),
     )
   : [];
