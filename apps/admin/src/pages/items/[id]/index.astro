@@ -101,6 +101,19 @@ const REASON: Record<string, string> = {
         details are visible in the photos.
       </p>
     )}
+    {!trashed && item.kind === 'wishlist' && (
+      <div class="actions">
+        <button
+          class="primary"
+          data-api={`/api/items/${id}/acquired`}
+          data-method="POST"
+          data-confirm="Got it? This makes a new draft with this entry's text, categories, tags and fields (no photos: add your own), and moves this wishlist entry to the trash."
+          data-then="redirect:/items/{id}"
+        >
+          I got it
+        </button>
+      </div>
+    )}
     {!trashed && item.kind === 'owned' && (
       <div class="actions">
         {isPublic ? (

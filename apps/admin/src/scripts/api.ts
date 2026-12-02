@@ -108,6 +108,7 @@ const REASONS: Record<string, string> = {
   tag_exists: 'another tag already has that name (merge them instead)',
   tag_in_trash: 'a tag with that name is in the trash; restore it on the Tags page first',
   not_in_trash: 'it is not in the trash',
+  not_wishlist: 'only a wishlist entry can be marked as got',
 };
 
 function describeError(status: number, data: Record<string, unknown>): string {
