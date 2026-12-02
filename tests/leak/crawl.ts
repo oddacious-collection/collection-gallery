@@ -158,6 +158,10 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     // Shuffle links make a new random code each time and "Another surprise"
     // counts up forever (D-83): they are checked below with a fixed code.
     if (url.pathname.startsWith('/shuffle')) return;
+    // List and Masonry show the same items as Grid (D-81): their first page is
+    // checked for markup; their other pages would only repeat Grid's.
+    const view = url.searchParams.get('view');
+    if ((view === 'list' || view === 'masonry') && url.searchParams.has('page')) return;
     url.hash = '';
     const key = url.pathname + url.search;
     if (seen.has(key)) return;
