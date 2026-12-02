@@ -15,7 +15,7 @@
     "dev:public": "npm run dev -w @cg/public",
     "dev:admin": "npm run dev -w @cg/admin",
     "build": "npm run build -w @cg/public && npm run build -w @cg/admin",
-    "lint": "eslint . && prettier --check . && node scripts/check-help.ts",
+    "lint": "eslint . && prettier --check . && node scripts/check-help.ts && node scripts/check-template-spaces.ts",
     "format": "prettier --write .",
     "typecheck": "tsc -p packages/core --noEmit && npm run typecheck -w @cg/public && npm run typecheck -w @cg/admin && npm run typecheck -w @cg/backup && tsc -p tsconfig.tools.json --noEmit",
     "test": "npm run test -w @cg/core",
