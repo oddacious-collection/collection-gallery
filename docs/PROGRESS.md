@@ -1,6 +1,50 @@
 # Progress
 
-## Status: M2 and M3 signed off by the owner (2026-12-01); next is the M5 kickoff. CI (CodeQL, gitleaks, ZAP) runs once GitHub is back. Deploys run from the owner's computer while GitHub is suspended (D-76).
+## Status: M2 and M3 signed off by the owner (2026-12-01). M5 kickoff drafted below (8 questions, each with a recommendation); the settled parts are being built. CI (CodeQL, gitleaks, ZAP) runs once GitHub is back. Deploys run from the owner's computer while GitHub is suspended (D-76).
+
+## M5 Presentation & rights (kickoff drafted 2026-12-01, night; building the settled parts while the owner is away)
+
+**Scope (§12):** MED-06 watermark and regeneration, RGT-01–07 (licences, credit, machine-readable rights, "Using my photos", AI crawlers, no right-click blocking), PUB-11 slideshow, PUB-12 static pages, PUB-13 embeds, PUB-14 sharing and search engines (with D-93), MED-11 hotlink protection, §5.7 contact form. Settings page (ADM-15) comes with it: the watermark, licence, pen name and contact switch all live there.
+
+**Exit criteria (§12):** Licensable JSON-LD validates; an embed works on an external test page; a contact email arrives with the spam controls verified.
+
+### Plan
+
+1. [x] Kickoff: this plan, the questions below, vendor checks.
+2. [ ] Settings page (ADM-15) and licences (RGT-01–03): site name, pen name, default licence, watermark text, slideshow interval, contact form on/off; a default licence per category; licence resolution (item > category, inherited > site; most restrictive wins); licence badge, credit line and footer on public pages; `rel="license"`.
+3. [ ] Search engines and sharing (PUB-14, RGT-04, RGT-06, D-93): titles and descriptions from each page's own content, canonical URLs, `noindex, follow` on filter/sort/shuffle variants, Open Graph and Twitter tags, schema.org JSON-LD (the item, its images with licence, `acquireLicensePage`, credit and copyright; breadcrumbs), `sitemap.xml` with images, `robots.txt` (production: search welcome, AI-training crawlers disallowed; staging: everything disallowed). The leak suite crawls the sitemap and JSON-LD.
+4. [ ] Slideshow (PUB-11): "Play slideshow" on every list, full screen, 3–15 s (default 6), pause/play, keyboard, videos play to the end.
+5. [ ] Static pages (PUB-12): About, Using my photos (RGT-05), Privacy (PRV-05), editable in the admin (restricted Markdown); footer links.
+6. [ ] Embeds (PUB-13) and hotlink protection (MED-11).
+7. [ ] Watermark (MED-06): burned into photo derivatives ≥ 800 px (and the share image) and into public videos (re-made from the masters, D-60); per-item override; a regeneration job in the admin (desktop, resumable, with progress).
+8. [ ] Contact form (§5.7): Turnstile on `/contact` only, honeypot, minimum time, rate limits, plain text with defanged links, `send_email` to the owner with Reply-To; "Request to use this photo" on every item; submissions stored 180 days.
+9. [ ] Tests, Help pages, leak-suite additions.
+10. [ ] Owner exit test on staging, and the M5 review.
+
+### Vendor checks (2026-12-01)
+
+- **AI-crawler blocking (§14 item 10), changed:** Cloudflare's **Block** option for AI bots now also blocks the mixed-use crawlers **Googlebot, Bingbot and Applebot**, which would stop search indexing (against D-93). The separate **Disallow AI Training** option adds robots.txt rules (for example `Google-Extended`) and keeps search crawling. So O-06 should use **Disallow AI Training**, not Block. Cloudflare's "managed robots.txt" is being replaced by "Bot Preference Sync". (Cloudflare blog: "Have it both ways", and the managed robots.txt docs.)
+- **Google "Licensable" (§14 item 13):** either `license` or `acquireLicensePage` makes an image eligible; Google's examples also use `creditText`, `creator` and `copyrightNotice`. Markup is needed on every page where the image appears. Google's testing tools need a page they can reach, so on staging (behind Access) the check uses the Rich Results Test's **code** input (question 6).
+- **Turnstile CSP:** `https://challenges.cloudflare.com` in `script-src` and `frame-src`, on `/contact` only (CON-07). Unchanged.
+- **Email (§14 item 5):** a `send_email` binding delivers to **verified destination addresses**; those sends don't count against sending quotas. The contact form sends only to the owner, so the destination address must be verified in the Cloudflare dashboard (owner task below). The sender is an address on the onboarded domain (D-58).
+
+### Questions for the owner (each has a recommendation; I build with it unless you say otherwise)
+
+1. **Site name.** Pages still say "Collection Gallery" (a placeholder). It becomes a setting. **Recommendation:** you pick it; until then it stays the placeholder. ("Oddacious Treasures", to match the domain?)
+2. **Watermark.** Text "© Insignificant Nobody · oddacioustreasures.com", small and semi-transparent in the bottom-right corner, on photos 800 px and up and on videos. Existing photos (763) and videos (79) are re-made by a job in the admin on your desktop (about 1–2 hours, safe to stop and resume). The text is drawn with a small open-licence font shipped with the admin, so it looks the same whichever device runs the job. **Recommendation:** yes to all.
+3. **All Rights Reserved categories.** RGT-02 seeds **Books** with All Rights Reserved (covers are other people's artwork). Which other categories show third-party artwork (posters, comics, packaging, art prints, banknote designs)? **Recommendation:** Books now; you set others on each category's page (a licence setting appears there).
+4. **AI crawlers (vendor change above).** Use Cloudflare's **Disallow AI Training**, not **Block**, and list the AI-training crawlers in our own `robots.txt`; search engines stay welcome. **Recommendation:** approve (amends O-06 and RGT-06).
+5. **Where contact messages go besides email.** §5.7 stores them (180 days) for the admin inbox, which is M6 (ADM-17, with the grants log). **Recommendation:** a simple inbox in M5 (read, delete), the grants log in M6.
+6. **Exit tests behind Access.** Staging is behind Access, so Google can't fetch it and an outside website can't frame it. **Recommendation:** validate the Licensable markup by pasting a staging item page's HTML into Google's Rich Results Test (code tab), and test the embed from a test page on another origin whose browser carries the staging access token; the real-world checks repeat on production in M7.
+7. **Contact address** (D-28): where should permission requests arrive? It can be the same address as your admin login. Stored as a secret, never in the code.
+8. **Static page text.** I draft **Privacy** and **Using my photos** from the spec for you to edit (not legal advice). **About** is yours to write (O-09), with an optional portrait or hero image.
+
+### Owner tasks for M5
+
+- **Turnstile:** create a widget for the staging public hostname; send me the site key, and put the secret key in as a Worker secret (I'll give the exact command).
+- **Verify the contact address** as an Email destination in the Cloudflare dashboard (steps when we get to step 8).
+- Answer the questions above; write the About text (O-09).
+- At M7, on the production domain: AI crawlers set to **Disallow AI Training** (O-06, amended), Google Search Console and Bing Webmaster Tools (O-07, D-93).
 
 ## M3 Organization & discovery (signed off 2026-12-01)
 
