@@ -1,13 +1,14 @@
 ---
 /**
- * Security (D-98, D-103): who is rate-limited on the contact form right now,
- * until when and why, with Lift limit; then every contact attempt, newest
- * first, or one visitor's (?visitor=). Holds IP addresses: admin-only,
- * deleted after 12 months, never exported. Visitors' text is plain text.
- * M6's metrics take over "Limited right now" as a rate-limit panel.
+ * Security (D-98, D-103, D-105): the rate-limit panel ("Limited right now":
+ * who, which limit, which level, until when and why, with Lift limit) for
+ * every limit (the contact form, search, Surprise me and likes); then every
+ * security event, newest first, or one visitor's (?visitor=). Holds IP
+ * addresses: admin-only, deleted after 12 months, never exported. Visitors'
+ * text is plain text.
  */
 import { env } from 'cloudflare:workers';
-import { EVENT_WORDS, limitedNow, listSecurityEvents } from '@cg/core/admin';
+import { EVENT_WORDS, LIMIT_WORDS, limitedNow, listSecurityEvents } from '@cg/core/admin';
 import Admin from '../layouts/Admin.astro';
 import { shortDateTime } from '../lib/format.ts';
 
@@ -24,8 +25,10 @@ const whoHref = (v: string) => `/security?visitor=${encodeURIComponent(v)}`;
 <Admin title="Security · Admin">
   <h1>Security</h1>
   <p class="hint">
-    Who tried the contact form and what happened. Shows connection addresses (IP), so it stays here:
-    never on the public site, never in backups, and deleted after 12 months.
+    Who is limited on the contact form, search, Surprise me and likes, and what happened. Shows
+    connection addresses (IP), so it stays here: never on the public site, never in backups, and
+    deleted after 12 months. Visitors are never told any of this: every limit just says "try again
+    later".
   </p>
 
   <section class="card" aria-labelledby="limited-h">
@@ -40,6 +43,8 @@ const whoHref = (v: string) => `/security?visitor=${encodeURIComponent(v)}`;
               <a href={whoHref(l.visitor)} class="mono">
                 {l.visitor}
               </a>
+              {' · '}
+              <strong>{LIMIT_WORDS[l.limit]}</strong>
               {l.country && <> · {l.country}</>}
               {l.asOrg && <> · {l.asOrg}</>}
               {(l.name || l.email) && (
@@ -52,14 +57,14 @@ const whoHref = (v: string) => `/security?visitor=${encodeURIComponent(v)}`;
             <p class="hint">
               Until {shortDateTime(l.until)}. {l.why}.
             </p>
-            {l.sent > 0 ? (
+            {l.canLift ? (
               <div class="actions">
                 <button
                   type="button"
                   data-api={`/api/security/${l.eventId}/lift`}
                   data-method="POST"
                   data-then="reload"
-                  data-confirm="Lift this visitor's limit? Their count starts again from zero."
+                  data-confirm={`Lift this visitor's ${LIMIT_WORDS[l.limit]} limit? Their count starts again from zero.`}
                 >
                   Lift limit
                 </button>
@@ -78,10 +83,10 @@ const whoHref = (v: string) => `/security?visitor=${encodeURIComponent(v)}`;
     <h2 id="events-h">
       {visitor ? (
         <>
-          Contact attempts from <span class="mono">{visitor}</span>
+          Events from <span class="mono">{visitor}</span>
         </>
       ) : (
-        'Contact attempts'
+        'Events'
       )}
     </h2>
     {visitor && (
@@ -96,7 +101,8 @@ const whoHref = (v: string) => `/security?visitor=${encodeURIComponent(v)}`;
         {events.map((e) => (
           <li>
             <p>
-              <strong>{resultWord[e.result]}:</strong> {words(e.reason)}
+              <strong>{LIMIT_WORDS[e.kind]}</strong> · <strong>{resultWord[e.result]}:</strong>{' '}
+              {words(e.reason)}
               {e.until && <> (until {shortDateTime(e.until)})</>}
               {e.actor && <> by {e.actor}</>}
               <span class="hint"> · {shortDateTime(e.at)}</span>

@@ -22,6 +22,7 @@ import {
   decide,
   emptyState,
   forgetAt,
+  limiterName,
   recordLimitBlock,
   visitorFromRequest,
   worthKeeping,
@@ -109,9 +110,6 @@ export class VisitorLimiter extends DurableObject<Env> {
     else await this.forget();
   }
 }
-
-/** The name of a visitor's limiter object. */
-export const limiterName = (visitor: string) => `v:${visitor}`;
 
 /**
  * Asks the visitor's limiter whether `action` may go ahead, and records a

@@ -44,6 +44,18 @@
     { "binding": "MEDIA_PUBLIC", "bucket_name": "cg-media-public-local" },
     { "binding": "MEDIA_PRIVATE", "bucket_name": "cg-media-private-local" },
   ],
+  // D-105: Lift limit asks a visitor's limiter object (the PUBLIC Worker's
+  // VisitorLimiter class) to forget one action. The admin's only path into the
+  // public Worker; the public Worker has none into the admin.
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "VISITOR_LIMITER",
+        "class_name": "VisitorLimiter",
+        "script_name": "cg-public-local",
+      },
+    ],
+  },
 
   "env": {
     "staging": {
@@ -76,6 +88,15 @@
         { "binding": "MEDIA_PUBLIC", "bucket_name": "cg-media-public-staging" },
         { "binding": "MEDIA_PRIVATE", "bucket_name": "cg-media-private-staging" },
       ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "VISITOR_LIMITER",
+            "class_name": "VisitorLimiter",
+            "script_name": "cg-public-staging",
+          },
+        ],
+      },
     },
   },
 }

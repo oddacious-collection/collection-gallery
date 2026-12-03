@@ -107,6 +107,7 @@ export {
   decide,
   emptyState,
   forgetAt,
+  limiterName,
   worthKeeping,
   type ActionState,
   type Decision,

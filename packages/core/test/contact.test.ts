@@ -580,6 +580,8 @@ describe('back-off per visitor and the security log (D-103)', () => {
       (l) => l.visitor === '203.0.113.60',
     );
     expect(limited).toMatchObject({
+      limit: 'contact',
+      canLift: true,
       until: at(t0, 1_000 + MIN).toISOString(),
       sent: 2,
       name: 'Persistent Pat',
@@ -587,7 +589,7 @@ describe('back-off per visitor and the security log (D-103)', () => {
     });
     expect(limited?.why).toContain('2 messages in 24 hours');
 
-    await liftLimit(env.DB, limited?.eventId ?? '', ACTOR, at(t0, 4_000));
+    await liftLimit(env.DB, limited?.eventId ?? '', ACTOR, { now: at(t0, 4_000) });
     expect(
       (await limitedNow(env.DB, at(t0, 5_000))).some((l) => l.visitor === '203.0.113.60'),
     ).toBe(false);
@@ -606,7 +608,7 @@ describe('back-off per visitor and the security log (D-103)', () => {
     const burst = (await limitedNow(env.DB, at(now, 10_000))).find(
       (l) => l.visitor === '203.0.113.61',
     );
-    expect(burst).toMatchObject({ sent: 0, until: at(now, MIN).toISOString() });
+    expect(burst).toMatchObject({ sent: 0, canLift: false, until: at(now, MIN).toISOString() });
     expect(
       (await limitedNow(env.DB, at(now, 61_000))).some((l) => l.visitor === '203.0.113.61'),
     ).toBe(false);

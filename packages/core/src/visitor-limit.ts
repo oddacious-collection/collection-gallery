@@ -158,3 +158,27 @@ export function nextAllowedAt(
   }
   return at;
 }
+
+/** The name of a visitor's limiter object (the public Worker's VisitorLimiter; the admin's Lift limit). */
+export const limiterName = (visitor: string): string => `v:${visitor}`;
+
+/**
+ * What the admin may ask of a visitor's limiter object: forget one action
+ * (Lift limit). The public Worker's VisitorLimiter implements it; the admin
+ * reaches it through a Durable Object binding to that class, its only path
+ * into the public Worker.
+ */
+export interface VisitorLimiterLift {
+  lift(action: LimitAction): Promise<void>;
+}
+
+const span = (ms: number): string => {
+  if (ms < MIN) return `${ms / S} seconds`;
+  if (ms < HOUR) return ms === MIN ? 'a minute' : `${ms / MIN} minutes`;
+  if (ms < DAY) return ms === HOUR ? 'an hour' : `${ms / HOUR} hours`;
+  return ms === DAY ? 'a day' : `${ms / DAY} days`;
+};
+
+/** A tier in plain words, for the owner only (never shown to visitors, D-103): "more than 10 in 10 seconds, blocked for 30 seconds". */
+export const tierWords = (t: Tier): string =>
+  `more than ${t.count} in ${span(t.windowMs)}, blocked for ${span(t.blockMs)}`;

@@ -4,6 +4,8 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { securityEvents } from '../src/db/schema.ts';
 import { recordLimitBlock } from '../src/public/limit-events.ts';
+import { liftLimit, limitedNow } from '../src/admin/security.ts';
+import type { LimitAction } from '../src/visitor-limit.ts';
 import { visitorFromRequest } from '../src/public/contact.ts';
 
 describe('security events for the escalating limits (D-105)', () => {
@@ -45,5 +47,90 @@ describe('security events for the escalating limits (D-105)', () => {
         "INSERT INTO security_events (id, at, kind, result, visitor, ip) VALUES ('x', 'now', 'other', 'refused', 'v', 'i')",
       ).run(),
     ).rejects.toThrow();
+  });
+
+  it('the rate-limit panel shows who, which limit, which level and until when (D-103, D-105)', async () => {
+    const who = visitorFromRequest(
+      new Request('https://example.test/', { headers: { 'cf-connecting-ip': '192.0.2.70' } }),
+    );
+    const t0 = new Date('2031-07-07T10:00:00Z');
+    const at = (ms: number) => new Date(t0.getTime() + ms);
+    await recordLimitBlock(env.DB, who, 'search', { tier: 1, until: at(30_000).getTime() }, t0);
+    await recordLimitBlock(env.DB, who, 'shuffle', { tier: 2, until: at(600_000).getTime() }, t0);
+    // A later, longer block on the same limit is the one shown.
+    await recordLimitBlock(
+      env.DB,
+      who,
+      'search',
+      { tier: 3, until: at(24 * 3600_000 + 5_000).getTime() },
+      at(5_000),
+    );
+
+    const mine = (rows: Awaited<ReturnType<typeof limitedNow>>) =>
+      rows.filter((l) => l.visitor === '192.0.2.70');
+    const now = mine(await limitedNow(env.DB, at(10_000)));
+    expect(now.map((l) => [l.limit, l.tier, l.canLift])).toEqual([
+      ['search', 3, true],
+      ['shuffle', 2, true],
+    ]);
+    expect(now[0]?.until).toBe(at(24 * 3600_000 + 5_000).toISOString());
+    expect(now[0]?.why).toContain('more than 300 in an hour, blocked for a day');
+    expect(now[1]?.why).toContain('level 2 of 3');
+    // The 10-minute Surprise me block has ended by then; the day-long search block hasn't.
+    expect(mine(await limitedNow(env.DB, at(700_000))).map((l) => l.limit)).toEqual(['search']);
+    expect(mine(await limitedNow(env.DB, at(24 * 3600_000 + 6_000)))).toEqual([]);
+  });
+
+  it("Lift limit asks the visitor's limiter to forget that action, then records it", async () => {
+    const who = visitorFromRequest(
+      new Request('https://example.test/', { headers: { 'cf-connecting-ip': '2001:db8:77::1' } }),
+    );
+    const t0 = new Date();
+    const until = t0.getTime() + 3600_000;
+    await recordLimitBlock(env.DB, who, 'like', { tier: 3, until }, t0);
+    await recordLimitBlock(env.DB, who, 'search', { tier: 2, until }, t0);
+    const mine = async (ms: number) =>
+      (await limitedNow(env.DB, new Date(t0.getTime() + ms))).filter(
+        (l) => l.visitor === who.visitor,
+      );
+    const like = (await mine(1_000)).find((l) => l.limit === 'like');
+    expect(like).toBeTruthy();
+
+    // The limiter can't be reached: nothing is recorded, the limit stays.
+    const broken = () => ({
+      lift: async () => {
+        throw new Error('down');
+      },
+    });
+    await expect(
+      liftLimit(env.DB, like?.eventId ?? '', 'owner@example.com', { limiter: broken }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    await expect(liftLimit(env.DB, like?.eventId ?? '', 'owner@example.com')).rejects.toMatchObject(
+      {
+        code: 'conflict',
+      },
+    );
+    expect((await mine(2_000)).map((l) => l.limit).sort()).toEqual(['like', 'search']);
+
+    const asked: Array<[string, LimitAction]> = [];
+    const limiter = (visitor: string) => ({
+      lift: async (action: LimitAction) => {
+        asked.push([visitor, action]);
+      },
+    });
+    const result = await liftLimit(env.DB, like?.eventId ?? '', 'owner@example.com', {
+      limiter,
+      now: new Date(t0.getTime() + 3_000),
+    });
+    expect(result).toEqual({ visitor: who.visitor, limit: 'like' });
+    expect(asked).toEqual([[who.visitor, 'like']]);
+    // Only likes were lifted: the search block stays.
+    expect((await mine(4_000)).map((l) => l.limit)).toEqual(['search']);
+    const lifted = await env.DB.prepare(
+      "SELECT kind, actor FROM security_events WHERE visitor = ? AND result = 'lifted'",
+    )
+      .bind(who.visitor)
+      .all();
+    expect(lifted.results).toEqual([{ kind: 'like', actor: 'owner@example.com' }]);
   });
 });

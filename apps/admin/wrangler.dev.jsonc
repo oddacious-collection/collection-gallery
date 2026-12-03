@@ -40,4 +40,13 @@
     { "binding": "MEDIA_PUBLIC", "bucket_name": "cg-media-public-local" },
     { "binding": "MEDIA_PRIVATE", "bucket_name": "cg-media-private-local" },
   ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "VISITOR_LIMITER",
+        "class_name": "VisitorLimiter",
+        "script_name": "cg-public-local",
+      },
+    ],
+  },
 }
