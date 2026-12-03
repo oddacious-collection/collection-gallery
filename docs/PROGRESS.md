@@ -1,6 +1,6 @@
 # Progress
 
-## Status: M5 exit test passed (2026-12-02); review summary under M5, awaiting the owner's sign-off. M2, M3 and M4 signed off. CI (CodeQL, gitleaks, ZAP) runs once GitHub is back. Deploys run from the owner's computer while GitHub is suspended (D-76).
+## Status: M5 signed off by the owner (2026-12-02). M2, M3, M4 and M5 signed off. Next: the M6 kickoff. CI (CodeQL, gitleaks, ZAP) runs once GitHub is back. Deploys run from the owner's computer while GitHub is suspended (D-76).
 
 ## How we work (agreed 2026-12-02)
 
@@ -21,7 +21,7 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 - Bot-defence and telemetry design session (M6/M7, with D-98).
 - Optional read-only MCP server (after M7), takedown helper, copyright registration package, CC BY-SA option for Wikimedia (needs a careful migration), self-hosted serif font (owner undecided), desktop HEIC decoding.
 
-## M5 Presentation & rights (kickoff drafted 2026-12-01, night; building the settled parts while the owner is away)
+## M5 Presentation & rights (signed off 2026-12-02)
 
 **Scope (§12):** MED-06 watermark and regeneration, RGT-01–07 (licences, credit, machine-readable rights, "Using my photos", AI crawlers, no right-click blocking), PUB-11 slideshow, PUB-12 static pages, PUB-13 embeds, PUB-14 sharing and search engines (with D-93), MED-11 hotlink protection, §5.7 contact form. Settings page (ADM-15) comes with it: the watermark, licence, pen name and contact switch all live there.
 
@@ -69,7 +69,7 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 10. [x] Owner exit test on staging, and the M5 review.
         **Exit test (2026-12-02, passed):** licensable JSON-LD: Google's Rich Results Test (code pasted, since staging is behind Access) found one valid Image metadata and one valid Breadcrumbs on a real item. Embed: **deviation, owner agreed:** on staging an embed inside another website can't be shown, because the browser doesn't send the Access sign-in to a framed page, so Access redirects to its own sign-in page, which refuses to be framed (Access behaving correctly; our page never sees the request). Met instead by the automated test (`embed.spec.ts`: a real second origin frames both embeds and their photos load) and the owner opening the staging embed directly; the real external check moves to the M7 launch list. Contact: the email arrived (step 8); a photo request arrived with its thumbnail and photo links; the third quick message was refused by the burst limit.
 
-### M5 review summary (2026-12-02; exit test passed; awaiting the owner's sign-off)
+### M5 review summary (2026-12-02; exit test passed; signed off by the owner 2026-12-02, including D-103 and D-104)
 
 **Built (steps 2–9), all on staging (deployed from the owner's computer, D-76), each deploy smoke-tested and leak-crawled:**
 
