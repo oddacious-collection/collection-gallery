@@ -48,6 +48,7 @@
 9. [x] Tests, Help pages, leak-suite additions.
        **Step 9 notes (2026-12-02):** checked every M5 requirement against the tests; added what was missing. **Tests:** the credit line names the licence and links it (`rel="license"`) when it has a licence page, the default names it without a link, and the footer notice (RGT-03); the structured data carries an item's own licence (RGT-04); no right-click, drag or long-press blocking on the item page or the full-size view (RGT-07); embeds and the slideshow of anything non-public give the identical 404. The e2e seed gives one item a CC BY-NC licence. **Leak suite:** every item and category page found brings its embed along (embeds aren't linked from the site, so they were never crawled); new must-404s for the embeds of each hidden sentinel and the hidden toggle item, the hidden category's embed and slideshow; the contact form asked about hidden items (and the hidden toggle item) is scanned for them. **Also fixed:** each photo's structured data now names its own "Ask to use this photo" form as the place to get a licence (`acquireLicensePage`, RGT-04) while the contact form is open; Using my photos otherwise. **Help:** "The public site" now names the contact form and the footer pages, and lists contact messages among what visitors never see.
 10. [ ] Owner exit test on staging, and the M5 review.
+        **Exit test (2026-12-02, in progress):** licensable JSON-LD: Google's Rich Results Test (code pasted, since staging is behind Access) found one valid Image metadata and one valid Breadcrumbs on a real item. Embed: **deviation, owner agreed:** on staging an embed inside another website can't be shown, because the browser doesn't send the Access sign-in to a framed page, so Access redirects to its own sign-in page, which refuses to be framed (Access behaving correctly; our page never sees the request). Met instead by the automated test (`embed.spec.ts`: a real second origin frames both embeds and their photos load) and the owner opening the staging embed directly; the real external check moves to the M7 launch list. Contact email: arrived (step 8); the photo request and burst limit still to try.
 
 ### Vendor checks (2026-12-01)
 
@@ -90,7 +91,7 @@ Until the owner confirms, nothing stores IPs (the invariant stands).
 - **Turnstile:** create a widget for the staging public hostname; send me the site key, and put the secret key in as a Worker secret (I'll give the exact command).
 - **Verify the contact address** as an Email destination in the Cloudflare dashboard (steps when we get to step 8).
 - Answer the questions above; write the About text (O-09).
-- At M7, on the production domain: AI crawlers set to **Disallow AI Training** (O-06, amended), Google Search Console and Bing Webmaster Tools (O-07, D-93).
+- At M7, on the production domain: AI crawlers set to **Disallow AI Training** (O-06, amended), Google Search Console and Bing Webmaster Tools (O-07, D-93); show an item and a category embed on a real other website and check they load (M5 exit criterion, deferred from staging because Access blocks framed pages).
 
 ## M3 Organization & discovery (signed off 2026-12-01)
 
