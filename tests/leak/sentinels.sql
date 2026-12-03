@@ -139,6 +139,12 @@ INSERT OR IGNORE INTO permission_requests (id, received_at, name, email, item_id
   ('01SENTJ0000000000000000001', '1901-02-03T04:05:06.000Z', 'SENTINEL-SQL-REQUESTER',
    'sentinel-sql-requester@example.invalid', '01SENTP0000000000000000001', 'SENTINEL-SQL-REQUEST-USE',
    'SENTINEL-SQL-WHERE-USED', 'SENTINEL-SQL-REQUEST-CREDIT', 'SENTINEL-SQL-REQUEST-MESSAGE');
+-- Its conversation (D-96, M6 step 8): the owner's reply and the visitor's answer, admin-only.
+INSERT OR IGNORE INTO message_replies (id, request_id, direction, at, body, token_hash, message_id) VALUES
+  ('01SENTR0000000000000000001', '01SENTJ0000000000000000001', 'out', '1901-02-03T04:05:07.000Z',
+   'SENTINEL-SQL-REPLY-OUT', 'sentinel-sql-reply-token-hash', ''),
+  ('01SENTR0000000000000000002', '01SENTJ0000000000000000001', 'in', '1901-02-03T04:05:08.000Z',
+   'SENTINEL-SQL-REPLY-IN', NULL, '<sentinel-sql-reply-message-id@example.invalid>');
 -- The security log (D-98, D-103): IP addresses and what visitors typed, admin-only.
 INSERT OR IGNORE INTO security_events (id, at, kind, result, reason, visitor, ip, country, as_org,
   user_agent, ray_id, name, email, request_id) VALUES

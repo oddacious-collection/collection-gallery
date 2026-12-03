@@ -1,0 +1,113 @@
+---
+/**
+ * One message and its conversation (D-96, M6 step 8): the visitor's
+ * message, then the replies either way, oldest first, then the reply box.
+ * Send is the only way anything goes out; it goes from the site's address,
+ * and the visitor's answers come back here (and as a short notification).
+ * Everything the visitor wrote is shown as plain text.
+ */
+import { env } from 'cloudflare:workers';
+import { DomainError, REPLY_MAX_CHARS, getConversation, getMessage } from '@cg/core/admin';
+import Admin from '../../layouts/Admin.astro';
+import MessageCard from '../../components/MessageCard.astro';
+import { shortDateTime } from '../../lib/format.ts';
+import { replyConfig } from '../../lib/replies.ts';
+
+const id = String(Astro.params['id']);
+let m;
+let conv;
+try {
+  [m, conv] = await Promise.all([getMessage(env.DB, id), getConversation(env.DB, id)]);
+} catch (err) {
+  if (err instanceof DomainError && err.code === 'not_found') {
+    return new Response(null, { status: 404 });
+  }
+  throw err;
+}
+const config = await replyConfig();
+---
+
+<Admin title={`Message from ${m.name} · Admin`}>
+  <p>
+    <a href="/messages">← Messages</a>
+  </p>
+  <h1>Message from {m.name}</h1>
+  <MessageCard m={m} single />
+
+  <section class="card" aria-labelledby="conv-h">
+    <h2 id="conv-h">Conversation</h2>
+    {conv.entries.length === 0 ? (
+      <p class="hint">No replies yet.</p>
+    ) : (
+      <ol class="conversation">
+        {conv.entries.map((e) => (
+          <li class={e.direction === 'out' ? 'from-you' : 'from-them'}>
+            <p class="hint">
+              {e.direction === 'out' ? 'You' : m.name} · {shortDateTime(e.at)}
+              {e.droppedAttachments > 0 &&
+                ` · ${e.droppedAttachments} attachment${e.droppedAttachments === 1 ? '' : 's'} not kept`}
+            </p>
+            <p class="message-text">{e.body}</p>
+          </li>
+        ))}
+      </ol>
+    )}
+    {conv.closedAt && (
+      <p class="hint">
+        Closed {shortDateTime(conv.closedAt)}: answers to your replies are refused. Sending another
+        reply reopens it.
+      </p>
+    )}
+  </section>
+
+  {config ? (
+    <form
+      class="card"
+      data-api={`/api/messages/${id}/replies`}
+      data-method="POST"
+      data-then="reload"
+      data-label="Reply"
+      data-confirm="Send this reply by email now?"
+    >
+      <h2>Reply</h2>
+      <label for="reply-body">
+        To {m.name} (<span class="mono">{m.email}</span>), from {config.from}
+      </label>
+      <textarea id="reply-body" name="body" rows="8" required maxlength={REPLY_MAX_CHARS} />
+      <p class="hint">
+        Sent only when you press Send, as plain text, with the message you're answering quoted below
+        it. They see the site's address, never yours; their answer comes back here.
+      </p>
+      <p data-api-message role="status" />
+      <div class="actions">
+        <button type="submit" class="primary">
+          Send
+        </button>
+      </div>
+    </form>
+  ) : (
+    <p class="card hint">
+      Replying from the site isn't switched on yet: the reply address still has to be set up (see
+      Help, Messages).
+    </p>
+  )}
+
+  {conv.entries.length > 0 && (
+    <div class="actions">
+      {conv.closedAt ? (
+        <button type="button" data-api={`/api/messages/${id}/reopen`} data-method="POST">
+          Reopen the conversation
+        </button>
+      ) : (
+        <button
+          type="button"
+          data-api={`/api/messages/${id}/close`}
+          data-method="POST"
+          data-confirm="Close this conversation? Their answers to your replies will be refused until you reply again or reopen it."
+        >
+          Close the conversation
+        </button>
+      )}
+    </div>
+  )}
+</Admin>

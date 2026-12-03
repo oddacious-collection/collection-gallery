@@ -1,0 +1,17 @@
+{
+  "name": "@cg/mail",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit",
+    "deploy:staging": "node ../../scripts/deploy-staging.ts mail"
+  },
+  "dependencies": {
+    "@cg/core": "*"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3",
+    "wrangler": "4.162.0"
+  }
+}

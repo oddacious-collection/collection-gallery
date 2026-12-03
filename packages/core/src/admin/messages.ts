@@ -16,6 +16,7 @@ import { items, permissionRequests } from '../db/schema.ts';
 import { ULID_PATTERN } from '../ids.ts';
 import { audit, run, slices } from './db-util.ts';
 import { DomainError } from './domain-error.ts';
+import { conversationSummaries } from './replies.ts';
 
 export const MESSAGE_RETENTION_DAYS = 180;
 
@@ -36,10 +37,19 @@ export interface MessageView {
   grantId: string | null;
   /** The photos asked about, as numbered on the item's page, with a small image. */
   photos: Array<{ n: number; thumbKey: string | null }>;
+  /** The newest message either way (D-96). */
+  lastActivityAt: string;
+  /** Set when the owner closed the conversation. */
+  closedAt: string | null;
+  /** Replies either way, and whether the newest is the visitor's (M6 step 8). */
+  replies: number;
+  lastIsTheirs: boolean;
 }
 
-export async function listMessages(d1: D1Database, limit = 200): Promise<MessageView[]> {
-  const rows = await drizzle(d1)
+const ACTIVITY = sql<string>`coalesce(nullif(${permissionRequests.lastActivityAt}, ''), ${permissionRequests.receivedAt})`;
+
+function selectMessages(d1: D1Database) {
+  return drizzle(d1)
     .select({
       id: permissionRequests.id,
       receivedAt: permissionRequests.receivedAt,
@@ -53,16 +63,44 @@ export async function listMessages(d1: D1Database, limit = 200): Promise<Message
       creditLine: permissionRequests.creditLine,
       message: permissionRequests.message,
       grantId: permissionRequests.grantId,
+      lastActivityAt: ACTIVITY,
+      closedAt: permissionRequests.closedAt,
     })
     .from(permissionRequests)
-    .leftJoin(items, eq(items.id, permissionRequests.itemId))
-    .orderBy(desc(permissionRequests.receivedAt))
+    .leftJoin(items, eq(items.id, permissionRequests.itemId));
+}
+
+async function withDetails(
+  d1: D1Database,
+  rows: Array<Omit<MessageView, 'photos' | 'replies' | 'lastIsTheirs'>>,
+): Promise<MessageView[]> {
+  const ids = rows.map((r) => r.id);
+  const [photos, convs] = await Promise.all([
+    requestedPhotos(d1, ids),
+    conversationSummaries(d1, ids),
+  ]);
+  return rows.map((r) => ({
+    ...r,
+    photos: photos.get(r.id) ?? [],
+    replies: convs.get(r.id)?.replies ?? 0,
+    lastIsTheirs: convs.get(r.id)?.lastIsTheirs ?? false,
+  }));
+}
+
+/** Newest activity first: a conversation with a new answer comes to the top. */
+export async function listMessages(d1: D1Database, limit = 200): Promise<MessageView[]> {
+  const rows = await selectMessages(d1)
+    .orderBy(desc(ACTIVITY), desc(permissionRequests.receivedAt))
     .limit(limit);
-  const photos = await requestedPhotos(
-    d1,
-    rows.map((r) => r.id),
-  );
-  return rows.map((r) => ({ ...r, photos: photos.get(r.id) ?? [] }));
+  return withDetails(d1, rows);
+}
+
+export async function getMessage(d1: D1Database, id: string): Promise<MessageView> {
+  if (!ULID_PATTERN.test(id)) throw new DomainError('not_found');
+  const rows = await selectMessages(d1).where(eq(permissionRequests.id, id)).limit(1);
+  const [view] = await withDetails(d1, rows);
+  if (!view) throw new DomainError('not_found');
+  return view;
 }
 
 /**
@@ -137,7 +175,15 @@ export async function deleteMessage(
 export async function purgeOldMessages(d1: D1Database, now: Date = new Date()): Promise<number> {
   const cutoff = new Date(now.getTime() - MESSAGE_RETENTION_DAYS * 24 * 3600 * 1000).toISOString();
   const db = drizzle(d1);
-  const where = and(lt(permissionRequests.receivedAt, cutoff), isNull(permissionRequests.grantId));
+  // Counted from the newest message either way (D-96): an ongoing
+  // conversation stays. Rows from before migration 0021 fall back to arrival.
+  const where = and(
+    lt(
+      sql`coalesce(nullif(${permissionRequests.lastActivityAt}, ''), ${permissionRequests.receivedAt})`,
+      cutoff,
+    ),
+    isNull(permissionRequests.grantId),
+  );
   const [row] = await db
     .select({ n: sql<number>`count(*)` })
     .from(permissionRequests)

@@ -50,6 +50,7 @@ export * from './archive.ts';
 export * from './records.ts';
 export * from './isbn.ts';
 export * from './grants.ts';
+export * from './replies.ts';
 export { api, json, readBody, readJson, MAX_JSON_BYTES } from './http.ts';
 export { DomainError, type DomainErrorCode } from './domain-error.ts';
 export {

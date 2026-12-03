@@ -649,9 +649,18 @@ export const permissionRequests = sqliteTable(
     creditLine: text('credit_line').notNull().default(''),
     message: text('message').notNull().default(''),
     grantId: text('grant_id').references(() => permissionGrants.id, { onDelete: 'set null' }),
+    /**
+     * The newest message either way in the conversation (D-96, M6 step 8):
+     * the 180-day clean-up counts from here, so an ongoing conversation
+     * isn't deleted under the owner.
+     */
+    lastActivityAt: text('last_activity_at').notNull().default(''),
+    /** Set when the owner closes the conversation: its reply addresses stop working. */
+    closedAt: text('closed_at'),
   },
   (t) => [
     index('permission_requests_received_idx').on(t.receivedAt),
+    index('permission_requests_activity_idx').on(t.lastActivityAt),
     check('permission_requests_about_check', sql`${t.about} IN ('message', 'photo')`),
   ],
 );
@@ -675,6 +684,39 @@ export const permissionRequestMedia = sqliteTable(
   (t) => [
     primaryKey({ columns: [t.requestId, t.mediaId] }),
     index('permission_request_media_media_idx').on(t.mediaId),
+  ],
+);
+
+/**
+ * The conversation after a contact message (D-96, M6 step 8): the owner's
+ * replies, sent from the site's address, and the visitor's answers, filed by
+ * the mail Worker. Admin-only. Each reply the owner sends carries its own
+ * reply address `reply+<token>@`; only a SHA-256 of the token is stored, so
+ * the database alone can't be used to write into a conversation. Deleted
+ * with its message.
+ */
+export const messageReplies = sqliteTable(
+  'message_replies',
+  {
+    id: text('id').primaryKey(),
+    requestId: text('request_id')
+      .notNull()
+      .references(() => permissionRequests.id, { onDelete: 'cascade' }),
+    direction: text('direction', { enum: ['out', 'in'] }).notNull(),
+    at: text('at').notNull(),
+    /** Plain text only: the owner's words, or the visitor's email as text. */
+    body: text('body').notNull(),
+    /** Outgoing: SHA-256 (hex) of this reply's address token. */
+    tokenHash: text('token_hash'),
+    /** Incoming: the email's Message-ID, so the next reply threads under it. */
+    messageId: text('message_id').notNull().default(''),
+    /** Incoming: how many attachments were dropped. */
+    droppedAttachments: integer('dropped_attachments').notNull().default(0),
+  },
+  (t) => [
+    index('message_replies_request_idx').on(t.requestId, t.at),
+    uniqueIndex('message_replies_token_idx').on(t.tokenHash),
+    check('message_replies_direction_check', sql`${t.direction} IN ('out', 'in')`),
   ],
 );
 

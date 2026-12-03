@@ -19,6 +19,8 @@ const ROOT = path.join(import.meta.dirname, '..');
 
 const ALLOWED = new Set([
   'MIT',
+  // MIT without the attribution clause (postal-mime): more permissive than MIT.
+  'MIT-0',
   'ISC',
   'Apache-2.0',
   'BSD-2-Clause',

@@ -30,6 +30,17 @@ export const AdminConfigSchema = z
      * it the lookup paces itself to Open Library's slower anonymous rate.
      */
     LOOKUP_CONTACT: z.email().max(254).optional(),
+    /**
+     * Replies from the site (D-96, M6 step 8): the sending address, and the
+     * base reply address that Email Routing passes to the mail Worker (each
+     * reply adds +token). Both optional: without them, replying is off.
+     */
+    REPLY_FROM: z.email().max(254).optional(),
+    REPLY_ADDRESS: z
+      .email()
+      .max(200)
+      .refine((v) => !v.slice(0, v.lastIndexOf('@')).includes('+'), 'no + in the base address')
+      .optional(),
     /** e.g. https://myteam.cloudflareaccess.com — also the JWT issuer. */
     ACCESS_TEAM_DOMAIN: z
       .string()

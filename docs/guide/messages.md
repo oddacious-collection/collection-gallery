@@ -22,15 +22,28 @@ You can also record a grant from an item (**Record a grant** under _Permission g
 ## Where messages go
 
 - You get an **email** for each message: the visitor's name and address, whether it's a message or a photo request, and what they wrote. For a photo request it lists the item, the photo numbers, and a link to each photo on the site. Links the _visitor_ typed are shown as text (like "hxxps://example[.]com") so nothing they wrote is clickable by accident.
-- Every message is also kept in the admin under **Messages**, newest first, exactly as typed, with small pictures of any photos asked about. **Delete** removes one; all are deleted automatically after 180 days, except a request you granted.
+- Every message is also kept in the admin under **Messages**, exactly as typed, with small pictures of any photos asked about. The one with the newest activity is at the top, so a new answer brings its conversation up. **Delete** removes a message and its conversation; each is deleted automatically 180 days after its last message either way, except a request you granted.
 
-Replying to the email goes to the visitor, and shows them your email address. Replying from the admin, from the site's own address, is coming.
+Replying to the notification email goes to the visitor and shows them your own address. To answer from the site's address instead, reply from the admin.
+
+## Replying from the site
+
+Open a message (**Reply**, or **Conversation** once there is one) and write in the box. Nothing goes out until you press **Send**. Your reply:
+
+- goes from the site's address, never yours, as plain text, with the message you're answering quoted under it;
+- carries a reply address made for that email alone, so when they answer, it comes back to this page (marked **New answer** in Messages), and you get a short email saying so, with a link here. Their answer is kept as plain text: attachments aren't kept (it says how many there were), and links aren't clickable.
+
+Only the person you wrote to can answer, and only from their own address. Anything else sent to a reply address is refused, and the sender is told it didn't arrive. Each conversation takes up to about 20 answers a day.
+
+**Close the conversation** when you're done: answers to your replies are then refused. Sending another reply, or **Reopen the conversation**, opens it again. If sending fails (Cloudflare's sending is still in beta), nothing is sent and your text stays in the box to try again.
+
+Replying from the site needs a one-time setup in Cloudflare, so that answers reach the site; until it's done, a message's page says replying isn't switched on yet.
 
 ## Spam
 
 The form is built so spam has little to gain and can't do much:
 
-- Nothing is ever sent to the address a visitor types, so the form can't be used to send mail to anyone else.
+- The form never sends anything to the address a visitor types, so it can't be used to send mail to anyone else. Only your own replies, when you press Send, go to them.
 - A spam check from Cloudflare (Turnstile) runs on the contact page only, usually without the visitor noticing. A hidden field catches simple bots, and forms sent too quickly are refused.
 - Each visitor can send only a couple of messages a minute, and after their second message in a day each further one has to wait twice as long as the one before (1 minute, 2, 4 … up to a day). One busy visitor never slows anyone else down. [Security](security.md) shows who is being slowed down, and lets you lift it.
 - You get an email for at most 30 messages a day. After that you get one email saying so, and any more are still kept in Messages, just without an email.

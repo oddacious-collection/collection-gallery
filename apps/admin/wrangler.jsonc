@@ -29,6 +29,8 @@
     "OWNER_NAME": "Oddacious",
     "SITE_DOMAIN": "oddacioustreasures.com",
     "LOOKUP_CONTACT": "oddacious@oddacioustreasures.com",
+    "REPLY_FROM": "oddacious@oddacioustreasures.com",
+    "REPLY_ADDRESS": "reply-local@oddacioustreasures.com",
     "ACCESS_TEAM_DOMAIN": "https://local-dev.cloudflareaccess.com",
     "ACCESS_AUD": "0000000000000000000000000000000000000000000000000000000000000000",
     "ADMIN_EMAIL": "owner@example.com",
@@ -57,6 +59,11 @@
       },
     ],
   },
+  // Replies from the site (D-96): Email Sending, only ever from the site's
+  // own address (any recipient: the visitor being answered).
+  "send_email": [
+    { "name": "EMAIL", "allowed_sender_addresses": ["oddacious@oddacioustreasures.com"] },
+  ],
 
   "env": {
     "staging": {
@@ -75,6 +82,10 @@
         "OWNER_NAME": "Oddacious",
         "SITE_DOMAIN": "oddacioustreasures.com",
         "LOOKUP_CONTACT": "oddacious@oddacioustreasures.com",
+        // Replies from the site (D-96). REPLY_ADDRESS is added once Email
+        // Routing sends reply-staging@ to cg-mail-staging (owner task O-13);
+        // until then replying is off.
+        "REPLY_FROM": "oddacious@oddacioustreasures.com",
         "ACCESS_TEAM_DOMAIN": "SET_AT_DEPLOY",
         "ACCESS_AUD": "SET_AT_DEPLOY",
       },
@@ -99,6 +110,9 @@
           },
         ],
       },
+      "send_email": [
+        { "name": "EMAIL", "allowed_sender_addresses": ["oddacious@oddacioustreasures.com"] },
+      ],
     },
   },
 }

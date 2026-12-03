@@ -109,6 +109,9 @@ const REASONS: Record<string, string> = {
   tag_in_trash: 'a tag with that name is in the trash; restore it on the Tags page first',
   not_in_trash: 'it is not in the trash',
   not_wishlist: 'only a wishlist entry can be marked as got',
+  send_failed:
+    "the email couldn't be sent (Cloudflare's sending is in beta). Nothing was sent; your text is still here, so try again later",
+  replies_off: "replying from the site isn't set up yet",
   linked_to_grant: 'it is kept with the permission grant made from it',
   already_granted: 'a grant was already recorded from this message; reload the page',
   not_items_photo: "a chosen photo isn't on this item any more; reload the page",

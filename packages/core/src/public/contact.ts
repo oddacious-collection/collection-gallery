@@ -425,6 +425,7 @@ export async function handleContact(
     db.insert(permissionRequests).values({
       id,
       receivedAt: now.toISOString(),
+      lastActivityAt: now.toISOString(),
       name: f.name,
       email: f.email,
       about: what.about,
@@ -492,7 +493,7 @@ export async function handleContact(
     '',
     '---',
     `Sent through the contact form on ${opts.siteName ?? 'the site'}. It is also in the admin, under Messages.`,
-    'Replying to this email goes to the sender and shows them your address.',
+    "Replying to this email goes to the sender and shows them your address; to answer from the site's address instead, reply from Messages in the admin.",
   ].filter((l, i, all) => l !== '' || (i > 0 && all[i - 1] !== ''));
   try {
     await env.EMAIL.send({
