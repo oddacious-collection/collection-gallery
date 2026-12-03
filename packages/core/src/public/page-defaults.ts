@@ -55,6 +55,7 @@ Under Creative Commons 4.0 licences, I can ask for my name to be removed from an
 
 - **No cookies.** The site sets none, and stores nothing in your browser.
 - **No tracking and no advertising.** There are no analytics services, social-media buttons, fonts or scripts from other companies.
+- **Counting, not tracking.** The site counts how it's used, as daily totals with nothing about who (below).
 - **No accounts.** You can't sign up, and nothing you do here is tied to you.
 - **Your IP address isn't stored** by this site, except when you use the contact form or are blocked for very heavy use (below).
 
@@ -62,13 +63,29 @@ Under Creative Commons 4.0 licences, I can ask for my name to be removed from an
 
 The site runs on Cloudflare, which carries every request to it. Cloudflare processes technical information such as IP addresses to deliver the site and protect it from attacks, under its own privacy policy. This site doesn't keep those details, except as described here and under the contact form.
 
-To keep the site from being overloaded or misused, how often each address searches, uses **Surprise me** or sends the contact form is counted. For almost every visitor, that count is kept in memory for a few minutes and never written down. An address that searches or uses Surprise me very heavily has its recent count written down for up to an hour, and an address that keeps going is blocked for a while; a block is kept only until it ends, at most a day. Each time an address is blocked, the site keeps a short security note: the time, the IP address and the country and network it belongs to, the browser's name, and which feature it was. Only the owner can see it, it is left out of backups, and it is deleted after 12 months.
+To keep the site from being overloaded or misused, how often each address searches, uses **Surprise me**, likes items or sends the contact form is counted. For almost every visitor, that count is kept in memory for a few minutes and never written down. An address that searches, uses Surprise me or likes very heavily has its recent count written down for up to an hour, and an address that keeps going is blocked for a while; a block is kept only until it ends, at most a day. Each time an address is blocked, the site keeps a short security note: the time, the IP address and the country and network it belongs to, the browser's name, and which feature it was. Only the owner can see it, it is left out of backups, and it is deleted after 12 months.
 
-Backups of the site's own content (photos and text) are kept with Backblaze. They contain nothing about visitors except contact messages themselves.
+Backups of the site's own content (photos and text) are kept with Backblaze. They contain nothing about visitors except contact messages themselves and the daily totals below.
+
+## Statistics and likes
+
+The site counts, as daily totals:
+
+- **views**: an item stayed on your screen for a second;
+- **visits**: a page was opened from outside the site, with the name of the site you came from (never the page) if your browser says;
+- which features are used, such as Surprise me, the slideshow, filters and search;
+- searches that found nothing (the words searched for) and addresses that don't exist, so the owner can fix or add things; these are deleted after 90 days;
+- the country and region each count came from, as Cloudflare reports it. Never a city, never an address.
+
+Views and visits are counted by a small script that is part of this site. It sends nothing that could tell you apart from anyone else, and stores nothing in your browser. Known robots aren't counted.
+
+**Likes:** you can like each item once a day. To know you already liked it today, the site keeps a one-way code made from your connection address, the item and a secret that changes every day. The codes and the secrets are destroyed after 48 hours, after which nobody can tell whose like was whose; they are never in backups. Only the total for each item is kept.
 
 ## The contact form
 
-If you send a message or a request to use a photo, the site keeps what you wrote (your name, email address and message) so the owner can read and answer it. It is deleted after 180 days, unless it becomes a record of a permission given. It is never published, shared or used for anything else, and nothing is sent to your address unless the owner replies.
+If you send a message or a request to use a photo, the site keeps what you wrote (your name, email address and message) so the owner can read and answer it. It is deleted 180 days after the last message in the conversation, unless it becomes a record of a permission given. It is never published, shared or used for anything else, and nothing is sent to your address unless the owner replies.
+
+If the owner replies, the email comes from the site's address, with a reply address made for that conversation. If you answer it, your answer is kept with your message in the same way, as plain text (attachments aren't kept), and the owner is told it arrived. Only answers from the address you wrote from are accepted.
 
 To keep out spam, the contact page (and only that page) uses **Cloudflare Turnstile**, which checks that a real browser is sending the form. Cloudflare processes technical details for that check under its own privacy policy and says it doesn't use them for advertising. Turnstile sets no cookies on this site.
 
@@ -80,7 +97,7 @@ There's nothing to opt out of: this site doesn't track you or sell or share anyt
 
 ## Changes
 
-If this changes, for example if the site starts counting visits, this page will say so first.`,
+If this changes, this page will say so first.`,
   },
 };
 

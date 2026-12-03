@@ -71,6 +71,13 @@ export function phaseChecks(
       { label: 'spreadsheet page', path: '/items/sheet' },
       // The full archive (IMP-07) is admin-only too.
       { label: 'archive page', path: '/archive' },
+      // M6: the dashboard, messages, conversations and grants are admin-only.
+      { label: 'dashboard', path: '/dashboard' },
+      { label: 'dashboard with a range', path: '/dashboard?range=all' },
+      { label: 'messages', path: '/messages' },
+      { label: 'a conversation', path: '/messages/01SENTJ0000000000000000001' },
+      { label: 'grants', path: '/grants' },
+      { label: 'a grant', path: '/grants/01SENTH0000000000000000001' },
       {
         label: 'archive download',
         path: '/api/archive?part=1&at=2026-01-01T00:00:00.000Z&fp=0123456789abcdef',
@@ -88,6 +95,11 @@ export function phaseChecks(
       `/contact?item=${hidden.slug}&photo=1`,
       `/contact?item=${shown.slug}&photo=1`,
       '/contact?about=photo',
+      // M6: a like check on a hidden item answers like one on an unknown item
+      // (no count, no existence; checked exactly in likes.test.ts).
+      '/like?s=sentinel-sql-private',
+      '/like?s=sentinel-sql-draft',
+      `/like?s=${hidden.slug}`,
     ],
     searches: [
       'sentinel',

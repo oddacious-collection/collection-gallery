@@ -27,6 +27,7 @@
     "db:seed:local": "node scripts/seed-local.ts",
     "leak:local": "node scripts/leak-local.ts",
     "leak:staging": "node scripts/leak-staging.ts",
+    "check:no-ip": "node scripts/check-no-ip.ts",
     "sbom": "node scripts/sbom.ts",
     "check:licenses": "node scripts/check-licenses.ts",
     "db:migrate:staging": "npm run db:migrate:staging -w @cg/admin",
