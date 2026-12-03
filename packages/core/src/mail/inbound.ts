@@ -75,6 +75,36 @@ function domainOf(address: string): string {
   return address.slice(address.lastIndexOf('@') + 1).toLowerCase();
 }
 
+const VERDICTS = new Set([
+  'pass',
+  'fail',
+  'softfail',
+  'neutral',
+  'none',
+  'temperror',
+  'permerror',
+  'policy',
+]);
+
+/**
+ * The DKIM, SPF and DMARC verdicts from an Authentication-Results header,
+ * for the log only (open question after O-13: should an answer need a DKIM
+ * pass?). Only the verdict words are kept; never addresses, hosts or IPs.
+ * The first verdict of each kind wins; unknown words become `other`.
+ */
+export function authVerdicts(
+  header: string | null,
+): Partial<Record<'dkim' | 'spf' | 'dmarc', string>> {
+  const out: Partial<Record<'dkim' | 'spf' | 'dmarc', string>> = {};
+  if (!header) return out;
+  for (const m of header.slice(0, 4000).matchAll(/\b(dkim|spf|dmarc)=([a-z]{1,12})\b/gi)) {
+    const kind = (m[1] ?? '').toLowerCase() as 'dkim' | 'spf' | 'dmarc';
+    const word = (m[2] ?? '').toLowerCase();
+    out[kind] ??= VERDICTS.has(word) ? word : 'other';
+  }
+  return out;
+}
+
 /** The token in `<local>+<token>@<domain>`, if the address is ours. */
 export function tokenFrom(to: string, base: string): string | null {
   const addr = to.trim().toLowerCase();

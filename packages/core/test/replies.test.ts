@@ -30,6 +30,7 @@ import {
   INBOUND_PER_DAY,
   REFUSAL,
   REPLY_TOKEN_MAX_AGE_DAYS,
+  authVerdicts,
   cleanText,
   htmlToText,
   receiveReply,
@@ -392,5 +393,24 @@ describe('replies from the site (D-96)', () => {
     expect(await count('permission_requests', 'id = ?', active)).toBe(1);
     const list = await listMessages(env.DB);
     expect(list[0]?.id).toBe(active);
+  });
+});
+
+describe('sender-check verdicts for the log', () => {
+  it('keeps only the verdict words, first of each kind', () => {
+    const h =
+      'mx.cloudflare.net; dkim=pass header.d=example.net header.s=s1 header.b=abc; ' +
+      'spf=softfail (mx.cloudflare.net: 192.0.2.7 is neither permitted nor denied) smtp.mailfrom=a@example.net; ' +
+      'dmarc=pass header.from=example.net; dkim=fail header.d=other.example';
+    expect(authVerdicts(h)).toEqual({ dkim: 'pass', spf: 'softfail', dmarc: 'pass' });
+    expect(JSON.stringify(authVerdicts(h))).not.toMatch(/192|example/);
+  });
+
+  it('copes with a missing header, odd words and a huge header', () => {
+    expect(authVerdicts(null)).toEqual({});
+    expect(authVerdicts('x; dkim=weird; spf=PASS')).toEqual({ dkim: 'other', spf: 'pass' });
+    const start = Date.now();
+    authVerdicts('dkim='.repeat(200_000));
+    expect(Date.now() - start).toBeLessThan(500);
   });
 });

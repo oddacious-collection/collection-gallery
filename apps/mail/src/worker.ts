@@ -7,7 +7,7 @@
  */
 import { loadConfig } from '@cg/core/config';
 import { logEvent } from '@cg/core/errors';
-import { MailConfigSchema, REFUSAL, receiveReply } from '@cg/core/mail';
+import { MailConfigSchema, REFUSAL, authVerdicts, receiveReply } from '@cg/core/mail';
 
 interface Env {
   DB: D1Database;
@@ -30,12 +30,24 @@ export default {
       message.setReject(REFUSAL);
       return;
     }
+    // Verdict words only (no addresses or IPs), to decide whether answers
+    // should also need a DKIM pass (open question after O-13).
+    const ar = message.headers.get('Authentication-Results');
+    const auth = authVerdicts(ar ?? message.headers.get('ARC-Authentication-Results'));
+    const authFields = {
+      authHeader: ar ? 'ar' : message.headers.has('ARC-Authentication-Results') ? 'arc' : 'none',
+      dkim: auth.dkim ?? '-',
+      spf: auth.spf ?? '-',
+      dmarc: auth.dmarc ?? '-',
+    };
     try {
       const outcome = await receiveReply(message, env.DB, env.EMAIL, config);
       logEvent(
         outcome.filed ? 'info' : 'warn',
         outcome.filed ? 'mail_filed' : 'mail_refused',
-        outcome.filed ? { notified: outcome.notified } : { why: outcome.why },
+        outcome.filed
+          ? { notified: outcome.notified, ...authFields }
+          : { why: outcome.why, ...authFields },
       );
     } catch {
       logEvent('error', 'mail_unhandled_error', {});
