@@ -46,6 +46,9 @@
     // CON-03 / D-101: contact form bursts, per visitor (counted in memory by
     // Cloudflare for a minute; nothing is stored).
     { "name": "CONTACT_LIMITER", "namespace_id": "1003", "simple": { "limit": 2, "period": 60 } },
+    // M6 step 3 (D-105): view and visit beacons per visitor. Over the limit,
+    // a beacon is silently not counted (nobody is refused); nothing stored.
+    { "name": "BEACON_LIMITER", "namespace_id": "1005", "simple": { "limit": 60, "period": 60 } },
   ],
   // D-105: escalating limits per visitor (search, Surprise me, likes), one
   // small Durable Object per visitor. A light visitor leaves nothing; a heavy
@@ -97,6 +100,11 @@
           "name": "CONTACT_LIMITER",
           "namespace_id": "1004",
           "simple": { "limit": 2, "period": 60 },
+        },
+        {
+          "name": "BEACON_LIMITER",
+          "namespace_id": "1006",
+          "simple": { "limit": 60, "period": 60 },
         },
       ],
       "durable_objects": {

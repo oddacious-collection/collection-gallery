@@ -13,6 +13,7 @@ import {
   purgeExpiredTagTrash,
   purgeOldMessages,
   purgeOldSecurityEvents,
+  purgeOldVisitorText,
   purgeExpiredTrash,
   purgeRemovedInbox,
   purgeRemovedMedia,
@@ -38,6 +39,8 @@ const scheduled: ExportedHandlerScheduledHandler<Env> = async (_controller, env,
       await purgeOldMessages(env.DB);
       // Security events older than 12 months (D-98, D-103).
       await purgeOldSecurityEvents(env.DB);
+      // Searches that found nothing and not-found addresses after 90 days (D-106).
+      await purgeOldVisitorText(env.DB);
     })(),
   );
 };

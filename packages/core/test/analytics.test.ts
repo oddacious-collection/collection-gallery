@@ -1,0 +1,264 @@
+/**
+ * Visitor statistics (M6 step 3; ANL-01, 02, 04, D-106): daily counts only,
+ * hidden items never counted, junk can't grow the tables without bound,
+ * visitor text deleted after 90 days and never exported, bots left out.
+ */
+import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
+import { env } from 'cloudflare:workers';
+import { describe, expect, it } from 'vitest';
+import { createItem, setItemCategories, setItemStatus } from '../src/admin/items.ts';
+import { purgeOldVisitorText } from '../src/admin/analytics.ts';
+import { exportableTables } from '../src/backup/export.ts';
+import {
+  MAX_DISTINCT_PER_DAY,
+  OTHER,
+  dayOf,
+  featureUse,
+  isLikelyBot,
+  notFoundPath,
+  recordNotFound,
+  recordRequest,
+  recordSearchMiss,
+  recordView,
+  recordVisit,
+  referrerHostOf,
+  searchTerm,
+  whereFrom,
+} from '../src/public/analytics.ts';
+import { createPublicPipeline } from '../src/public/index.ts';
+import { ACTOR, count, insertCategory, insertMedia } from './db-helpers.ts';
+import { PUBLIC_ORIGIN, publicEnv } from './helpers.ts';
+
+const SAFARI =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
+const CHROME =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36';
+
+const where = { country: 'NZ', region: 'Wellington' };
+
+async function item(title: string, publish: boolean) {
+  const row = await createItem(env.DB, { title }, ACTOR);
+  const cat = await insertCategory('Cat', `cat-${row.id.toLowerCase()}`);
+  await setItemCategories(env.DB, row.id, [cat], ACTOR);
+  await insertMedia(row.id);
+  if (publish) await setItemStatus(env.DB, row.id, 'public', ACTOR);
+  return row;
+}
+
+const nav = (path: string, ua = SAFARI, extra: Record<string, string> = {}) =>
+  new Request(`${PUBLIC_ORIGIN}${path}`, {
+    headers: { 'user-agent': ua, 'sec-fetch-mode': 'navigate', ...extra },
+  });
+
+describe('views (ANL-01)', () => {
+  it('counts a public item by day, country and region; hidden and unknown items count nothing', async () => {
+    const shown = await item('Shown thing', true);
+    const hidden = await item('Hidden thing', false);
+    const day = new Date('2031-01-02T10:00:00Z');
+    await recordView(env.DB, shown.slug, where, day);
+    await recordView(env.DB, shown.slug, where, day);
+    await recordView(env.DB, hidden.slug, where, day);
+    await recordView(env.DB, 'no-such-item', where, day);
+    await recordView(env.DB, '../../etc', where, day);
+    const { results } = await env.DB.prepare(
+      "SELECT item_id, country, region, count FROM analytics_daily WHERE metric = 'view' AND date = '2031-01-02'",
+    ).all();
+    expect(results).toEqual([{ item_id: shown.id, country: 'NZ', region: 'Wellington', count: 2 }]);
+  });
+
+  it('takes country and region only from Cloudflare, nothing else', () => {
+    const r = new Request('https://x.test/', {
+      cf: { country: 'NZ', region: 'Wellington', city: 'Wellington', latitude: '-41.2' },
+    } as RequestInit);
+    expect(whereFrom(r)).toEqual(where);
+    expect(whereFrom(new Request('https://x.test/'))).toEqual({ country: '', region: '' });
+    const odd = new Request('https://x.test/', {
+      cf: { country: '<script>', region: 'x' },
+    } as RequestInit);
+    expect(whereFrom(odd)).toEqual({ country: '', region: '' });
+  });
+});
+
+describe('visits and referrers (ANL-04)', () => {
+  it('keeps the referring host only, never this site, nothing malformed', () => {
+    expect(referrerHostOf('WWW.Google.COM', ['example.test'])).toBe('www.google.com');
+    expect(referrerHostOf('', ['example.test'])).toBe('');
+    expect(referrerHostOf('example.test', ['example.test'])).toBeNull();
+    expect(referrerHostOf('localhost', [])).toBeNull();
+    expect(referrerHostOf('evil.test/<script>', [])).toBeNull();
+    expect(referrerHostOf('a'.repeat(101) + '.com', [])).toBeNull();
+  });
+
+  it(`keeps at most ${MAX_DISTINCT_PER_DAY} different hosts a day; the rest count as "${OTHER}"`, async () => {
+    const day = new Date('2031-01-03T10:00:00Z');
+    for (let i = 0; i < MAX_DISTINCT_PER_DAY; i++)
+      await recordVisit(env.DB, `site${i}.example`, where, day);
+    await recordVisit(env.DB, 'one-too-many.example', where, day);
+    await recordVisit(env.DB, 'site0.example', where, day);
+    await recordVisit(env.DB, '', where, day);
+    const n = (host: string) =>
+      count(
+        'analytics_daily',
+        "metric = 'visit' AND date = '2031-01-03' AND referrer_host = ?",
+        host,
+      );
+    expect(await n('one-too-many.example')).toBe(0);
+    expect(await n(OTHER)).toBe(1);
+    const row = await env.DB.prepare(
+      "SELECT count FROM analytics_daily WHERE metric = 'visit' AND date = '2031-01-03' AND referrer_host = 'site0.example'",
+    ).first<{ count: number }>();
+    expect(row?.count).toBe(2);
+    expect(await n('')).toBe(1);
+  });
+});
+
+describe('searches that found nothing and not-found addresses (D-106)', () => {
+  it('keeps the words, tidied and capped, at most a set number a day', async () => {
+    expect(searchTerm('  Moon\u0000  ROCK\n ')).toBe('moon rock');
+    expect(searchTerm('x'.repeat(500))).toHaveLength(80);
+    const day = new Date('2031-01-04T10:00:00Z');
+    await recordSearchMiss(env.DB, 'Moon rock', day);
+    await recordSearchMiss(env.DB, 'moon  ROCK', day);
+    for (let i = 0; i < MAX_DISTINCT_PER_DAY; i++) await recordSearchMiss(env.DB, `w${i}`, day);
+    const { results } = await env.DB.prepare(
+      "SELECT term, count FROM search_misses WHERE date = '2031-01-04' AND term IN ('moon rock', ?)",
+    )
+      .bind(OTHER)
+      .all();
+    expect(results).toEqual(
+      expect.arrayContaining([
+        { term: 'moon rock', count: 2 },
+        { term: OTHER, count: 1 },
+      ]),
+    );
+    // The named ones, plus the one "(other)" row.
+    expect(await count('search_misses', "date = '2031-01-04'")).toBe(MAX_DISTINCT_PER_DAY + 1);
+  });
+
+  it('keeps the path only, never the query string', async () => {
+    expect(notFoundPath(new URL('https://x.test/wp-admin/setup.php?user=alice&pw=x'))).toBe(
+      '/wp-admin/setup.php',
+    );
+    expect(notFoundPath(new URL('https://x.test/caf%C3%A9'))).toBe('/café');
+    await recordNotFound(
+      env.DB,
+      new URL('https://x.test/old-page?email=a@b.test'),
+      new Date('2031-01-05T01:00:00Z'),
+    );
+    const { results } = await env.DB.prepare(
+      "SELECT path FROM not_found_paths WHERE date = '2031-01-05'",
+    ).all();
+    expect(results).toEqual([{ path: '/old-page' }]);
+  });
+
+  it('deletes them after 90 days and never exports them', async () => {
+    const old = new Date(Date.now() - 91 * 24 * 3600_000);
+    await recordSearchMiss(env.DB, 'ancient', old);
+    await recordNotFound(env.DB, new URL('https://x.test/ancient'), old);
+    await recordSearchMiss(env.DB, 'recent');
+    expect(await purgeOldVisitorText(env.DB)).toBeGreaterThanOrEqual(2);
+    expect(await count('search_misses', "term = 'ancient'")).toBe(0);
+    expect(await count('not_found_paths', "path = '/ancient'")).toBe(0);
+    expect(await count('search_misses', "term = 'recent'")).toBe(1);
+    const tables = await exportableTables(env.DB);
+    expect(tables).not.toContain('search_misses');
+    expect(tables).not.toContain('not_found_paths');
+    expect(tables).toContain('analytics_daily');
+  });
+});
+
+describe('feature use', () => {
+  it('reads it from what browsers navigated to', () => {
+    const metrics = (r: Request, status = 200) =>
+      featureUse(r, status).map((c) => (c.detail ? `${c.metric}:${c.detail}` : c.metric));
+    expect(metrics(nav('/shuffle'), 302)).toEqual(['surprise']);
+    expect(metrics(nav('/shuffle/abc123?n=1'), 302)).toEqual([]);
+    expect(metrics(nav('/shuffle/abc123?n=2'), 302)).toEqual(['another_surprise']);
+    expect(metrics(nav('/slideshow?i=0'))).toEqual(['slideshow']);
+    expect(metrics(nav('/embed/item/x'))).toEqual(['embed:item']);
+    expect(metrics(nav('/contact?item=x&photo=1'))).toEqual(['ask_photo']);
+    expect(metrics(nav('/contact'))).toEqual([]);
+    expect(metrics(nav('/search?q=moon&tag=rock&sort=oldest'))).toEqual([
+      'search',
+      'filter:tag',
+      'sort:oldest',
+    ]);
+    expect(metrics(nav('/category/meteorites?from=2020-01&f.weight.min=3'))).toEqual([
+      'filter:date',
+      'filter:field',
+    ]);
+    // The second page of the same list isn't a new use.
+    expect(metrics(nav('/items?tag=rock&page=2'))).toEqual([]);
+    expect(metrics(nav('/items?sort=nonsense'))).toEqual([]);
+  });
+
+  it('leaves out fetches, bots, failures and anything but GET', () => {
+    const fetchReq = new Request(`${PUBLIC_ORIGIN}/slideshow?i=1`, {
+      headers: { 'user-agent': CHROME, 'sec-fetch-mode': 'cors' },
+    });
+    expect(featureUse(fetchReq, 200)).toEqual([]);
+    expect(
+      featureUse(nav('/slideshow', 'Googlebot/2.1 (+http://www.google.com/bot.html)'), 200),
+    ).toEqual([]);
+    expect(featureUse(nav('/slideshow'), 404)).toEqual([]);
+    expect(
+      featureUse(
+        new Request(`${PUBLIC_ORIGIN}/slideshow`, {
+          method: 'HEAD',
+          headers: { 'sec-fetch-mode': 'navigate' },
+        }),
+        200,
+      ),
+    ).toEqual([]);
+  });
+
+  it('tells browsers from bots and tools by their user agent', () => {
+    for (const ua of [SAFARI, CHROME]) expect(isLikelyBot(ua)).toBe(false);
+    for (const ua of [
+      null,
+      '',
+      'curl/8.5.0',
+      'node',
+      'Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)',
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/141.0.0.0 Safari/537.36',
+      'python-requests/2.32',
+    ])
+      expect(isLikelyBot(ua)).toBe(true);
+  });
+
+  it('the pipeline counts after answering, and only the beacon and contact take POST', async () => {
+    const pipeline = createPublicPipeline(
+      async (req: Request) =>
+        new URL(req.url).pathname === '/nowhere'
+          ? new Response('not found', { status: 404 })
+          : new Response('ok'),
+      { analytics: () => env.DB },
+    );
+    const day = dayOf(new Date());
+    const before = await count('analytics_daily', "metric = 'slideshow' AND date = ?", day);
+    for (const r of [nav('/slideshow'), nav('/nowhere?secret=1')]) {
+      const ctx = createExecutionContext();
+      await pipeline(r, publicEnv(), ctx);
+      await waitOnExecutionContext(ctx);
+    }
+    expect(await count('analytics_daily', "metric = 'slideshow' AND date = ?", day)).toBe(
+      before + 1,
+    );
+    expect(await count('not_found_paths', "path = '/nowhere' AND date = ?", day)).toBe(1);
+
+    const post = (path: string) =>
+      pipeline(
+        new Request(`${PUBLIC_ORIGIN}${path}`, { method: 'POST' }),
+        publicEnv(),
+        createExecutionContext(),
+      );
+    expect((await post('/beacon')).status).toBe(200);
+    expect((await post('/items')).status).toBe(405);
+  });
+
+  it('records nothing that looks like an IP address', async () => {
+    await recordRequest(env.DB, nav('/203.0.113.9'), 404);
+    const { results } = await env.DB.prepare('SELECT * FROM analytics_daily').all();
+    expect(JSON.stringify(results)).not.toMatch(/\b\d{1,3}(\.\d{1,3}){3}\b/);
+  });
+});

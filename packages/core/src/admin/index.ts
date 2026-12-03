@@ -27,6 +27,7 @@ export * from './pages.ts';
 export * from './watermark.ts';
 export * from './messages.ts';
 export * from './security.ts';
+export * from './analytics.ts';
 export {
   LICENSE_INFO,
   LICENSES,

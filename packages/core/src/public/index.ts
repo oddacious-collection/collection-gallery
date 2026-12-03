@@ -17,6 +17,7 @@ import {
 import { errorResponse, logEvent } from '../errors.ts';
 import { withSecurityHeaders } from '../headers.ts';
 import { settings } from '../db/schema.ts';
+import { recordRequest } from './analytics.ts';
 
 // ---------------------------------------------------------------- data access
 
@@ -115,6 +116,26 @@ export {
   type Tier,
 } from '../visitor-limit.ts';
 export { recordLimitBlock } from './limit-events.ts';
+export {
+  MAX_DISTINCT_PER_DAY,
+  OTHER,
+  VISITOR_TEXT_RETENTION_DAYS,
+  count,
+  dayOf,
+  featureUse,
+  isLikelyBot,
+  notFoundPath,
+  recordNotFound,
+  recordRequest,
+  recordSearchMiss,
+  recordView,
+  recordVisit,
+  referrerHostOf,
+  searchTerm,
+  whereFrom,
+  type Metric,
+  type Where,
+} from './analytics.ts';
 export { visitorOf } from '../contact-backoff.ts';
 export { escapeHtml, markdownToText, renderInline, renderMarkdown, safeHref } from './markdown.ts';
 
@@ -154,19 +175,26 @@ export type FetchHandler<Env> = (
 /** Public routes are read-only, except the contact form (CON-01), which also takes POST. */
 const ALLOWED_METHODS = new Set(['GET', 'HEAD']);
 const CONTACT_PATH = '/contact';
+/** The view and visit beacon (ANL-01, ANL-04): the only other path that takes POST. */
+export const BEACON_PATH = '/beacon';
 
-export interface PublicPipelineOptions {
+export interface PublicPipelineOptions<Env = unknown> {
   /**
    * Running under `astro dev`. Only honoured when the environment is `local`
    * AND the request is for a loopback host, so a development build that was
    * deployed by mistake still sends the enforced CSP.
    */
   devServer?: boolean;
+  /**
+   * The database to count feature use and not-found addresses in (M6 step 3,
+   * analytics.ts), after each answer is ready. Left out, nothing is counted.
+   */
+  analytics?: (env: Env) => D1Database;
 }
 
 export function createPublicPipeline<Env extends object>(
   app: FetchHandler<Env>,
-  options: PublicPipelineOptions = {},
+  options: PublicPipelineOptions<Env> = {},
 ): FetchHandler<Env> {
   return async (request, env, ctx) => {
     let config: PublicConfig;
@@ -189,14 +217,26 @@ export function createPublicPipeline<Env extends object>(
 
     const path = new URL(request.url).pathname;
     const contact = path === CONTACT_PATH;
-    if (!ALLOWED_METHODS.has(request.method) && !(contact && request.method === 'POST')) {
+    const postable = contact || path === BEACON_PATH;
+    if (!ALLOWED_METHODS.has(request.method) && !(postable && request.method === 'POST')) {
       return withSecurityHeaders(errorResponse(405, { Allow: 'GET, HEAD' }), headerOpts);
     }
     // PUB-13: only embed pages may be framed by other websites.
     const embeddable = path.startsWith('/embed/');
     try {
+      const response = await app(request, env, ctx);
+      if (options.analytics) {
+        const d1 = options.analytics(env);
+        ctx.waitUntil(
+          recordRequest(d1, request, response.status).catch((err: unknown) =>
+            logEvent('warn', 'analytics_not_recorded', {
+              error: err instanceof Error ? err.name : 'error',
+            }),
+          ),
+        );
+      }
       return withSecurityHeaders(
-        await app(request, env, ctx),
+        response,
         embeddable
           ? { ...headerOpts, embeddable }
           : contact

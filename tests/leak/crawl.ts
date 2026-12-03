@@ -32,7 +32,15 @@ import {
  * process: the self-check and both phases are one visitor to the Worker, so
  * they must pace against one shared history (D-105).
  */
-const pacers = new Map<LimitAction, { times: number[]; turn: Promise<void> }>();
+const pacers = new Map<LimitAction, { times: number[]; turn: Promise<void>; waited: number }>();
+
+/** How many searches and shuffles this process made so far, and how long it waited for its turn (for the run's summary). */
+export function pacingReport(): string {
+  const parts = [...pacers].map(
+    ([action, p]) => `${action} ${p.times.length} (waited ${Math.round(p.waited / 1000)} s)`,
+  );
+  return parts.length ? `paced ${parts.join(', ')}` : 'nothing paced';
+}
 
 export interface Forbidden {
   /** What it is, safe to print. */
@@ -53,6 +61,12 @@ export interface CrawlOptions {
   must200: string[];
   /** Searches to run (visitor words). */
   searches: string[];
+  /**
+   * Walk "Surprise me" (default true). The self-check leaves it out: it only
+   * proves the crawler notices a planted leak, and its picks would spend the
+   * pacing budget the real phases need (D-105: about 4 minutes of waiting).
+   */
+  shuffles?: boolean;
   maxRequests?: number;
   /** Requests in flight at once (default 3: more made staging's D1 queue up). */
   concurrency?: number;
@@ -138,7 +152,7 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
    * there is always enough, however slow the request was.
    */
   const pace = async (action: LimitAction): Promise<() => void> => {
-    const p = pacers.get(action) ?? { times: [], turn: Promise.resolve() };
+    const p = pacers.get(action) ?? { times: [], turn: Promise.resolve(), waited: 0 };
     pacers.set(action, p);
     let done = () => {};
     const previous = p.turn;
@@ -150,7 +164,9 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     });
     await previous;
     const at = nextAllowedAt(p.times, Date.now(), VISITOR_LIMITS[action]);
-    await new Promise((r) => setTimeout(r, Math.max(0, at - Date.now())));
+    const wait = Math.max(0, at - Date.now());
+    p.waited += wait;
+    await new Promise((r) => setTimeout(r, wait));
     return done;
   };
   const limitedAction = (path: string): LimitAction | null => {
@@ -299,7 +315,7 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
   // Surprise me (D-83): a fixed code walked for 20 picks over everything and
   // over the leak-test category; each pick redirects to a public item, which
   // is then crawled like any page (shuffle links there are not followed).
-  for (const scope of ['', 'in=leak-test&']) {
+  for (const scope of opts.shuffles === false ? [] : ['', 'in=leak-test&']) {
     for (let n = 1; n <= 20; n++) {
       const path = `/shuffle/leaktest?${scope}n=${n}`;
       if (!seen.has(path)) {

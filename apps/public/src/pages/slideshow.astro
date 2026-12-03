@@ -53,7 +53,12 @@ const exit = itemHref(item.slug, context);
       {item.media.map((m, n) => {
         const big = largest(m);
         return (
-          <figure class="show-slide" data-slide data-video={m.video ? '1' : undefined}>
+          <figure
+            class="show-slide"
+            data-slide
+            data-slug={item.slug}
+            data-video={m.video ? '1' : undefined}
+          >
             {m.video ? (
               <video
                 playsinline

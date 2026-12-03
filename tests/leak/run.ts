@@ -5,7 +5,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-import { crawl, type CrawlResult, type Forbidden } from './crawl.ts';
+import { crawl, pacingReport, type CrawlResult, type Forbidden } from './crawl.ts';
 import { phaseChecks, type Phase } from './config.ts';
 
 export const ROOT = path.join(import.meta.dirname, '../..');
@@ -147,6 +147,7 @@ export async function runPhase(
       ': ' +
       (result.failures.length === 0 ? 'no leaks.' : `${result.failures.length} FAILURES.`),
   );
+  console.log(`  So far: ${pacingReport()}.`);
   return result;
 }
 
@@ -166,6 +167,7 @@ export async function selfCheck(
     must404: [{ label: 'self-check page', path: '/item/leak-test-public-item' }],
     must200: [],
     searches: ['leak'],
+    shuffles: false,
     maxRequests: 60,
   });
   const ok =

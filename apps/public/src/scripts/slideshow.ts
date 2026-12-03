@@ -7,6 +7,7 @@
  * `?i=` + 1, fetched ahead; the address follows, so a reload resumes there.
  * No storage, no cookies; only our own requests (PRV-02).
  */
+import { countView } from './beacon.ts';
 interface ItemSlides {
   url: string;
   slides: HTMLElement[];
@@ -32,6 +33,7 @@ if (root && stage) {
   let playing = true;
   let sound = false;
   let timer = 0;
+  let viewTimer = 0;
   let busy = false;
   let ahead: Promise<ItemSlides | null> | null = null;
 
@@ -69,6 +71,9 @@ if (root && stage) {
     current = Math.min(Math.max(n, 0), all.length - 1);
     all.forEach((s, k) => s.classList.toggle('active', k === current));
     const slide = all[current];
+    // A view once the item has been on screen for a second (ANL-01).
+    window.clearTimeout(viewTimer);
+    viewTimer = window.setTimeout(() => countView(slide?.dataset['slug']), 1_000);
     const v = videoOf(slide);
     if (v) {
       v.muted = !sound;

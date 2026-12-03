@@ -6,15 +6,17 @@
  * Limited per visitor, escalating (SEC-11, D-105): the visitor's limiter
  * keeps their recent tries; a limited visitor is told only "try again later".
  */
-import { env } from 'cloudflare:workers';
+import { env, waitUntil } from 'cloudflare:workers';
 import {
   SEARCH_MAX_QUERY,
+  isLikelyBot,
   listContextCards,
   listContextItems,
   listPublicCategories,
   listPublicFilterFields,
   listPublicTags,
   publicTagRedirect,
+  recordSearchMiss,
   type CardPage,
   type PublicItemDetail,
   type ListContext,
@@ -73,6 +75,18 @@ if (q) {
     results = { cards: [], total: feed.total };
   } else {
     results = await listContextCards(env.DB, context, offset, size);
+  }
+  // Searches that found nothing (D-106): the words only, counted per day,
+  // when they alone found nothing (no category or filters), from a browser.
+  if (
+    results?.total === 0 &&
+    page === 1 &&
+    !scope &&
+    !options.filters &&
+    Astro.request.headers.get('sec-fetch-mode') === 'navigate' &&
+    !isLikelyBot(Astro.request.headers.get('user-agent'))
+  ) {
+    waitUntil(recordSearchMiss(env.DB, q).catch(() => undefined));
   }
 }
 Astro.response.headers.set('Cache-Control', 'no-store');

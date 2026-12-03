@@ -51,7 +51,26 @@ export const PROVENANCE_TYPES = [
   'exhibited',
   'other',
 ] as const;
-export const ANALYTICS_METRICS = ['view', 'like'] as const;
+/**
+ * What `analytics_daily` counts (ANL-01–04, M6 step 3). view and like are per
+ * item, with country and region; visit is a page opened from another site,
+ * with that site's host; the rest are feature use, site-level (`detail` says
+ * which filter or sort).
+ */
+export const ANALYTICS_METRICS = [
+  'view',
+  'like',
+  'visit',
+  'surprise',
+  'another_surprise',
+  'slideshow',
+  'filter',
+  'sort',
+  'search',
+  'embed',
+  'ask_photo',
+  'photo_request',
+] as const;
 export const SECURITY_EVENT_KINDS = ['contact', 'search', 'shuffle', 'like'] as const;
 
 const inList = (column: AnySQLiteColumn, values: readonly string[]) =>
@@ -710,13 +729,19 @@ export const auditLog = sqliteTable(
   ],
 );
 
-/** Daily aggregates (ANL-01..04, M6). `item_id` '' = site-level. No IPs, ever. */
+/**
+ * Daily aggregates (ANL-01..04, M6). `item_id` '' = site-level. No IPs and no
+ * visitor identifiers, ever: only counts by day, item, metric, country,
+ * region and referring host. Kept indefinitely, in backups.
+ */
 export const analyticsDaily = sqliteTable(
   'analytics_daily',
   {
     date: text('date').notNull(),
     itemId: text('item_id').notNull().default(''),
     metric: text('metric', { enum: ANALYTICS_METRICS }).notNull(),
+    /** Which filter (category, tag, date, field) or sort; '' otherwise. */
+    detail: text('detail').notNull().default(''),
     country: text('country').notNull().default(''),
     region: text('region').notNull().default(''),
     referrerHost: text('referrer_host').notNull().default(''),
@@ -724,10 +749,40 @@ export const analyticsDaily = sqliteTable(
   },
   (t) => [
     primaryKey({
-      columns: [t.date, t.itemId, t.metric, t.country, t.region, t.referrerHost],
+      columns: [t.date, t.itemId, t.metric, t.detail, t.country, t.region, t.referrerHost],
     }),
+    index('analytics_daily_metric_idx').on(t.metric, t.date),
     check('analytics_daily_metric_check', inList(t.metric, ANALYTICS_METRICS)),
   ],
+);
+
+/**
+ * Searches that found nothing, per day (D-106): words visitors typed, so
+ * admin-only, capped per day, deleted after 90 days, never exported.
+ */
+export const searchMisses = sqliteTable(
+  'search_misses',
+  {
+    date: text('date').notNull(),
+    term: text('term').notNull(),
+    count: integer('count').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.date, t.term] })],
+);
+
+/**
+ * Addresses on the public site that answered "not found", per day (D-106):
+ * the path only (never the query), admin-only, capped per day, deleted after
+ * 90 days, never exported.
+ */
+export const notFoundPaths = sqliteTable(
+  'not_found_paths',
+  {
+    date: text('date').notNull(),
+    path: text('path').notNull(),
+    count: integer('count').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.date, t.path] })],
 );
 
 /** Like de-duplication (ANL-03, M6): daily-rotated HMACs only, purged after 48 h. */

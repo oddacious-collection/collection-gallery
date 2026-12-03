@@ -47,10 +47,12 @@ function quoteId(name: string): string {
 
 /**
  * Tables kept out of every export (so out of the off-site backups and the
- * archive): the security log holds IP addresses and must be gone after its
- * retention period (D-98), which copies elsewhere would outlive.
+ * archive), because they must be gone after their retention period, which
+ * copies elsewhere would outlive: the security log holds IP addresses (D-98,
+ * 12 months); searches that found nothing and not-found addresses hold what
+ * visitors typed (D-106, 90 days).
  */
-export const NOT_EXPORTED = new Set(['security_events']);
+export const NOT_EXPORTED = new Set(['security_events', 'search_misses', 'not_found_paths']);
 
 /** Tables to export, in name order: real tables only, minus D1 internals, FTS data and NOT_EXPORTED. */
 export async function exportableTables(d1: D1Database): Promise<string[]> {
