@@ -16,10 +16,9 @@
  * Efficiency (2026-12-01): requests run a few at a time (CONCURRENCY), each
  * with a time limit and one retry, and the total is capped (maxRequests), so
  * a slow or stuck server makes the run fail clearly instead of hanging. The
- * time limit and the retry cover the whole response, body included
- * (2026-12-02: on staging about 1 in 2,000 responses stalled part-way
- * through the body; the retry fetches and checks the page again in full,
- * logs that it did, and a page that stalls twice still fails).
+ * time limit and the retry cover the whole response, body included (the
+ * retry fetches and checks the page again in full, logs that it did, and a
+ * page that times out twice still fails).
  */
 
 export interface Forbidden {
@@ -153,12 +152,18 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
    * Markers present in `text`. Short markers (under 8 characters, like a
    * 3-letter currency) are only looked for in page text: photo bytes and
    * header tokens are random enough to contain them by chance.
+   *
+   * The text is lowercased once, not once per marker: with ~7,000 markers
+   * and a video of several MB, lowercasing per marker blocked the process
+   * for minutes, so the requests in flight looked stalled (2026-12-02).
    */
-  const found = (text: string, opaque = false) =>
-    needles.filter((n) => {
+  const found = (text: string, opaque = false) => {
+    const lower = text.toLowerCase();
+    return needles.filter((n) => {
       if (opaque && n.value.length < MIN_OPAQUE_MARKER) return false;
-      return n.caseSensitive ? text.includes(n.value) : text.toLowerCase().includes(n.lower);
+      return n.caseSensitive ? text.includes(n.value) : lower.includes(n.lower);
     });
+  };
 
   /**
    * The visitor's own search words are shown back to them (the search box,

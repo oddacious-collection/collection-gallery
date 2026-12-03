@@ -43,6 +43,8 @@
 
 **Step 8 follow-up (2026-12-02, D-102):** the Contact page forks ("What's this about?": a message, or using photos; the photo part shown by `:has()` styling only) and photo requests name the exact photos: "Ask to use this photo" on every photo (carousel, following the slide; full-size view) opens the form with the item's public photos to tick; a pasted link to the site's own item or photo page also works. New table `permission_request_media` and column `permission_requests.about` (migration 0015, hand-written: Drizzle's version rebuilt the table). Email lists the photos with links (the site's own links undefanged); Messages shows thumbnails. "Ask first" on the default Using my photos page now opens the photo choice. Tests: `contact.test.ts` 15 (fork, ticked photos, single-photo items, pasted links, private items read as unknown, `parsePhotoLink`), `contact.spec.ts` 5 × 3 browsers (fork visibility with axe, the photo ticked, the Ask links).
 
+**Leak-suite stalls on staging, found and fixed (2026-12-02):** staging runs kept logging "retrying … (TimeoutError)" on random pages, with waits of about 4.5 minutes. The cause was the crawler, not the site: it lowercased each response once per forbidden marker (about 7,200 of them), so a multi-MB video blocked the crawler for minutes and the requests in flight with it looked stalled. Now each response is lowercased once. Evidence it wasn't the site: the Worker logged no cancelled requests, and 8 minutes of crawl-like traffic (2,189 requests) had no slow answers. A staging run now takes under 5 minutes with no retries.
+
 9. [ ] Tests, Help pages, leak-suite additions.
 10. [ ] Owner exit test on staging, and the M5 review.
 
