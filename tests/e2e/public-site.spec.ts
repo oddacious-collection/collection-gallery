@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { type APIRequestContext, type Page } from '@playwright/test';
+import { VISITOR_LIMITS, nextAllowedAt } from '../../packages/core/src/visitor-limit.ts';
 import { expect, test } from './test.ts';
 import { PUBLIC, expectNoCookies, expectSecurityHeaders } from './helpers.ts';
 import {
@@ -486,20 +487,27 @@ test.describe('filters and sorts (PUB-03, D-82)', () => {
 });
 
 test.describe('surprise me and shuffle (PUB-09/10, D-83)', () => {
-  // Surprise me is limited per visitor (D-104) and every test here is the
-  // same visitor: these run one after another, and the walk waits out a 429.
-  test.describe.configure({ mode: 'serial', timeout: 60_000 });
+  // Surprise me is limited per visitor (D-105); each test is its own visitor
+  // (test.ts), and walks pace themselves under the limits instead of
+  // hammering, since tries made while blocked count.
+  test.describe.configure({ timeout: 90_000 });
 
-  /** A shuffle request, waiting out the per-visitor limit if it answers 429. */
+  /**
+   * A shuffle request, paced so this visitor is never limited. Each try is
+   * remembered at the moment its answer came back: the server counted it at
+   * some point before that, so spacing from there is always enough, however
+   * slow the request was.
+   */
+  const paced: number[] = [];
   const shuffleGet = async (request: APIRequestContext, url: string) => {
-    for (let tries = 0; ; tries++) {
-      const res = await request.get(url, { maxRedirects: 0 });
-      if (res.status() !== 429 || tries >= 10) return res;
-      await new Promise((r) => setTimeout(r, 2_000));
-    }
+    const at = nextAllowedAt(paced, Date.now(), VISITOR_LIMITS.shuffle);
+    await new Promise((r) => setTimeout(r, Math.max(0, at - Date.now())));
+    const res = await request.get(url, { maxRedirects: 0 });
+    paced.push(Date.now());
+    return res;
   };
 
-  test('too many surprises at once get a plain "try again later" (D-103, D-104)', async ({
+  test('too many surprises at once get a plain "try again later" and a block (D-103, D-105)', async ({
     request,
   }) => {
     const answers = [];
@@ -516,9 +524,10 @@ test.describe('surprise me and shuffle (PUB-09/10, D-83)', () => {
     expect(refused.headers()['retry-after']).toBeUndefined();
     expect(refused.headers()['cache-control']).toBe('no-store');
     expectNoCookies(refused);
-    // The refusals didn't count: 5 seconds later surprises go through again.
+    // A block, not a window: 5 seconds later (past the 5-second window) the
+    // visitor is still refused (D-105).
     await new Promise((r) => setTimeout(r, 5_200));
-    expect((await request.get(`${PUBLIC}/shuffle`, { maxRedirects: 0 })).status()).toBe(302);
+    expect((await request.get(`${PUBLIC}/shuffle`, { maxRedirects: 0 })).status()).toBe(429);
   });
 
   test('works without JavaScript, no repeats in a round, nothing stored or cached', async ({

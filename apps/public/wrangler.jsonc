@@ -40,21 +40,28 @@
     },
   ],
   "r2_buckets": [{ "binding": "MEDIA_PUBLIC", "bucket_name": "cg-media-public-local" }],
-  // SEC-11 / D-53: search is rate-limited per Cloudflare location with one
-  // shared key (no visitor data). Each environment has its own namespace.
+  // Search is limited per visitor by VISITOR_LIMITER (D-105; D-53's shared
+  // key is gone). Each environment has its own rate-limit namespaces.
   "ratelimits": [
-    { "name": "SEARCH_LIMITER", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } },
     // CON-03 / D-101: contact form bursts, per visitor (counted in memory by
     // Cloudflare for a minute; nothing is stored).
     { "name": "CONTACT_LIMITER", "namespace_id": "1003", "simple": { "limit": 2, "period": 60 } },
   ],
-  // D-104: "Surprise me" limits per visitor, counted in memory by one small
-  // Durable Object per visitor. It never writes to storage, so nothing about
-  // a visitor is kept.
+  // D-105: escalating limits per visitor (search, Surprise me, likes), one
+  // small Durable Object per visitor. A light visitor leaves nothing; a heavy
+  // or long-blocked one is written and deleted by an alarm (at most a day).
+  // v2 replaces D-104's ShuffleLimiter, which never stored anything.
   "durable_objects": {
-    "bindings": [{ "name": "SHUFFLE_LIMITER", "class_name": "ShuffleLimiter" }],
+    "bindings": [{ "name": "VISITOR_LIMITER", "class_name": "VisitorLimiter" }],
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ShuffleLimiter"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ShuffleLimiter"] },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["VisitorLimiter"],
+      "deleted_classes": ["ShuffleLimiter"],
+    },
+  ],
   // The owner's notification of a contact message (CON-05).
   "send_email": [{ "name": "EMAIL" }],
 
@@ -87,20 +94,22 @@
       "r2_buckets": [{ "binding": "MEDIA_PUBLIC", "bucket_name": "cg-media-public-staging" }],
       "ratelimits": [
         {
-          "name": "SEARCH_LIMITER",
-          "namespace_id": "1002",
-          "simple": { "limit": 120, "period": 60 },
-        },
-        {
           "name": "CONTACT_LIMITER",
           "namespace_id": "1004",
           "simple": { "limit": 2, "period": 60 },
         },
       ],
       "durable_objects": {
-        "bindings": [{ "name": "SHUFFLE_LIMITER", "class_name": "ShuffleLimiter" }],
+        "bindings": [{ "name": "VISITOR_LIMITER", "class_name": "VisitorLimiter" }],
       },
-      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ShuffleLimiter"] }],
+      "migrations": [
+        { "tag": "v1", "new_sqlite_classes": ["ShuffleLimiter"] },
+        {
+          "tag": "v2",
+          "new_sqlite_classes": ["VisitorLimiter"],
+          "deleted_classes": ["ShuffleLimiter"],
+        },
+      ],
       "send_email": [{ "name": "EMAIL" }],
     },
   },

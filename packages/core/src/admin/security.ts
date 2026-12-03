@@ -177,4 +177,7 @@ export const EVENT_WORDS: Record<string, string> = {
   email_paused: 'Sent; email paused (daily limit)',
   email_failed: 'Sent; the email failed',
   owner: 'Limit lifted',
+  tier1: 'Blocked briefly (too many at once)',
+  tier2: 'Blocked for longer (kept going)',
+  tier3: 'Blocked for a day (heavy use for an hour)',
 };

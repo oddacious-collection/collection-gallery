@@ -3,20 +3,20 @@
  * (PUB-09/10, D-83): redirects to that item's page in shuffle mode, so the
  * feed walks the same order. The order is derived from the code each time:
  * no repeats until the list has been shown, after a reload too; a shared
- * link shows the same order. Limited per visitor (D-104), never cached,
+ * link shows the same order. Limited per visitor (D-105), never cached,
  * nothing stored.
  */
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
 import { SHUFFLE_CODE, shufflePick } from '@cg/core/public';
-import { shuffleAllowed } from '../../lib/shuffle-limiter.ts';
+import { visitorAllowed } from '../../lib/visitor-limiter.ts';
 import { contextFromUrl, contextQuery, listScope, scopeQuery } from '../../lib/context.ts';
 
 export const GET: APIRoute = async ({ params, request, url }) => {
   const code = String(params['code'] ?? '');
   const headers = { 'cache-control': 'no-store' };
   if (!SHUFFLE_CODE.test(code)) return new Response(null, { status: 404, headers });
-  if (!(await shuffleAllowed(request))) {
+  if (!(await visitorAllowed(request, 'shuffle'))) {
     return new Response('Too many surprises right now. Please try again later.', {
       status: 429,
       headers, // no Retry-After (D-103)

@@ -56,11 +56,13 @@ Under Creative Commons 4.0 licences, I can ask for my name to be removed from an
 - **No cookies.** The site sets none, and stores nothing in your browser.
 - **No tracking and no advertising.** There are no analytics services, social-media buttons, fonts or scripts from other companies.
 - **No accounts.** You can't sign up, and nothing you do here is tied to you.
-- **Your IP address isn't stored** by this site, except when you use the contact form (below).
+- **Your IP address isn't stored** by this site, except when you use the contact form or are blocked for very heavy use (below).
 
 ## Hosting
 
-The site runs on Cloudflare, which carries every request to it. Cloudflare processes technical information such as IP addresses to deliver the site and protect it from attacks, under its own privacy policy. This site doesn't keep those details, except as described under the contact form. To keep the site from being overloaded, how often each address uses **Surprise me** or sends the contact form is counted in memory for a few minutes; that count is never written down.
+The site runs on Cloudflare, which carries every request to it. Cloudflare processes technical information such as IP addresses to deliver the site and protect it from attacks, under its own privacy policy. This site doesn't keep those details, except as described here and under the contact form.
+
+To keep the site from being overloaded or misused, how often each address searches, uses **Surprise me** or sends the contact form is counted. For almost every visitor, that count is kept in memory for a few minutes and never written down. An address that searches or uses Surprise me very heavily has its recent count written down for up to an hour, and an address that keeps going is blocked for a while; a block is kept only until it ends, at most a day. Each time an address is blocked, the site keeps a short security note: the time, the IP address and the country and network it belongs to, the browser's name, and which feature it was. Only the owner can see it, it is left out of backups, and it is deleted after 12 months.
 
 Backups of the site's own content (photos and text) are kept with Backblaze. They contain nothing about visitors except contact messages themselves.
 

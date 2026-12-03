@@ -7,7 +7,6 @@ import { createCategory } from '../src/admin/categories.ts';
 import { createItem, setItemCategories, setItemStatus } from '../src/admin/items.ts';
 import { contextPosition, listContextCards, shufflePick } from '../src/public/catalog.ts';
 import { SHUFFLE_CODE, newShuffleCode, shuffleOrder, shuffleSpot } from '../src/public/shuffle.ts';
-import { SHUFFLE_LIMITS, admitShuffle } from '../src/public/shuffle-limit.ts';
 import { ACTOR, insertMedia } from './db-helpers.ts';
 
 const ids = Array.from({ length: 12 }, (_, i) => `id-${String(i).padStart(2, '0')}`);
@@ -100,70 +99,5 @@ describe('surprises over public items', () => {
         1,
       ),
     ).toBeNull();
-  });
-});
-
-describe('Surprise me limits per visitor (D-104)', () => {
-  /** Runs surprises at the given times (ms) and returns which went through. */
-  const run = (at: number[]) => {
-    let times: number[] = [];
-    return at.map((now) => {
-      const r = admitShuffle(times, now);
-      times = r.times;
-      return r.ok;
-    });
-  };
-
-  it("are the owner's numbers: 3 in 5 s, 60 in 2 min, 300 in 10 min", () => {
-    expect(SHUFFLE_LIMITS).toEqual([
-      { count: 3, ms: 5_000 },
-      { count: 60, ms: 120_000 },
-      { count: 300, ms: 600_000 },
-    ]);
-  });
-
-  it('allows 3 quick surprises, refuses the 4th, and another once 5 s have passed', () => {
-    expect(run([0, 100, 200, 300, 4_999, 5_000])).toEqual([true, true, true, false, false, true]);
-  });
-
-  it("a refused surprise doesn't count", () => {
-    // Hammering while limited doesn't push the next allowed surprise back.
-    const at = [0, 1, 2, ...Array.from({ length: 50 }, (_, i) => 100 + i * 50), 5_001];
-    const ok = run(at);
-    expect(ok.slice(0, 3)).toEqual([true, true, true]);
-    expect(ok.slice(3, -1).every((x) => !x)).toBe(true);
-    expect(ok.at(-1)).toBe(true);
-  });
-
-  it('refuses the 61st in 2 minutes, even when spaced out', () => {
-    // One every 1.8 s never trips the 5 s limit; 60 fit in 106.2 s.
-    const at = Array.from({ length: 61 }, (_, i) => i * 1_800);
-    const ok = run(at);
-    expect(ok.slice(0, 60).every(Boolean)).toBe(true);
-    expect(ok[60]).toBe(false);
-    // Once the first falls out of the 2-minute window, one more is allowed.
-    let times: number[] = [];
-    for (const now of at.slice(0, 60)) times = admitShuffle(times, now).times;
-    expect(admitShuffle(times, 120_001).ok).toBe(true);
-  });
-
-  it('the 10-minute window works on its own', () => {
-    // With the owner's numbers, 60 per 2 minutes already caps 10 minutes at
-    // 300; a lower 10-minute limit shows the third window is counted too.
-    const limits = [...SHUFFLE_LIMITS.slice(0, 2), { count: 100, ms: 600_000 }];
-    let times: number[] = [];
-    const ok: boolean[] = [];
-    for (let i = 0; i < 101; i++) {
-      const r = admitShuffle(times, i * 2_500, limits);
-      times = r.times;
-      ok.push(r.ok);
-    }
-    expect(ok.slice(0, 100).every(Boolean)).toBe(true);
-    expect(ok[100]).toBe(false);
-  });
-
-  it('keeps only the last 10 minutes of times', () => {
-    const { times } = admitShuffle([1, 2, 3, 700_000], 700_001);
-    expect(times).toEqual([700_000, 700_001]);
   });
 });

@@ -21,6 +21,19 @@
  * page that times out twice still fails).
  */
 
+import {
+  type LimitAction,
+  VISITOR_LIMITS,
+  nextAllowedAt,
+} from '../../packages/core/src/visitor-limit.ts';
+
+/**
+ * The crawler's own searches and shuffles, per action, for the whole
+ * process: the self-check and both phases are one visitor to the Worker, so
+ * they must pace against one shared history (D-105).
+ */
+const pacers = new Map<LimitAction, { times: number[]; turn: Promise<void> }>();
+
 export interface Forbidden {
   /** What it is, safe to print. */
   label: string;
@@ -59,8 +72,6 @@ const MIN_OPAQUE_MARKER = 8;
 const TEXT_TYPES = /^(text\/|application\/(json|xml|javascript)|image\/svg)/;
 /** A request taking longer than this is retried once, then reported. */
 const REQUEST_TIMEOUT_MS = 45_000;
-/** Time between shuffle requests: under 3 in 5 s and 60 in 2 minutes (D-104). */
-const SHUFFLE_GAP_MS = 2_100;
 
 /** Runs `work` on every item, at most `limit` at a time, in no fixed order. */
 async function pool<T>(items: T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
@@ -113,21 +124,53 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
   };
 
   /**
-   * "Surprise me" is limited per visitor (D-104: 3 in 5 s, 60 in 2 minutes),
-   * and the crawler is one visitor: its shuffle requests go one at a time,
-   * SHUFFLE_GAP_MS apart, which stays under both. The rest of the crawl
+   * Search and "Surprise me" are limited per visitor, escalating (D-105), and
+   * the crawler is one visitor: each action's requests go one at a time, each
+   * as soon as the limits allow (paced by the same tables the Worker uses, so
+   * a change of numbers can't break the crawl). Tries made while blocked
+   * count, so the crawler must never be refused. The rest of the crawl
    * carries on meanwhile.
    */
-  let shuffleTurn = Promise.resolve();
-  const paceShuffle = () => {
-    const mine = shuffleTurn.then(() => new Promise<void>((r) => setTimeout(r, SHUFFLE_GAP_MS)));
-    const ready = shuffleTurn;
-    shuffleTurn = mine;
-    return ready;
+  /**
+   * Waits for this action's turn; the returned function ends the turn once
+   * the answer is in. Each try is remembered at the moment its answer came
+   * back: the Worker counted it at some point before that, so spacing from
+   * there is always enough, however slow the request was.
+   */
+  const pace = async (action: LimitAction): Promise<() => void> => {
+    const p = pacers.get(action) ?? { times: [], turn: Promise.resolve() };
+    pacers.set(action, p);
+    let done = () => {};
+    const previous = p.turn;
+    p.turn = new Promise<void>((resolve) => {
+      done = () => {
+        p.times.push(Date.now());
+        resolve();
+      };
+    });
+    await previous;
+    const at = nextAllowedAt(p.times, Date.now(), VISITOR_LIMITS[action]);
+    await new Promise((r) => setTimeout(r, Math.max(0, at - Date.now())));
+    return done;
+  };
+  const limitedAction = (path: string): LimitAction | null => {
+    if (path.startsWith('/shuffle')) return 'shuffle';
+    const u = new URL(path, base);
+    return u.pathname === '/search' && u.searchParams.get('q') ? 'search' : null;
   };
 
+  /** One page, taking its turn first if it's a search or a shuffle. */
   const get = async (path: string) => {
-    if (path.startsWith('/shuffle')) await paceShuffle();
+    const action = limitedAction(path);
+    const endTurn = action ? await pace(action) : () => {};
+    try {
+      return await fetchScanned(path);
+    } finally {
+      endTurn();
+    }
+  };
+
+  const fetchScanned = async (path: string) => {
     requests++;
     /** One whole response, headers and body, within the time limit. */
     const attempt = async (): Promise<{ res: Response; buf: Uint8Array }> => {
@@ -149,15 +192,10 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
         return attempt();
       }
     };
-    let { res, buf } = await once();
-    if (res.status === 429) {
-      // Search is rate-limited per minute (D-53), shuffles per visitor
-      // (D-104); wait a minute out once.
-      log(`rate-limited; waiting 61 s before retrying ${path.slice(0, 80)}`);
-      await new Promise((r) => setTimeout(r, 61_000));
-      requests++;
-      ({ res, buf } = await once());
-    }
+    // No retry on a refusal (429): tries made while blocked count and would
+    // only lengthen the block (D-105). The crawler paces itself so it is
+    // never refused; a refusal is reported below.
+    const { res, buf } = await once();
     const type = res.headers.get('content-type') ?? '';
     // latin1 keeps every byte, so markers hidden in binary files are found too.
     const text = TEXT_TYPES.test(type)
@@ -310,10 +348,11 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
       return;
     }
     if (res.status === 429) {
-      // Still limited after the wait (D-53, D-104): the page is still
-      // scanned; just don't retry. A shuffle that stays limited would leave
-      // its item unchecked, so that's a failure, not a skip (D-89).
-      if (path.startsWith('/shuffle')) fail(`${where}: still limited (429) after waiting`);
+      // Refused (D-105): the page is still scanned, but a refused search or
+      // shuffle leaves its items unchecked, so that's a failure, not a skip
+      // (D-89). Most likely another visitor on the same address (someone
+      // browsing staging from this computer) used up the allowance.
+      fail(`${where}: limited (429); is someone else on this address using search or Surprise me?`);
       return;
     }
     if (!type.startsWith('text/html')) return;

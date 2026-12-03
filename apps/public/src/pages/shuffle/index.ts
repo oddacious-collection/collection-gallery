@@ -1,16 +1,16 @@
 /**
  * GET /shuffle?<list scope> — "Surprise me" (PUB-09, D-83): starts a new
  * shuffle of that list with a fresh random code and goes to its first item.
- * Works without JavaScript. Limited per visitor (D-104) and never cached;
+ * Works without JavaScript. Limited per visitor (D-105) and never cached;
  * nothing is stored and no cookie is set (INV-3).
  */
 import type { APIRoute } from 'astro';
 import { newShuffleCode } from '@cg/core/public';
-import { shuffleAllowed } from '../../lib/shuffle-limiter.ts';
+import { visitorAllowed } from '../../lib/visitor-limiter.ts';
 import { contextFromUrl, scopeQuery } from '../../lib/context.ts';
 
 export const GET: APIRoute = async ({ request, url }) => {
-  if (!(await shuffleAllowed(request))) {
+  if (!(await visitorAllowed(request, 'shuffle'))) {
     return new Response('Too many surprises right now. Please try again later.', {
       status: 429,
       headers: { 'cache-control': 'no-store' }, // no Retry-After (D-103)

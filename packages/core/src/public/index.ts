@@ -101,7 +101,19 @@ export {
   type LicenseInfo,
 } from '../licenses.ts';
 export { SHUFFLE_CODE, newShuffleCode, shuffleOrder, shuffleSpot } from './shuffle.ts';
-export { SHUFFLE_LIMITS, admitShuffle, type WindowLimit } from './shuffle-limit.ts';
+export {
+  LIMIT_ACTIONS,
+  VISITOR_LIMITS,
+  decide,
+  emptyState,
+  forgetAt,
+  worthKeeping,
+  type ActionState,
+  type Decision,
+  type LimitAction,
+  type Tier,
+} from '../visitor-limit.ts';
+export { recordLimitBlock } from './limit-events.ts';
 export { visitorOf } from '../contact-backoff.ts';
 export { escapeHtml, markdownToText, renderInline, renderMarkdown, safeHref } from './markdown.ts';
 

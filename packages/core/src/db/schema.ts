@@ -52,6 +52,7 @@ export const PROVENANCE_TYPES = [
   'other',
 ] as const;
 export const ANALYTICS_METRICS = ['view', 'like'] as const;
+export const SECURITY_EVENT_KINDS = ['contact', 'search', 'shuffle', 'like'] as const;
 
 const inList = (column: AnySQLiteColumn, values: readonly string[]) =>
   sql`${column} IN (${sql.join(
@@ -644,12 +645,13 @@ export const securityEvents = sqliteTable(
   {
     id: text('id').primaryKey(),
     at: text('at').notNull(),
-    kind: text('kind', { enum: ['contact'] }).notNull(),
+    /** contact: the contact form (D-103); search, shuffle, like: the escalating limits (D-105). */
+    kind: text('kind', { enum: SECURITY_EVENT_KINDS }).notNull(),
     /** sent: accepted; refused: turned away (see reason); lifted: the owner lifted a limit. */
     result: text('result', { enum: ['sent', 'refused', 'lifted'] }).notNull(),
-    /** For refusals: wait, burst, robot, trap, too_fast, expired, daily. For sent: emailed or not_emailed. */
+    /** For refusals: wait, burst, robot, trap, too_fast, expired, daily; tier1–tier3 for the escalating limits. For sent: emailed or not_emailed. */
     reason: text('reason').notNull().default(''),
-    /** For a wait refusal: when this visitor may send again. */
+    /** For a wait or a block: when it ends. */
     until: text('until'),
     visitor: text('visitor').notNull(),
     ip: text('ip').notNull(),
@@ -671,7 +673,7 @@ export const securityEvents = sqliteTable(
   (t) => [
     index('security_events_at_idx').on(t.at),
     index('security_events_visitor_idx').on(t.kind, t.visitor, t.at),
-    check('security_events_kind_check', sql`${t.kind} IN ('contact')`),
+    check('security_events_kind_check', inList(t.kind, SECURITY_EVENT_KINDS)),
     check('security_events_result_check', sql`${t.result} IN ('sent', 'refused', 'lifted')`),
   ],
 );
