@@ -1,6 +1,6 @@
 # Progress
 
-## Status: M2 and M3 signed off by the owner (2026-12-01). M5: kickoff below (8 questions, each with a recommendation); steps 2–6 built overnight and on staging (settings and licences, search engines, slideshow, the site's own pages, embeds and hotlink protection); step 7 (watermark) designed, to build together; step 8 (contact form) waits for the owner's Turnstile keys and contact address. CI (CodeQL, gitleaks, ZAP) runs once GitHub is back. Deploys run from the owner's computer while GitHub is suspended (D-76).
+## Status: M5 exit test passed (2026-12-02); review summary under M5, awaiting the owner's sign-off. M2, M3 and M4 signed off. CI (CodeQL, gitleaks, ZAP) runs once GitHub is back. Deploys run from the owner's computer while GitHub is suspended (D-76).
 
 ## M5 Presentation & rights (kickoff drafted 2026-12-01, night; building the settled parts while the owner is away)
 
@@ -47,8 +47,36 @@
 
 9. [x] Tests, Help pages, leak-suite additions.
        **Step 9 notes (2026-12-02):** checked every M5 requirement against the tests; added what was missing. **Tests:** the credit line names the licence and links it (`rel="license"`) when it has a licence page, the default names it without a link, and the footer notice (RGT-03); the structured data carries an item's own licence (RGT-04); no right-click, drag or long-press blocking on the item page or the full-size view (RGT-07); embeds and the slideshow of anything non-public give the identical 404. The e2e seed gives one item a CC BY-NC licence. **Leak suite:** every item and category page found brings its embed along (embeds aren't linked from the site, so they were never crawled); new must-404s for the embeds of each hidden sentinel and the hidden toggle item, the hidden category's embed and slideshow; the contact form asked about hidden items (and the hidden toggle item) is scanned for them. **Also fixed:** each photo's structured data now names its own "Ask to use this photo" form as the place to get a licence (`acquireLicensePage`, RGT-04) while the contact form is open; Using my photos otherwise. **Help:** "The public site" now names the contact form and the footer pages, and lists contact messages among what visitors never see.
-10. [ ] Owner exit test on staging, and the M5 review.
-        **Exit test (2026-12-02, in progress):** licensable JSON-LD: Google's Rich Results Test (code pasted, since staging is behind Access) found one valid Image metadata and one valid Breadcrumbs on a real item. Embed: **deviation, owner agreed:** on staging an embed inside another website can't be shown, because the browser doesn't send the Access sign-in to a framed page, so Access redirects to its own sign-in page, which refuses to be framed (Access behaving correctly; our page never sees the request). Met instead by the automated test (`embed.spec.ts`: a real second origin frames both embeds and their photos load) and the owner opening the staging embed directly; the real external check moves to the M7 launch list. Contact email: arrived (step 8); the photo request and burst limit still to try.
+10. [x] Owner exit test on staging, and the M5 review.
+        **Exit test (2026-12-02, passed):** licensable JSON-LD: Google's Rich Results Test (code pasted, since staging is behind Access) found one valid Image metadata and one valid Breadcrumbs on a real item. Embed: **deviation, owner agreed:** on staging an embed inside another website can't be shown, because the browser doesn't send the Access sign-in to a framed page, so Access redirects to its own sign-in page, which refuses to be framed (Access behaving correctly; our page never sees the request). Met instead by the automated test (`embed.spec.ts`: a real second origin frames both embeds and their photos load) and the owner opening the staging embed directly; the real external check moves to the M7 launch list. Contact: the email arrived (step 8); a photo request arrived with its thumbnail and photo links; the third quick message was refused by the burst limit.
+
+### M5 review summary (2026-12-02; exit test passed; awaiting the owner's sign-off)
+
+**Built (steps 2–9), all on staging (deployed from the owner's computer, D-76), each deploy smoke-tested and leak-crawled:**
+
+- **Settings** (ADM-15): site name, pen name ("Oddacious", D-94), default licence, watermark on/off and text, slideshow speed, contact form on/off; every change audited.
+- **Licences** (RGT-01–03, D-99): All rights reserved by default with a generous, revocable permission on "Using my photos"; a default licence per category, inherited down the tree, the most restrictive winning; credit line and licence under every item's photos, footer notice.
+- **Search engines and sharing** (PUB-14, RGT-04, RGT-06, D-93, D-97): descriptions from each page's own words, canonical addresses, variants kept out of results, Open Graph tags, schema.org data for every photo (licence, credit, copyright, and where to ask: the photo's own request form), breadcrumbs, `sitemap.xml`, `robots.txt` that welcomes search and AI search but not AI training.
+- **Slideshow** (PUB-11): any list, full screen, 3–15 s, pause/play, keyboard, videos play to the end.
+- **The site's own pages** (PUB-12): About, Using my photos, Privacy, edited on the admin's Pages page (migration 0013).
+- **Embeds and hotlink protection** (PUB-13, MED-11): an item or a category on another website, with the code in the admin; other websites can't show the photo files directly.
+- **Watermark** (MED-06, D-100): burned into photos 800 px and up, the share image and public videos; per-item override; re-making old photos and videos from the admin (migration 0014). The owner re-made staging's and checked videos.
+- **Contact form** (§5.7, D-96, D-101, D-102): asks "a message, or using photos?"; "Ask to use this photo" on every photo ticks it in the form; Turnstile (hostname checked), honeypot, minimum time, 2 a minute per visitor, a daily cap; stored in the admin's **Messages** with photo thumbnails, the owner emailed with links (migration 0015).
+- **Help:** Settings, Pages and Messages pages; "The public site" covers embeds, the contact form and what visitors never see.
+- Fixed along the way: the leak crawler's "stalls" (it blocked itself checking big videos), the crawler's retry not covering slow bodies, Turnstile's error 110200 (hostname missing from the widget), structured data still pointing "get a licence" at Using my photos.
+
+**Tests:** 440 unit tests, 392 e2e tests in three browsers (7 skipped), the leak suite clean locally and on staging (latest staging crawl: 5,264 + 737 requests, no leaks, under 5 minutes). The leak suite now also crawls every embed and checks hidden items through embeds, slideshows and the contact form. Migrations 0013–0015 applied on staging.
+
+**Deviations:**
+
+- The external-website embed check is deferred to M7 (owner agreed): staging's Access sign-in can't reach a page framed by another site. Met meanwhile by the automated test with a real second origin.
+- CON-03's "3 an hour per visitor" is 2 a minute per visitor plus a daily cap (D-101); the hourly limit needs per-visitor memory and returns with the security log (D-98).
+- The admin inbox is read-and-delete; replies from the site and the grants log are M6 (D-96).
+- Deploys ran from the owner's computer (D-76); CodeQL, gitleaks and ZAP run on the first CI build after GitHub returns.
+
+**Owner exit test:** passed 2026-12-02: Rich Results Test valid (Image metadata, Breadcrumbs); the staging embed opens directly; contact message, photo request and the burst limit all worked, with the emails.
+
+**Still for the owner:** pick the site name and write the About text if not done yet (O-09); if you saved your own "Using my photos" text before D-102, its "ask first" link still opens the plain contact form. At M7 on the production domain: Disallow AI Training (O-06), Search Console and Bing (O-07), a Turnstile hostname for the real domain, the external embed check. **Next:** sign-off, then the M6 kickoff.
 
 ### Vendor checks (2026-12-01)
 
