@@ -49,32 +49,15 @@ Under Creative Commons 4.0 licences, I can ask for my name to be removed from an
   },
   privacy: {
     title: 'Privacy',
-    body: `This is a personal, non-commercial site. It collects as little as possible about you.
+    body: `**What's collected:** if you use the contact form, your name, email address and message. For security, the site also records the IP address and browser details of contact-form senders and of anyone blocked for using the site too fast.
 
-**No cookies, no tracking, no ads.** The site sets no cookies, stores nothing in your browser, and loads nothing from other companies, except a spam check on the contact page. Nothing about you is sold or shared.
+**Who it's shared with:** service providers that host the site, protect it and store backups. No one else collects information about you through this site.
 
-## What's kept, and for how long
+**Do Not Track:** the site doesn't track you across other sites, so there's nothing for Do Not Track signals to turn off.
 
-- **Usage counts:** daily totals of views, visits, likes and searches, with the country and region they came from and the site that linked here. Nothing that identifies you. Searches that found nothing and broken links are kept for 90 days.
-- **Likes:** to stop repeat likes, a scrambled code made from your connection is kept for up to 2 days.
-- **Security records:** if you use the contact form, or are blocked for using the site too fast, the site records your IP address, browser and network, and what happened. Only I see these. They're used only to protect the site and deleted after 12 months.
-- **Messages:** if you write to me, your name, email address and message are kept so I can answer. They're deleted 180 days after the conversation ends, unless they record permission to use a photo.
+**Changes** are posted on this page.
 
-Backups of the site, which include messages, are kept for up to 12 months.
-
-## Who else handles it
-
-The site uses service providers to host it, protect it, and store backups.
-
-## Do Not Track
-
-There's nothing to opt out of: the site doesn't track you, whatever your browser's privacy settings say.
-
-## Questions and changes
-
-Questions: use the [contact form](/contact). If this policy changes, this page will say so.
-
-Last updated: 3 December 2026.`,
+Effective date: 3 December 2026.`,
   },
 };
 
