@@ -82,10 +82,10 @@
         "OWNER_NAME": "Oddacious",
         "SITE_DOMAIN": "oddacioustreasures.com",
         "LOOKUP_CONTACT": "oddacious@oddacioustreasures.com",
-        // Replies from the site (D-96). REPLY_ADDRESS is added once Email
-        // Routing sends reply-staging@ to cg-mail-staging (owner task O-13);
-        // until then replying is off.
+        // Replies from the site (D-96). Email Routing sends reply-staging@
+        // (with +token) to cg-mail-staging (owner task O-13, done 2026-12-03).
         "REPLY_FROM": "oddacious@oddacioustreasures.com",
+        "REPLY_ADDRESS": "reply-staging@oddacioustreasures.com",
         "ACCESS_TEAM_DOMAIN": "SET_AT_DEPLOY",
         "ACCESS_AUD": "SET_AT_DEPLOY",
       },
