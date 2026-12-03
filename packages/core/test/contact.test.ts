@@ -117,6 +117,11 @@ describe('content safety (CON-04)', () => {
     expect(defang('see https://evil.example.com/x?y and www.site.org or http://a.b')).toBe(
       'see hxxps://evil[.]example[.]com/x?y and www[.]site[.]org or hxxp://a[.]b',
     );
+    // Bare domains (mail apps link them too); addresses, numbers and "e.g." stay.
+    expect(defang('go to paypal-verify.com/login, mail me@site.org, v2.5, e.g. this')).toBe(
+      'go to paypal-verify[.]com/login, mail me@site.org, v2.5, e.g. this',
+    );
+    expect(defang('a.b.evil.net')).toContain('evil[.]net');
   });
   it('strips line breaks from anything going into a header', () => {
     expect(headerSafe('Jane\r\nBcc: victim@example.com')).toBe('Jane Bcc: victim@example.com');

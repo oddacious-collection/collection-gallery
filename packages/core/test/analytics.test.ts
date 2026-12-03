@@ -167,6 +167,8 @@ describe('searches that found nothing and not-found addresses (D-106)', () => {
   });
 });
 
+const allowAll = { limit: () => Promise.resolve({ success: true }) };
+
 describe('feature use', () => {
   it('reads it from what browsers navigated to', () => {
     const metrics = (r: Request, status = 200) =>
@@ -232,7 +234,7 @@ describe('feature use', () => {
         new URL(req.url).pathname === '/nowhere'
           ? new Response('not found', { status: 404 })
           : new Response('ok'),
-      { analytics: () => env.DB },
+      { analytics: () => ({ db: env.DB, limiter: allowAll }) },
     );
     const day = dayOf(new Date());
     const before = await count('analytics_daily', "metric = 'slideshow' AND date = ?", day);
@@ -254,6 +256,29 @@ describe('feature use', () => {
       );
     expect((await post('/beacon')).status).toBe(200);
     expect((await post('/items')).status).toBe(405);
+  });
+
+  it('a visitor over the counting limit writes nothing; nothing to count asks nothing', async () => {
+    const day = dayOf(new Date());
+    let asked = 0;
+    const no = () => {
+      asked++;
+      return Promise.resolve(false);
+    };
+    const before = await count('analytics_daily', "metric = 'slideshow' AND date = ?", day);
+    await recordRequest(env.DB, nav('/slideshow'), 200, new Date(), no);
+    await recordRequest(env.DB, nav('/limited-404'), 404, new Date(), no);
+    expect(await count('analytics_daily', "metric = 'slideshow' AND date = ?", day)).toBe(before);
+    expect(await count('not_found_paths', "path = '/limited-404'")).toBe(0);
+    expect(asked).toBe(2);
+    // A plain page with nothing to count never reaches the limit.
+    await recordRequest(env.DB, nav('/about'), 200, new Date(), no);
+    expect(asked).toBe(2);
+    // Several counts from one page are written together.
+    await recordRequest(env.DB, nav('/search?q=moon&tag=rock&sort=oldest'), 200);
+    expect(
+      await count('analytics_daily', "metric = 'sort' AND detail = 'oldest' AND date = ?", day),
+    ).toBeGreaterThan(0);
   });
 
   it('records nothing that looks like an IP address', async () => {

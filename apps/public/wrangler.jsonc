@@ -56,6 +56,9 @@
       "namespace_id": "1007",
       "simple": { "limit": 120, "period": 60 },
     },
+    // M6 review: feature use and not-found addresses counted per visitor.
+    // Over the limit, that page load simply isn't counted; nothing stored.
+    { "name": "COUNT_LIMITER", "namespace_id": "1009", "simple": { "limit": 60, "period": 60 } },
   ],
   // D-105: escalating limits per visitor (search, Surprise me, likes), one
   // small Durable Object per visitor. A light visitor leaves nothing; a heavy
@@ -117,6 +120,11 @@
           "name": "LIKE_CHECK_LIMITER",
           "namespace_id": "1008",
           "simple": { "limit": 120, "period": 60 },
+        },
+        {
+          "name": "COUNT_LIMITER",
+          "namespace_id": "1010",
+          "simple": { "limit": 60, "period": 60 },
         },
       ],
       "durable_objects": {

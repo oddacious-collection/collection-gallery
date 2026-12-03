@@ -25,6 +25,14 @@ export interface DashboardRange {
 const SEARCH_HOSTS =
   /(^|\.)(google\.[a-z.]+|bing\.com|duckduckgo\.com|search\.yahoo\.com|yahoo\.com|ecosia\.org|yandex\.[a-z.]+|baidu\.com|startpage\.com|qwant\.com|search\.brave\.com|kagi\.com|naver\.com|seznam\.cz)$/;
 
+/**
+ * Referrer rows read for a range (M6 review): visitors choose the Referer,
+ * up to 200 new hosts a day, so a long range is capped. The page shows the
+ * top 30; the search share counts these rows, which is exact unless the
+ * range has more hosts than this (then it slightly undercounts the tail).
+ */
+const REFERRER_ROWS = 2_000;
+
 export function isSearchEngine(host: string): boolean {
   return SEARCH_HOSTS.test(host.toLowerCase());
 }
@@ -333,7 +341,7 @@ export async function trafficSummary(
         .prepare(
           `SELECT referrer_host AS host, sum(count) AS visits FROM analytics_daily
            WHERE date BETWEEN ? AND ? AND metric = 'visit'
-           GROUP BY referrer_host ORDER BY visits DESC`,
+           GROUP BY referrer_host ORDER BY visits DESC LIMIT ${REFERRER_ROWS}`,
         )
         .bind(from, to),
       d1

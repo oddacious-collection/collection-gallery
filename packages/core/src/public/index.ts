@@ -18,6 +18,7 @@ import { errorResponse, logEvent } from '../errors.ts';
 import { withSecurityHeaders } from '../headers.ts';
 import { settings } from '../db/schema.ts';
 import { recordRequest } from './analytics.ts';
+import { visitorFromRequest } from './contact.ts';
 
 // ---------------------------------------------------------------- data access
 
@@ -193,7 +194,11 @@ export interface PublicPipelineOptions<Env = unknown> {
    * The database to count feature use and not-found addresses in (M6 step 3,
    * analytics.ts), after each answer is ready. Left out, nothing is counted.
    */
-  analytics?: (env: Env) => D1Database;
+  analytics?: (env: Env) => {
+    db: D1Database;
+    /** A rate limit per visitor: over it, that request simply isn't counted. */
+    limiter: { limit(options: { key: string }): Promise<{ success: boolean }> };
+  };
 }
 
 export function createPublicPipeline<Env extends object>(
@@ -230,9 +235,11 @@ export function createPublicPipeline<Env extends object>(
     try {
       const response = await app(request, env, ctx);
       if (options.analytics) {
-        const d1 = options.analytics(env);
+        const { db, limiter } = options.analytics(env);
+        const allowed = async () =>
+          (await limiter.limit({ key: `count:${visitorFromRequest(request).visitor}` })).success;
         ctx.waitUntil(
-          recordRequest(d1, request, response.status).catch((err: unknown) =>
+          recordRequest(db, request, response.status, new Date(), allowed).catch((err: unknown) =>
             logEvent('warn', 'analytics_not_recorded', {
               error: err instanceof Error ? err.name : 'error',
             }),

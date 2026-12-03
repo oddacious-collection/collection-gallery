@@ -8,20 +8,29 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { DomainError } from '../src/admin/domain-error.ts';
-import { getMessage, listMessages, purgeOldMessages } from '../src/admin/messages.ts';
+import {
+  deleteMessage,
+  getMessage,
+  listMessages,
+  purgeOldMessages,
+} from '../src/admin/messages.ts';
 import {
   closeConversation,
   getConversation,
   hashReplyToken,
   reopenConversation,
+  safeMessageId,
   sendReply,
   type Mailer,
   type ReplyConfig,
 } from '../src/admin/replies.ts';
 import { ulid } from '../src/ids.ts';
 import {
+  INBOUND_PER_CONVERSATION,
   INBOUND_PER_DAY,
   REFUSAL,
+  REPLY_TOKEN_MAX_AGE_DAYS,
+  cleanText,
   htmlToText,
   receiveReply,
   type IncomingEmail,
@@ -300,6 +309,77 @@ describe('replies from the site (D-96)', () => {
     const msg = email({ to: `reply+${token}@example.org` });
     expect((await receiveReply(msg, env.DB, fakeMailer().mailer, MAIL)).filed).toBe(false);
     expect(msg.rejected).toBe(REFUSAL);
+  });
+
+  it('a conversation takes at most INBOUND_PER_CONVERSATION answers in all', async () => {
+    const id = await message();
+    const { token } = await replied(id);
+    const stmt = env.DB.prepare(
+      "INSERT INTO message_replies (id, request_id, direction, at, body) VALUES (?, ?, 'in', '2026-01-01T00:00:00.000Z', 'x')",
+    );
+    await env.DB.batch(
+      Array.from({ length: INBOUND_PER_CONVERSATION }, () => stmt.bind(ulid(), id)),
+    );
+    const msg = email({ to: `reply+${token}@example.org` });
+    expect((await receiveReply(msg, env.DB, fakeMailer().mailer, MAIL)).filed).toBe(false);
+    expect(msg.rejected).toBe(REFUSAL);
+  });
+
+  it('a reply address stops working REPLY_TOKEN_MAX_AGE_DAYS after that reply', async () => {
+    const id = await message();
+    const { token } = await replied(id);
+    const later = new Date(Date.now() + (REPLY_TOKEN_MAX_AGE_DAYS + 1) * 86_400_000);
+    const msg = email({ to: `reply+${token}@example.org` });
+    expect((await receiveReply(msg, env.DB, fakeMailer().mailer, MAIL, later)).filed).toBe(false);
+    expect(msg.rejected).toBe(REFUSAL);
+    // A new reply gives a new address that works.
+    const again = await replied(id, 'Still interested?');
+    const ok = email({ to: `reply+${again.token}@example.org` });
+    expect((await receiveReply(ok, env.DB, fakeMailer().mailer, MAIL)).filed).toBe(true);
+  });
+
+  it('cleans hostile text in time proportional to its length', () => {
+    // Each of these took ~15 s with the first patterns (M6 review).
+    const t0 = Date.now();
+    expect(cleanText(' '.repeat(200_000))).toBe('');
+    expect(htmlToText('<'.repeat(200_000))).toBe('<'.repeat(200_000));
+    expect(htmlToText('<script>'.repeat(25_000))).toBe('');
+    expect(htmlToText(`${'<li'.repeat(60_000)}`)).toBe('<li'.repeat(60_000));
+    expect(Date.now() - t0).toBeLessThan(2_000);
+    // Blocks are still dropped, unclosed ones to the end.
+    expect(htmlToText('a<style>x{}</style>b<head><title>t</title></head>c<script>z')).toBe('abc');
+  });
+
+  it('never keeps a Message-ID with an address literal; defangs the name for the owner', async () => {
+    expect(safeMessageId('<x@[203.0.113.5]>')).toBe('');
+    expect(safeMessageId('<x@203.0.113.5>')).toBe('');
+    expect(safeMessageId('<x@mail.example.com>')).toBe('<x@mail.example.com>');
+    const id = ulid();
+    await env.DB.prepare(
+      `INSERT INTO permission_requests (id, received_at, last_activity_at, name, email, about, message)
+       VALUES (?, ?, ?, 'paypal-verify.com', 'pat@example.com', 'message', 'Hi')`,
+    )
+      .bind(id, new Date().toISOString(), new Date().toISOString())
+      .run();
+    const { token } = await replied(id);
+    const { sent, mailer } = fakeMailer();
+    await receiveReply(email({ to: `reply+${token}@example.org` }), env.DB, mailer, MAIL);
+    expect(String(sent[0]?.text)).toContain('paypal-verify[.]com answered');
+    expect(String(sent[0]?.subject)).toContain('paypal-verify[.]com');
+  });
+
+  it('deleting a message deletes its conversation', async () => {
+    const id = await message();
+    const { token } = await replied(id);
+    await receiveReply(
+      email({ to: `reply+${token}@example.org` }),
+      env.DB,
+      fakeMailer().mailer,
+      MAIL,
+    );
+    expect(await count('message_replies', 'request_id = ?', id)).toBe(2);
+    await deleteMessage(env.DB, id, ACTOR);
+    expect(await count('message_replies', 'request_id = ?', id)).toBe(0);
   });
 
   it('cleans up 180 days after the last message either way; active ones come first', async () => {

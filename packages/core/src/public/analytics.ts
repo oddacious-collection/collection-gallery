@@ -91,7 +91,11 @@ interface Count {
 
 /** Adds 1 to one daily count. */
 export async function count(d1: D1Database, c: Count, now: Date = new Date()): Promise<void> {
-  await drizzle(d1)
+  await countQuery(d1, c, now);
+}
+
+function countQuery(d1: D1Database, c: Count, now: Date) {
+  return drizzle(d1)
     .insert(analyticsDaily)
     .values({
       date: dayOf(now),
@@ -289,10 +293,20 @@ export async function recordRequest(
   request: Request,
   status: number,
   now: Date = new Date(),
+  /**
+   * Asked only when there is something to write; false writes nothing. The
+   * pipeline passes a per-visitor rate limit, so a flood of made-up page
+   * loads or 404s can't turn into a flood of database writes (M6 review).
+   */
+  allowed: () => Promise<boolean> = () => Promise.resolve(true),
 ): Promise<void> {
   if (status === 404 && (request.method === 'GET' || request.method === 'HEAD')) {
-    await recordNotFound(d1, new URL(request.url), now);
+    if (await allowed()) await recordNotFound(d1, new URL(request.url), now);
     return;
   }
-  for (const c of featureUse(request, status)) await count(d1, c, now);
+  const counts = featureUse(request, status);
+  if (counts.length === 0 || !(await allowed())) return;
+  // One round trip for all of a page's counts.
+  const [first, ...rest] = counts.map((c) => countQuery(d1, c, now));
+  if (first) await drizzle(d1).batch([first, ...rest]);
 }

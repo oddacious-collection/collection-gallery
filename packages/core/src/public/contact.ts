@@ -108,13 +108,20 @@ export const ContactForm = z.object({
 });
 export type ContactInput = z.infer<typeof ContactForm>;
 
-/** Defangs links for the email: hxxps://example[.]com (CON-04). */
+/**
+ * Defangs links for the email: hxxps://example[.]com (CON-04). Bare domain
+ * names too (`evil.example/login`), which mail apps also turn into links
+ * (M6 review); email addresses are left alone. Every pattern is linear.
+ */
 export function defang(text: string): string {
   return text
     .replace(/\bhttp(s?):\/\/([^\s/?#]+)/gi, (_m, s: string, host: string) => {
       return `hxxp${s}://${host.replace(/\./g, '[.]')}`;
     })
-    .replace(/\bwww\.([^\s/?#]+)/gi, (_m, host: string) => `www[.]${host.replace(/\./g, '[.]')}`);
+    .replace(/\bwww\.([^\s/?#]+)/gi, (_m, host: string) => `www[.]${host.replace(/\./g, '[.]')}`)
+    .replace(/(?<![@.\w-])[a-z0-9-]+(?:\.[a-z0-9-]+)+/gi, (name) =>
+      /\.[a-z]{2,63}$/i.test(name) ? name.replace(/\./g, '[.]') : name,
+    );
 }
 
 /** A header value: no line breaks or control characters (no header injection). */

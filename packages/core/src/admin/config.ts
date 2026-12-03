@@ -50,7 +50,20 @@ export const AdminConfigSchema = z
     /** The only identity allowed into admin (SEC-02/03). A Worker secret, never committed. */
     ADMIN_EMAIL: z.string().trim().toLowerCase().pipe(z.email().max(254)),
   })
-  .superRefine((c, ctx) =>
-    checkOriginsMatchEnvironment(c.ENVIRONMENT, [c.ADMIN_ORIGIN, c.PUBLIC_ORIGIN], ctx),
-  );
+  .superRefine((c, ctx) => {
+    checkOriginsMatchEnvironment(c.ENVIRONMENT, [c.ADMIN_ORIGIN, c.PUBLIC_ORIGIN], ctx);
+    // The lookup contact goes to Open Library: only ever the site's own
+    // address, never the owner's (D-106 (5), M6 review).
+    if (c.LOOKUP_CONTACT !== undefined) {
+      const contact = c.LOOKUP_CONTACT.toLowerCase();
+      const site = (c.SITE_DOMAIN ?? new URL(c.PUBLIC_ORIGIN).hostname).toLowerCase();
+      if (!contact.endsWith(`@${site}`) || contact === c.ADMIN_EMAIL) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['LOOKUP_CONTACT'],
+          message: "must be an address at the site's own domain, not the owner's",
+        });
+      }
+    }
+  });
 export type AdminConfig = z.infer<typeof AdminConfigSchema>;

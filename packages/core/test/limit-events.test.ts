@@ -3,7 +3,7 @@ import { drizzle } from 'drizzle-orm/d1';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { securityEvents } from '../src/db/schema.ts';
-import { recordLimitBlock } from '../src/public/limit-events.ts';
+import { LIMIT_NOTES_PER_DAY, recordLimitBlock } from '../src/public/limit-events.ts';
 import { liftLimit, limitedNow } from '../src/admin/security.ts';
 import type { LimitAction } from '../src/visitor-limit.ts';
 import { visitorFromRequest } from '../src/public/contact.ts';
@@ -34,6 +34,44 @@ describe('security events for the escalating limits (D-105)', () => {
       ip: '2001:db8:aa:bb::7',
       userAgent: 'TestBrowser/1.0',
     });
+  });
+
+  it('takes at most a set number of notes a day, keeping room for longer blocks', async () => {
+    const day = '2032-01-01';
+    const stmt = env.DB.prepare(
+      `INSERT INTO security_events (id, at, kind, result, reason, visitor, ip)
+       VALUES (?, ?, 'search', 'refused', 'tier1', ?, '192.0.2.1')`,
+    );
+    await env.DB.batch(
+      Array.from({ length: LIMIT_NOTES_PER_DAY.tier1 }, (_, i) =>
+        stmt.bind(`cap-${i}`, `${day}T01:00:00.000Z`, `v${i}`),
+      ),
+    );
+    const who = visitorFromRequest(
+      new Request('https://example.test/', {
+        headers: { 'cf-connecting-ip': '192.0.2.99', 'cf-ray': 'ray-cap' },
+      }),
+    );
+    const now = new Date(`${day}T12:00:00Z`);
+    const until = now.getTime() + 60_000;
+    await recordLimitBlock(env.DB, who, 'shuffle', { tier: 1, until }, now);
+    await recordLimitBlock(env.DB, who, 'shuffle', { tier: 2, until }, now);
+    const rows = await drizzle(env.DB)
+      .select({ reason: securityEvents.reason })
+      .from(securityEvents)
+      .where(eq(securityEvents.rayId, 'ray-cap'));
+    expect(rows.map((r) => r.reason)).toEqual(['tier2']);
+    // The next day starts afresh.
+    const next = new Date('2032-01-02T00:00:01Z');
+    await recordLimitBlock(env.DB, who, 'shuffle', { tier: 1, until: next.getTime() + 1 }, next);
+    expect(
+      (
+        await drizzle(env.DB)
+          .select()
+          .from(securityEvents)
+          .where(eq(securityEvents.rayId, 'ray-cap'))
+      ).length,
+    ).toBe(2);
   });
 
   it('the table takes every limit kind (migration 0017) and nothing else', async () => {

@@ -112,8 +112,11 @@ export type ProvenanceInput = z.input<typeof ProvenanceInput>;
 export const ProvenanceUpdate = z.strictObject(provenanceFields).partial();
 
 /** The keys that were given (zod's partial() leaves absent keys out, but be sure). */
+/** The fields an edit gives; an edit that gives none is refused (400, not a database error). */
 function given<T extends object>(o: T): { [K in keyof T]-?: Exclude<T[K], undefined> } {
-  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as {
+  const entries = Object.entries(o).filter(([, v]) => v !== undefined);
+  if (entries.length === 0) throw new DomainError('invalid', { reason: 'nothing_to_change' });
+  return Object.fromEntries(entries) as {
     [K in keyof T]-?: Exclude<T[K], undefined>;
   };
 }

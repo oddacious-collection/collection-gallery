@@ -213,7 +213,8 @@ export async function createGrant(
       db
         .update(permissionRequests)
         .set({ grantId: row.id })
-        .where(eq(permissionRequests.id, g.requestId)),
+        // Never re-points a message already linked (two grants sent at once).
+        .where(and(eq(permissionRequests.id, g.requestId), isNull(permissionRequests.grantId))),
     );
   }
   await run(db, ops);
@@ -232,29 +233,71 @@ export async function updateGrant(
   const at = now.toISOString();
   const row = await grantRow(db, grantId);
   const { mediaIds, ...fields } = patch;
-  const set = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
-  const ops: Op[] = [
+  // Only what actually changes, with its earlier value kept in the audit
+  // log, so a grant's original terms stay provable after an edit (D-106).
+  const set: Record<string, unknown> = {};
+  const changed: Record<string, { from: unknown; to: unknown }> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === undefined) continue;
+    const before = (row as Record<string, unknown>)[key];
+    if (before === value) continue;
+    set[key] = value;
+    changed[key] = { from: before, to: value };
+  }
+  const ops: Op[] = [];
+  let photos: { added: number[]; removed: number[] } | null = null;
+  if (mediaIds !== undefined) {
+    // The form lists only the item's live photos. A photo it doesn't list
+    // (in the trash, or deleted for good) keeps its link, and every photo
+    // that stays keeps the number the requester saw.
+    const current = await db
+      .select({
+        id: permissionGrantMedia.id,
+        mediaId: permissionGrantMedia.mediaId,
+        photoNo: permissionGrantMedia.photoNo,
+      })
+      .from(permissionGrantMedia)
+      .where(eq(permissionGrantMedia.grantId, grantId));
+    const live = row.itemId === null ? new Map() : await itemPhotoNumbers(db, row.itemId);
+    const wanted = new Set(mediaIds);
+    const linked = new Set(current.map((l) => l.mediaId));
+    const removed = current.filter(
+      (l) => l.mediaId !== null && live.has(l.mediaId) && !wanted.has(l.mediaId),
+    );
+    const added = await photoLinks(
+      db,
+      grantId,
+      row.itemId,
+      [...wanted].filter((m) => !linked.has(m)),
+    );
+    ops.push(
+      ...removed.map((l) =>
+        db.delete(permissionGrantMedia).where(eq(permissionGrantMedia.id, l.id)),
+      ),
+      ...added.map((l) => db.insert(permissionGrantMedia).values(l)),
+    );
+    if (removed.length > 0 || added.length > 0) {
+      photos = { added: added.map((l) => l.photoNo), removed: removed.map((l) => l.photoNo) };
+    }
+  }
+  if (Object.keys(changed).length === 0 && photos === null) return;
+  ops.unshift(
     db
       .update(permissionGrants)
       .set({ ...set, updatedAt: at })
       .where(eq(permissionGrants.id, grantId)),
-  ];
-  if (mediaIds !== undefined) {
-    // Numbers of photos deleted for good stay: they're part of the record.
-    const links = await photoLinks(db, grantId, row.itemId, mediaIds);
-    ops.push(
-      db
-        .delete(permissionGrantMedia)
-        .where(
-          and(
-            eq(permissionGrantMedia.grantId, grantId),
-            sql`${permissionGrantMedia.mediaId} IS NOT NULL`,
-          ),
-        ),
-      ...links.map((l) => db.insert(permissionGrantMedia).values(l)),
-    );
-  }
-  ops.push(audit(db, 'grant', actor, 'grant.update', grantId, { fields: Object.keys(patch) }, at));
+  );
+  ops.push(
+    audit(
+      db,
+      'grant',
+      actor,
+      'grant.update',
+      grantId,
+      { changed, ...(photos ? { photos } : {}) },
+      at,
+    ),
+  );
   await run(db, ops);
 }
 
@@ -269,7 +312,11 @@ export async function withdrawGrant(
   const w = GrantWithdraw.parse(input);
   const db = drizzle(d1);
   const at = now.toISOString();
-  await grantRow(db, grantId);
+  const row = await grantRow(db, grantId);
+  // A withdrawal stands as recorded; to change it, reinstate (logged) first.
+  if (row.withdrawnOn !== null) {
+    throw new DomainError('conflict', { reasons: ['already_withdrawn'] });
+  }
   await run(db, [
     db
       .update(permissionGrants)

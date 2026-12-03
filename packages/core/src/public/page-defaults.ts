@@ -57,15 +57,17 @@ Under Creative Commons 4.0 licences, I can ask for my name to be removed from an
 - **No tracking and no advertising.** There are no analytics services, social-media buttons, fonts or scripts from other companies.
 - **Counting, not tracking.** The site counts how it's used, as daily totals with nothing about who (below).
 - **No accounts.** You can't sign up, and nothing you do here is tied to you.
-- **Your IP address isn't stored** by this site, except when you use the contact form or are blocked for very heavy use (below).
+- **Your IP address isn't stored** by this site, except when you use the contact form or are blocked for using a feature very quickly (below).
 
 ## Hosting
 
 The site runs on Cloudflare, which carries every request to it. Cloudflare processes technical information such as IP addresses to deliver the site and protect it from attacks, under its own privacy policy. This site doesn't keep those details, except as described here and under the contact form.
 
-To keep the site from being overloaded or misused, how often each address searches, uses **Surprise me**, likes items or sends the contact form is counted. For almost every visitor, that count is kept in memory for a few minutes and never written down. An address that searches, uses Surprise me or likes very heavily has its recent count written down for up to an hour, and an address that keeps going is blocked for a while; a block is kept only until it ends, at most a day. Each time an address is blocked, the site keeps a short security note: the time, the IP address and the country and network it belongs to, the browser's name, and which feature it was. Only the owner can see it, it is left out of backups, and it is deleted after 12 months.
+To keep the site from being overloaded or misused, how often each address searches, uses **Surprise me**, likes items or sends the contact form is counted. For almost every visitor, that count is kept in memory for a few minutes and never written down. An address that searches, uses Surprise me or likes very quickly, even for a few seconds, is blocked for a while and its recent count is written down; a block is kept only until it ends, at most a day. Each time an address is blocked, the site keeps a short security note: the time, the IP address and the country and network it belongs to, the browser's details (the user-agent text it sends), Cloudflare's reference for the request, and which feature it was. Only the owner can see it, it is left out of backups, and it is deleted after 12 months.
 
 Backups of the site's own content (photos and text) are kept with Backblaze. They contain nothing about visitors except contact messages themselves and the daily totals below.
+
+Separately, Cloudflare keeps the site's database restorable to any moment in the last 30 days. So anything this page says is deleted can still be brought back from that copy for up to 30 days afterwards, by the owner's Cloudflare account only.
 
 ## Statistics and likes
 
@@ -79,7 +81,7 @@ The site counts, as daily totals:
 
 Views and visits are counted by a small script that is part of this site. It sends nothing that could tell you apart from anyone else, and stores nothing in your browser. Known robots aren't counted.
 
-**Likes:** you can like each item once a day. To know you already liked it today, the site keeps a one-way code made from your connection address, the item and a secret that changes every day. The codes and the secrets are destroyed after 48 hours, after which nobody can tell whose like was whose; they are never in backups. Only the total for each item is kept.
+**Likes:** you can like each item once a day. To know you already liked it today, the site keeps a one-way code made from your connection address, the item and a secret that changes every day. The codes and the secrets are deleted after 48 hours and are never in backups; once Cloudflare's 30-day recovery copy (above) has moved past them, nobody can tell whose like was whose. What stays is how many likes each item got each day, with the country and region they came from.
 
 ## The contact form
 
@@ -89,7 +91,7 @@ If the owner replies, the email comes from the site's address, with a reply addr
 
 To keep out spam, the contact page (and only that page) uses **Cloudflare Turnstile**, which checks that a real browser is sending the form. Cloudflare processes technical details for that check under its own privacy policy and says it doesn't use them for advertising. Turnstile sets no cookies on this site.
 
-Also to stop spam and abuse, each time the form is sent, whether the message goes through or not, the site keeps a short security note: the time, your IP address and the country and network it belongs to, your browser's name, the name and email address you typed, and what happened. It is used only to protect the form, for example to slow down someone who sends a lot of messages. Only the owner can see it, it is left out of backups, and it is deleted after 12 months.
+Also to stop spam and abuse, each time the form is sent, whether the message goes through or not, the site keeps a short security note: the time, your IP address and the country and network it belongs to, your browser's details (the user-agent text it sends), Cloudflare's reference for the request, the name and email address you typed, and what happened. It is used only to protect the form, for example to slow down someone who sends a lot of messages. Only the owner can see it, it is left out of backups, and it is deleted after 12 months.
 
 ## Do Not Track and Global Privacy Control
 

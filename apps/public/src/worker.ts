@@ -12,7 +12,8 @@ export { VisitorLimiter } from './lib/visitor-limiter.ts';
 const fetch = createPublicPipeline<Env>(handle, {
   devServer: import.meta.env.DEV,
   // Feature use and not-found addresses are counted after each answer (M6).
-  analytics: (env) => env.DB,
+  // Per visitor, at most COUNT_LIMITER's rate is counted (M6 review).
+  analytics: (env) => ({ db: env.DB, limiter: env.COUNT_LIMITER }),
 });
 
 export default { fetch } satisfies ExportedHandler<Env>;

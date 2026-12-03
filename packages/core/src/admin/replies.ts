@@ -91,10 +91,16 @@ function oneLine(text: string, max: number): string {
   );
 }
 
-/** A Message-ID we're willing to echo in In-Reply-To (angle brackets, no spaces). */
+/**
+ * A Message-ID we're willing to store and echo in In-Reply-To (angle
+ * brackets, no spaces). One whose domain is an address literal
+ * (`<x@[203.0.113.5]>`) isn't kept: raw IPs belong only in the security log
+ * (INV-3, M6 review); the answer is simply not threaded.
+ */
 export function safeMessageId(id: string | null | undefined): string {
   const v = (id ?? '').trim();
   const wrapped = v.startsWith('<') ? v : `<${v}>`;
+  if (wrapped.includes('[') || /@[\d.]+>$/.test(wrapped)) return '';
   return /^<[\x21-\x3b\x3d\x3f-\x7e]{1,250}>$/.test(wrapped) ? wrapped : '';
 }
 

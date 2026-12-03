@@ -33,7 +33,7 @@ Open a message (**Reply**, or **Conversation** once there is one) and write in t
 - goes from the site's address, never yours, as plain text, with the message you're answering quoted under it;
 - carries a reply address made for that email alone, so when they answer, it comes back to this page (marked **New answer** in Messages), and you get a short email saying so, with a link here. Their answer is kept as plain text: attachments aren't kept (it says how many there were), and links aren't clickable.
 
-Only the person you wrote to can answer, and only from their own address. Anything else sent to a reply address is refused, and the sender is told it didn't arrive. Each conversation takes up to about 20 answers a day.
+Only the person you wrote to can answer, and only from their own address. Anything else sent to a reply address is refused, and the sender is told it didn't arrive. Each conversation takes up to about 20 answers a day and 200 in all, and each reply's address works for 90 days: after that, send a new reply and its new address works.
 
 **Close the conversation** when you're done: answers to your replies are then refused. Sending another reply, or **Reopen the conversation**, opens it again. If sending fails (Cloudflare's sending is still in beta), nothing is sent and your text stays in the box to try again.
 

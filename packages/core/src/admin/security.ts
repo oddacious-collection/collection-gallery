@@ -9,7 +9,7 @@
  *
  * Only the admin Worker may import this module.
  */
-import { asc, desc, eq, gte, lt, sql } from 'drizzle-orm';
+import { desc, eq, gte, lt, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { SECURITY_RETENTION_DAYS, WINDOW_MS, standingFrom, waitAfter } from '../contact-backoff.ts';
 import { type SECURITY_EVENT_KINDS, securityEvents } from '../db/schema.ts';
@@ -179,6 +179,8 @@ function escalatingLimit(
  * form's back-off and burst limit, and the escalating limits on search,
  * Surprise me and likes. The longest limits come first.
  */
+const PANEL_MAX_EVENTS = 10_000;
+
 export async function limitedNow(
   d1: D1Database,
   now: Date = new Date(),
@@ -189,11 +191,17 @@ export async function limitedNow(
     .select()
     .from(securityEvents)
     .where(gte(securityEvents.at, since))
-    .orderBy(asc(securityEvents.at), asc(securityEvents.id));
+    // A ceiling for the page, keeping the newest; the daily caps on notes
+    // (limit-events.ts) and the contact limits keep a day's events well
+    // under it (M6 review).
+    .orderBy(desc(securityEvents.at), desc(securityEvents.id))
+    .limit(PANEL_MAX_EVENTS);
   const groups = new Map<string, SecurityEvent[]>();
-  for (const r of rows) {
+  for (const r of rows.reverse()) {
     const key = `${r.kind} ${r.visitor}`;
-    groups.set(key, [...(groups.get(key) ?? []), r]);
+    const group = groups.get(key);
+    if (group) group.push(r);
+    else groups.set(key, [r]);
   }
 
   const out: LimitedVisitor[] = [];

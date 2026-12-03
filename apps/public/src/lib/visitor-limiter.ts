@@ -118,16 +118,37 @@ export class VisitorLimiter extends DurableObject<Env> {
  * hiccup shouldn't break them (logged without visitor data).
  */
 export async function visitorAllowed(request: Request, action: LimitAction): Promise<boolean> {
+  // Something another website's page made the browser fetch (an image, a
+  // script call), rather than a link the visitor followed, is refused without
+  // counting: no other site can use up, or get blocked, a visitor's allowance
+  // (M6 review). Our own pages' fetches are same-origin.
+  const site = request.headers.get('sec-fetch-site');
+  if (
+    site !== null &&
+    site !== 'same-origin' &&
+    site !== 'none' &&
+    request.headers.get('sec-fetch-mode') !== 'navigate'
+  ) {
+    return false;
+  }
   const who = visitorFromRequest(request);
   let answer: { ok: boolean; record?: { tier: number; until: number } };
   try {
     answer = await env.VISITOR_LIMITER.getByName(limiterName(who.visitor)).check(action);
   } catch (err) {
+    // One visitor flooding their own limiter overloads it: refuse, don't
+    // let the flood through (M6 review). Any other failure lets the visitor
+    // through, so an outage of the limiter never takes the site down.
+    const overloaded =
+      typeof err === 'object' &&
+      err !== null &&
+      (err as { overloaded?: unknown }).overloaded === true;
     logEvent('warn', 'visitor_limiter_unavailable', {
       action,
       error: err instanceof Error ? err.name : 'error',
+      overloaded,
     });
-    return true;
+    return !overloaded;
   }
   if (answer.record) {
     try {

@@ -177,6 +177,52 @@ describe('grants log (ADM-17)', () => {
     ).toBe('invalid');
   });
 
+  it('an edit keeps trashed photos, keeps photo numbers, and logs what it replaced', async () => {
+    const { item, photos } = await itemWithPhotos('Kept record', 3);
+    const grant = await createGrant(
+      env.DB,
+      {
+        requesterName: 'Kim',
+        requesterEmail: 'kim@example.org',
+        itemId: item.id,
+        mediaIds: [photos[0] ?? '', photos[1] ?? ''],
+        grantedOn: '2026-03-01',
+        terms: 'Credit me, no edits',
+      },
+      ACTOR,
+    );
+    // Photo 1 goes to the trash; photo 2 moves to the front.
+    await env.DB.prepare('UPDATE media SET deleted_at = ? WHERE id = ?')
+      .bind('2026-03-02T00:00:00.000Z', photos[0])
+      .run();
+    await env.DB.prepare('UPDATE media SET position = 0 WHERE id = ?').bind(photos[1]).run();
+    // The edit form shows only live photos and sends them all back.
+    await updateGrant(env.DB, grant.id, { terms: 'Credit me', mediaIds: [photos[1] ?? ''] }, ACTOR);
+    const view = await getGrant(env.DB, grant.id);
+    expect(view.photos.map((p) => [p.n, p.mediaId])).toEqual([
+      [1, photos[0]],
+      [2, photos[1]],
+    ]);
+    const log = await env.DB.prepare(
+      "SELECT details FROM audit_log WHERE target_id = ? AND action = 'grant.update'",
+    )
+      .bind(grant.id)
+      .first<{ details: string }>();
+    expect(JSON.parse(log?.details ?? '{}')).toEqual({
+      changed: { terms: { from: 'Credit me, no edits', to: 'Credit me' } },
+    });
+    // Saving with nothing changed writes nothing.
+    await updateGrant(env.DB, grant.id, { terms: 'Credit me', mediaIds: [photos[1] ?? ''] }, ACTOR);
+    expect(await count('audit_log', "target_id = ? AND action = 'grant.update'", grant.id)).toBe(1);
+    // A withdrawal isn't overwritten by a second one.
+    await withdrawGrant(env.DB, grant.id, { withdrawnOn: '2026-04-01', note: 'first' }, ACTOR);
+    expect(
+      await failure(
+        withdrawGrant(env.DB, grant.id, { withdrawnOn: '2026-05-01', note: 'second' }, ACTOR),
+      ),
+    ).toEqual({ code: 'conflict', reasons: ['already_withdrawn'] });
+  });
+
   it('is searchable and still reads after its item and photos are deleted for good', async () => {
     const tag = `zq${Math.random().toString(36).slice(2, 8)}`;
     const { item, photos } = await itemWithPhotos(`Gone ${tag}`, 2);

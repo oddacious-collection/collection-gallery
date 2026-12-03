@@ -10,8 +10,10 @@
  *    sent (looked up by its SHA-256), in a conversation that isn't closed;
  *  - its From is the conversation's visitor address, and the envelope
  *    sender is at that address's domain (or a subdomain of it);
+ *  - the reply it answers was sent at most REPLY_TOKEN_MAX_AGE_DAYS ago;
  *  - it is at most INBOUND_MAX_BYTES, and the conversation has had fewer
- *    than INBOUND_PER_DAY answers in the last day.
+ *    than INBOUND_PER_DAY answers in the last day and INBOUND_PER_CONVERSATION
+ *    in all.
  * Only plain text is kept (HTML turned into text, attachments dropped and
  * counted, length capped). Nothing is ever forwarded or sent to the visitor.
  *
@@ -33,13 +35,22 @@ import { defang, headerSafe } from '../public/contact.ts';
 
 export const INBOUND_MAX_BYTES = 10 * 1024 * 1024;
 export const INBOUND_PER_DAY = 20;
+/** All answers a conversation can collect (a visitor can't grow one forever). */
+export const INBOUND_PER_CONVERSATION = 200;
+/** A reply address works this long after that reply was sent (send again for a new one). */
+export const REPLY_TOKEN_MAX_AGE_DAYS = 90;
 export const KEEP_MAX_CHARS = 20_000;
+/** Text or HTML is cut to this before any cleaning, so the work is bounded. */
+export const PARSE_MAX_CHARS = 200_000;
 /** The only thing a refused sender is told. */
 export const REFUSAL = 'This address does not accept this message.';
 
 export const MailConfigSchema = z.object({
-  /** The base reply address, e.g. reply@example.org. */
-  REPLY_ADDRESS: z.email().max(254),
+  /** The base reply address, e.g. reply@example.org (no '+': the token goes there). */
+  REPLY_ADDRESS: z
+    .email()
+    .max(254)
+    .refine((a) => !a.includes('+')),
   /** The owner's notification: from the site's address to the owner's mailbox (a secret). */
   NOTIFY_FROM: z.email().max(254),
   NOTIFY_TO: z.email().max(254),
@@ -85,14 +96,41 @@ const ENTITIES: Record<string, string> = {
   nbsp: ' ',
 };
 
-/** HTML email → readable text. The result is shown as text, never as HTML. */
+/**
+ * Drops `<script>`, `<style>`, `<head>` and `<title>` blocks, contents and
+ * all, in one pass (an unclosed one drops the rest). Done by hand because a
+ * single lazy regex rescans to the end for every unclosed opening tag, which
+ * a hostile email can make take minutes (M6 review).
+ */
+function dropBlocks(html: string): string {
+  const lower = html.toLowerCase();
+  const open = /<(script|style|head|title)\b[^<>]*>/gi;
+  let out = '';
+  let from = 0;
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    out += html.slice(from, m.index);
+    const close = lower.indexOf(`</${(m[1] ?? '').toLowerCase()}`, open.lastIndex);
+    if (close === -1) return out;
+    const end = lower.indexOf('>', close);
+    if (end === -1) return out;
+    from = end + 1;
+    open.lastIndex = from;
+  }
+  return out + html.slice(from);
+}
+
+/**
+ * HTML email → readable text. The result is shown as text, never as HTML.
+ * Every pattern here runs in time proportional to the input (no pattern can
+ * rescan the rest of the text from each of many starting points), and the
+ * caller caps the input first.
+ */
 export function htmlToText(html: string): string {
-  return html
-    .replace(/<(script|style|head|title)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
+  return dropBlocks(html)
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|li|tr|h[1-6]|blockquote|table)\s*>/gi, '\n')
-    .replace(/<li\b[^>]*>/gi, '• ')
-    .replace(/<[^>]*>/g, '')
+    .replace(/<li\b[^<>]*>/gi, '• ')
+    .replace(/<[^<>]*>/g, '')
     .replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,6});/gi, (m, e: string) => {
       if (e[0] === '#') {
         const n =
@@ -109,7 +147,11 @@ export function cleanText(text: string): string {
     .replace(/\r\n?/g, '\n')
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, '')
-    .replace(/[ \t]+\n/g, '\n')
+    // Trailing spaces line by line: the regex `[ \t]+\n` is quadratic on a
+    // long run of spaces with no newline (M6 review).
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
   return tidy.length > KEEP_MAX_CHARS
@@ -150,10 +192,14 @@ export async function receiveReply(
       and(
         eq(messageReplies.tokenHash, await hashReplyToken(token)),
         eq(messageReplies.direction, 'out'),
+        gte(
+          messageReplies.at,
+          new Date(now.getTime() - REPLY_TOKEN_MAX_AGE_DAYS * 86_400_000).toISOString(),
+        ),
       ),
     )
     .limit(1);
-  if (!conv) return refuse('unknown token');
+  if (!conv) return refuse('unknown or expired token');
   if (conv.closedAt !== null) return refuse('closed');
 
   const visitor = conv.email.trim().toLowerCase();
@@ -165,17 +211,15 @@ export async function receiveReply(
   }
 
   const since = new Date(now.getTime() - 24 * 3600 * 1000).toISOString();
-  const [recent] = await db
-    .select({ n: sql<number>`count(*)` })
+  const [counts] = await db
+    .select({
+      total: sql<number>`count(*)`,
+      today: sql<number>`coalesce(sum(${messageReplies.at} >= ${since}), 0)`,
+    })
     .from(messageReplies)
-    .where(
-      and(
-        eq(messageReplies.requestId, conv.requestId),
-        eq(messageReplies.direction, 'in'),
-        gte(messageReplies.at, since),
-      ),
-    );
-  if ((recent?.n ?? 0) >= INBOUND_PER_DAY) return refuse('too many today');
+    .where(and(eq(messageReplies.requestId, conv.requestId), eq(messageReplies.direction, 'in')));
+  if ((counts?.today ?? 0) >= INBOUND_PER_DAY) return refuse('too many today');
+  if ((counts?.total ?? 0) >= INBOUND_PER_CONVERSATION) return refuse('too many in all');
 
   let email;
   try {
@@ -185,7 +229,11 @@ export async function receiveReply(
   }
   if ((email.from?.address ?? '').trim().toLowerCase() !== visitor) return refuse('From');
 
-  const text = email.text?.trim() ? email.text : email.html ? htmlToText(email.html) : '';
+  const text = email.text?.trim()
+    ? email.text.slice(0, PARSE_MAX_CHARS)
+    : email.html
+      ? htmlToText(email.html.slice(0, PARSE_MAX_CHARS))
+      : '';
   const body = cleanText(text) || '(The email had no text.)';
   const dropped = email.attachments.length;
   const id = ulid(now.getTime());
@@ -209,7 +257,7 @@ export async function receiveReply(
   const siteName = headerSafe(config.SITE_NAME ?? '', 80) || 'Collection Gallery';
   const shown = body.length > 5_000 ? `${body.slice(0, 5_000)} …` : body;
   const lines = [
-    `${headerSafe(conv.name, 200)} answered your reply.`,
+    `${defang(headerSafe(conv.name, 200))} answered your reply.`,
     '',
     defang(shown),
     '',
@@ -224,7 +272,7 @@ export async function receiveReply(
     await mailer.send({
       from: { email: config.NOTIFY_FROM, name: siteName },
       to: config.NOTIFY_TO,
-      subject: headerSafe(`Reply from ${conv.name}`, 200),
+      subject: headerSafe(`Reply from ${defang(conv.name)}`, 200),
       text: lines.join('\n'),
     });
   } catch {

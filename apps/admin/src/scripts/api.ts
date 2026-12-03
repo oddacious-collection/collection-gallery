@@ -114,6 +114,9 @@ const REASONS: Record<string, string> = {
   replies_off: "replying from the site isn't set up yet",
   linked_to_grant: 'it is kept with the permission grant made from it',
   already_granted: 'a grant was already recorded from this message; reload the page',
+  nothing_to_change: 'nothing was changed',
+  already_withdrawn:
+    'this grant is already withdrawn; reinstate it first to record a different withdrawal',
   not_items_photo: "a chosen photo isn't on this item any more; reload the page",
   photos_need_item: 'photos can only be chosen for an item',
   unknown_item: 'that item was deleted',

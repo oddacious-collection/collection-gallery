@@ -15,6 +15,9 @@
   "workers_dev": false,
   "preview_urls": false,
   "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+  // A ceiling on CPU per email (M6 review): parsing and cleaning a 10 MB
+  // email takes well under a second; anything longer is stopped.
+  "limits": { "cpu_ms": 5000 },
   "vars": {
     "ENVIRONMENT": "local",
     "REPLY_ADDRESS": "reply-local@oddacioustreasures.com",
@@ -40,6 +43,7 @@
       "workers_dev": false,
       "preview_urls": false,
       "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+      "limits": { "cpu_ms": 5000 },
       // ADMIN_ORIGIN is set at deploy (scripts/deploy-staging.ts); NOTIFY_TO is a secret.
       "vars": {
         "ENVIRONMENT": "staging",
