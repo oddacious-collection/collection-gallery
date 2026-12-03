@@ -33,8 +33,9 @@ const DAY = 24 * HOUR;
 /** Lowest tier first. Surprise me's numbers are the owner's (2026-12-02). */
 export const VISITOR_LIMITS: Readonly<Record<LimitAction, readonly Tier[]>> = {
   shuffle: [
-    { count: 3, windowMs: 5 * S, blockMs: 15 * S },
-    { count: 40, windowMs: 2 * MIN, blockMs: 10 * MIN },
+    // Owner, 2026-12-03 (D-110): at least 10 quick surprises before a pause.
+    { count: 10, windowMs: 10 * S, blockMs: 15 * S },
+    { count: 60, windowMs: 2 * MIN, blockMs: 10 * MIN },
     { count: 600, windowMs: HOUR, blockMs: DAY },
   ],
   search: [

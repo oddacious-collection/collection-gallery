@@ -2,7 +2,8 @@
  * "Surprise me" (PUB-09, D-83). The script first asks the site where the
  * surprise is (following the shuffle's own steps, `lib/surprise.ts`). If the
  * visitor is limited, they stay on the page they're looking at and a short
- * notice says to try again later (owner's request, 2026-12-03: no bare page).
+ * notice beside the button says to try again later (owner's requests,
+ * 2026-12-03: no bare page; the notice where they're already looking).
  * Otherwise a half-second flicker through a few covers already on the page
  * (skipped when the device asks for reduced motion), then the item opens.
  * Without JavaScript, or opening in a new tab, the link simply works.
@@ -50,19 +51,28 @@ async function ask(href: string): Promise<Answer> {
 }
 
 let noticeTimer = 0;
-function showLimited(): void {
-  let box = document.querySelector<HTMLElement>('.surprise-notice');
-  if (!box) {
-    box = document.createElement('div');
+/** The notice goes right beside the button that was pressed, where the visitor is looking. */
+function showLimited(link: HTMLAnchorElement): void {
+  for (const old of Array.from(document.querySelectorAll('.surprise-notice'))) {
+    if (old.previousElementSibling !== link) old.remove();
+  }
+  let box = link.nextElementSibling;
+  if (!(box instanceof HTMLElement) || !box.classList.contains('surprise-notice')) {
+    box = document.createElement('span');
     box.className = 'surprise-notice';
     box.setAttribute('role', 'status');
-    document.body.appendChild(box);
+    link.insertAdjacentElement('afterend', box);
   }
-  box.textContent = LIMITED_TEXT;
-  box.hidden = false;
+  const notice = box as HTMLElement;
+  notice.hidden = false;
+  // Set after the element is in the page, so screen readers announce it.
+  notice.textContent = '';
+  window.requestAnimationFrame(() => {
+    notice.textContent = LIMITED_TEXT;
+  });
   window.clearTimeout(noticeTimer);
   noticeTimer = window.setTimeout(() => {
-    if (box) box.hidden = true;
+    notice.hidden = true;
   }, NOTICE_MS);
 }
 
@@ -104,7 +114,7 @@ document.addEventListener('click', (e) => {
   void ask(link.href)
     .catch((): Answer => ({ fallback: true }))
     .then((answer) => {
-      if ('limited' in answer) showLimited();
+      if ('limited' in answer) showLimited(link);
       else if ('go' in answer) {
         spinThenGo(answer.go);
         return;

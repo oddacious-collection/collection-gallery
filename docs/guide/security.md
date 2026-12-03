@@ -19,7 +19,7 @@ At the top: everyone limited at the moment, one line per limit, with:
 
 **Search, Surprise me and likes** have three levels, each longer than the last. Every try counts, even tries made while blocked, so someone who keeps going climbs to the next level:
 
-- **Surprise me**: more than 3 in 5 seconds blocks for 15 seconds; more than 40 in 2 minutes, 10 minutes; more than 600 in an hour, a day.
+- **Surprise me**: more than 10 in 10 seconds blocks for 15 seconds; more than 60 in 2 minutes, 10 minutes; more than 600 in an hour, a day.
 - **Search** (each page of results counts): more than 10 in 10 seconds blocks for 30 seconds; more than 60 in 5 minutes, 15 minutes; more than 300 in an hour, a day.
 - **Likes**: more than 10 in 10 seconds blocks for a minute; more than 60 in 10 minutes, an hour; more than 200 in an hour, a day.
 

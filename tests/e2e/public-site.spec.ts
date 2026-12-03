@@ -511,11 +511,11 @@ test.describe('surprise me and shuffle (PUB-09/10, D-83)', () => {
     request,
   }) => {
     const answers = [];
-    for (let i = 0; i < 6; i++)
-      answers.push(await request.get(`${PUBLIC}/shuffle`, { maxRedirects: 0 }));
+    for (let i = 0; i < 13; i++)
+      answers.push(await request.get(`${PUBLIC}/shuffle/testtest?n=1`, { maxRedirects: 0 }));
     const statuses = answers.map((r) => r.status());
-    // At most 3 in 5 seconds go through; the rest are refused.
-    expect(statuses.filter((s) => s === 302).length).toBeLessThanOrEqual(3);
+    // At most 10 in 10 seconds go through; the rest are refused (D-110).
+    expect(statuses.filter((s) => s === 302).length).toBeLessThanOrEqual(10);
     const refused = answers.find((r) => r.status() === 429);
     expect(refused).toBeDefined();
     if (!refused) return;
@@ -529,10 +529,14 @@ test.describe('surprise me and shuffle (PUB-09/10, D-83)', () => {
     expect(refused.headers()['retry-after']).toBeUndefined();
     expect(refused.headers()['cache-control']).toBe('no-store');
     expectNoCookies(refused);
-    // A block, not a window: 5 seconds later (past the 5-second window) the
-    // visitor is still refused (D-105).
-    await new Promise((r) => setTimeout(r, 5_200));
-    expect((await request.get(`${PUBLIC}/shuffle`, { maxRedirects: 0 })).status()).toBe(429);
+    // Starting a shuffle only makes a code and isn't counted, so each
+    // surprise counts once (D-110); its next step is what's refused.
+    const start = await request.get(`${PUBLIC}/shuffle`, { maxRedirects: 0 });
+    expect(start.status()).toBe(302);
+    // That a block outlasts the window is proved in visitor-limit.test.ts:
+    // waiting here past the 10-second window would also pass the ~10 s after
+    // which Cloudflare drops an idle limiter's memory (by design only ever
+    // more generous, D-105).
   });
 
   test('works without JavaScript, no repeats in a round, nothing stored or cached', async ({
@@ -560,7 +564,7 @@ test.describe('surprise me and shuffle (PUB-09/10, D-83)', () => {
     expect(new URL(again.headers()['location'] ?? '', PUBLIC).pathname).toBe(`/item/${picks[1]}`);
   });
 
-  test('with JavaScript, Surprise me opens an item, and when limited the visitor stays put with a notice', async ({
+  test('with JavaScript, Surprise me opens an item, and when limited the visitor stays put with a notice beside the button', async ({
     page,
     request,
   }) => {
@@ -570,10 +574,13 @@ test.describe('surprise me and shuffle (PUB-09/10, D-83)', () => {
 
     // Use up this visitor's surprises, then try again from the item page.
     await page.goto(`${PUBLIC}/`);
-    for (let i = 0; i < 6; i++) await request.get(`${PUBLIC}/shuffle`, { maxRedirects: 0 });
+    for (let i = 0; i < 12; i++) {
+      await request.get(`${PUBLIC}/shuffle/testtest?n=1`, { maxRedirects: 0 });
+    }
     const before = page.url();
     await page.locator('a[data-surprise]').first().click();
-    const notice = page.locator('.surprise-notice');
+    // Right beside the button pressed, where the visitor is looking.
+    const notice = page.locator('a[data-surprise] + .surprise-notice');
     await expect(notice).toHaveText('Too many surprises right now. Please try again later.');
     await expect(notice).toHaveAttribute('role', 'status');
     expect(page.url()).toBe(before);

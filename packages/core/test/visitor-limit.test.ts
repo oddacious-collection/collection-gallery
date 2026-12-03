@@ -31,8 +31,8 @@ function run(at: number[], tiers: readonly Tier[], start: ActionState = emptySta
 describe('escalating limits per visitor (D-105)', () => {
   it("are the owner's numbers", () => {
     expect(VISITOR_LIMITS.shuffle).toEqual([
-      { count: 3, windowMs: 5 * S, blockMs: 15 * S },
-      { count: 40, windowMs: 2 * MIN, blockMs: 10 * MIN },
+      { count: 10, windowMs: 10 * S, blockMs: 15 * S },
+      { count: 60, windowMs: 2 * MIN, blockMs: 10 * MIN },
       { count: 600, windowMs: HOUR, blockMs: 24 * HOUR },
     ]);
     expect(VISITOR_LIMITS.search).toEqual([
@@ -62,23 +62,24 @@ describe('escalating limits per visitor (D-105)', () => {
 
   const shuffle = VISITOR_LIMITS.shuffle;
 
-  it('allows 3 quick surprises, blocks the 4th for 15 s', () => {
-    const { ok, state, records } = run([0, 100, 200, 300], shuffle);
-    expect(ok).toEqual([true, true, true, false]);
-    expect(state.until).toBe(300 + 15 * S);
-    expect(records).toEqual([{ at: 300, tier: 1, until: 15_300 }]);
+  it('allows 10 quick surprises, blocks the 11th for 15 s', () => {
+    const quick = Array.from({ length: 11 }, (_, i) => i * 100);
+    const { ok, state, records } = run(quick, shuffle);
+    expect(ok).toEqual([...Array<boolean>(10).fill(true), false]);
+    expect(state.until).toBe(1_000 + 15 * S);
+    expect(records).toEqual([{ at: 1_000, tier: 1, until: 16_000 }]);
     // Still blocked just before it ends; free once it has, if they waited.
-    expect(decide(state, 15_299, shuffle).ok).toBe(false);
-    expect(run([0, 100, 200, 300, 15_301], shuffle).ok.at(-1)).toBe(true);
+    expect(decide(state, 15_999, shuffle).ok).toBe(false);
+    expect(run([...quick, 16_001], shuffle).ok.at(-1)).toBe(true);
   });
 
   it('tries made while blocked count: hammering through a block escalates to 10 minutes', () => {
-    // 4 a second for 2 minutes: blocked at once, and the 41st try in 2
+    // 4 a second for 2 minutes: blocked after 10, and the 61st try in 2
     // minutes raises the block to tier 2.
     const at = Array.from({ length: 480 }, (_, i) => i * 250);
     const { ok, state, records } = run(at, shuffle);
-    expect(ok.slice(0, 3).every(Boolean)).toBe(true);
-    expect(ok.slice(3).some(Boolean)).toBe(false);
+    expect(ok.slice(0, 10).every(Boolean)).toBe(true);
+    expect(ok.slice(10).some(Boolean)).toBe(false);
     expect(state.tier).toBe(2);
     expect(records.map((r) => r.tier)).toEqual([1, 2]);
     const raised = records[1];
@@ -95,20 +96,25 @@ describe('escalating limits per visitor (D-105)', () => {
   });
 
   it('after a block ends, the tries made during it still count', () => {
-    // Blocked at 0.3 s for 15 s; kept trying every second; at 16 s the last
-    // 5 seconds hold 5 tries, so the very next try is blocked again.
-    const at = [0, 100, 200, 300, ...Array.from({ length: 16 }, (_, i) => 1_000 + i * 1_000)];
+    // Blocked at 1 s for 15 s; kept trying twice a second; when the block
+    // ends the last 10 seconds hold 20 tries, so the very next try is
+    // blocked again.
+    const at = [
+      ...Array.from({ length: 11 }, (_, i) => i * 100),
+      ...Array.from({ length: 32 }, (_, i) => 1_500 + i * 500),
+    ];
     const { ok } = run(at, shuffle);
     expect(ok.at(-1)).toBe(false);
   });
 
   it('records a lowest-tier block at most once a minute', () => {
-    // Bursts of 4 every 20 s for 2 minutes: blocked each burst, recorded
-    // once a minute.
-    const at = Array.from({ length: 6 }, (_, b) => [0, 1, 2, 3].map((i) => 20 * S * b + i)).flat();
+    // Bursts of 11 every 20 s (55 in all, under tier 2): blocked each burst,
+    // recorded once a minute.
+    const burst = Array.from({ length: 11 }, (_, i) => i);
+    const at = Array.from({ length: 5 }, (_, b) => burst.map((i) => 20 * S * b + i)).flat();
     const { ok, records } = run(at, shuffle);
-    expect(ok.filter((x) => !x).length).toBe(6);
-    expect(records.map((r) => r.at)).toEqual([3, 60 * S + 3]);
+    expect(ok.filter((x) => !x).length).toBe(5);
+    expect(records.map((r) => r.at)).toEqual([10, 60 * S + 10]);
   });
 
   it('the hour tier: 600 surprises in an hour blocks for a day', () => {
