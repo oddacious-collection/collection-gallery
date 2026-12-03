@@ -1,6 +1,6 @@
 # Progress
 
-## Status: M5 signed off by the owner (2026-12-02). M2, M3, M4 and M5 signed off. Next: M6 (kickoff drafted 2026-12-02, awaiting the owner's go-ahead). CI (CodeQL, gitleaks, ZAP) runs once GitHub is back. Deploys run from the owner's computer while GitHub is suspended (D-76).
+## Status: M6 in progress (kickoff approved 2026-12-02, D-105, D-106). M2, M3, M4 and M5 signed off. CI (CodeQL, gitleaks, ZAP) runs once GitHub is back. Deploys run from the owner's computer while GitHub is suspended (D-76).
 
 ## How we work (agreed 2026-12-02)
 
@@ -21,7 +21,7 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 - Bot-defence and telemetry design session (M6/M7, with D-98).
 - Optional read-only MCP server (after M7), takedown helper, copyright registration package, CC BY-SA option for Wikimedia (needs a careful migration), self-hosted serif font (owner undecided), desktop HEIC decoding.
 
-## M6 Collector tools & analytics (kickoff drafted 2026-12-02; awaiting the owner's go-ahead, nothing built yet)
+## M6 Collector tools & analytics (kickoff approved 2026-12-02: "Go for M6", all recommendations accepted, D-105 and D-106)
 
 **Scope (§12):** ADM-13 collector records (valuations, provenance, documents), ADM-14 ISBN lookup, ADM-17 permission requests inbox + grants log (with D-96's replies from the site), ANL-01–06 (views, geography, likes, referrers, dashboard), plus what was added along the way: the escalating per-visitor limiter (Backlog), the rate-limit panel (D-103), the owner's metrics list (feature use, searches that found nothing, 404s, share from search engines), and the part of D-98 that M6 needs (security events for every limit).
 
@@ -29,7 +29,7 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 
 ### Plan
 
-1. [ ] **One escalating limiter per visitor for search, Surprise me and likes** (replaces D-53's site-wide search key and D-104's numbers; D-105 to record).
+1. [ ] (in progress) **One escalating limiter per visitor for search, Surprise me and likes** (replaces D-53's site-wide search key and D-104's numbers; D-105 to record).
    - **Who is a visitor:** as D-103 (the connecting IP; an IPv6 address by its /64). One small Durable Object per visitor (`VisitorLimiter`, replacing `ShuffleLimiter`), with separate counts and blocks for each action: being blocked from Surprise me doesn't stop a visitor's searches or likes.
    - **How it escalates (owner's model):** every try counts, including tries made while blocked; each tier blocks longer than the one below; each tier's sustained rate is below what the tier under it lets through. A blocked visitor gets the same "Please try again later" as every limit (no Retry-After, no numbers, D-103).
    - **Numbers** (Surprise me approved; search and likes proposed, question 1):
@@ -61,7 +61,7 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
    - **Documents:** receipts, certificates, PDFs; attachable to the item or to one provenance event. PDF, JPEG, PNG, WebP up to 25 MB; photos of documents go through the photo pipeline's metadata stripping (no GPS), PDFs are kept as they are (question 6). Stored in the private bucket (so already in the off-site backups and the archive), always downloaded as an attachment with `nosniff` and a `sandbox` CSP, never shown inline, never public. Deleting goes to the trash for 30 days, like media.
    - Every change is audited, and deleted valuations and provenance entries stay in the item's revision history, from which they can be put back (INV-2).
 6. [ ] **ISBN lookup** (ADM-14): in the item editor, type an ISBN (checksum checked); the **admin Worker** asks Open Library (`/isbn/{isbn}.json`, then the author records; `/api/books` is now marked legacy), so the admin's CSP doesn't change. Only openlibrary.org, no redirects followed elsewhere, size and time capped, the answer validated with Zod. You see what was found and choose what to fill: title, author(s), publisher, year, ISBN as custom fields. Cover images are never added (third-party copyright). Open Library asks for at most 1 request a second and a User-Agent with an app name and contact (question 5). Barcode scanning only if iPhone Safari supports it by then (question 4).
-7. [ ] **Grants log** (ADM-17): from a message, **Grant permission** opens a form filled in from it (name, email, item, the photos asked about, intended use, credit line), with terms and notes; the grants list is searchable, and each item shows its grants. A message linked to a grant is kept beyond 180 days (CON-06). New: a grant can name several photos (requests can since D-102), and it can be **withdrawn** (date and note), which D-99's revocable permission needs.
+7. [ ] **Grants log** (ADM-17): from a message, **Grant permission** opens a form filled in from it (name, email, item, the photos asked about, intended use, where it will appear, credit line), with terms and notes. **A grant keeps the requester's contact details** (name, email, where used; new `where_used` column) for as long as the grant exists, withdrawn or not, and keeps the conversation it came from (owner, D-106); the grants list is searchable, and each item shows its grants. A message linked to a grant is kept beyond 180 days (CON-06). New: a grant can name several photos (requests can since D-102), and it can be **withdrawn** (date and note), which D-99's revocable permission needs.
 8. [ ] **Replies from the site** (D-96):
    - **Out:** you write a reply on the message's page; it goes from `oddacious@{{DOMAIN}}` (Email Sending, DKIM-signed) with Reply-To `reply+<random>@{{DOMAIN}}`, a 128-bit token for that conversation only. Never automatic: only when you press Send. Your personal address never appears. A copy is kept in the conversation.
    - **In:** Email Routing (turned on for the domain, with subaddressing) sends `reply@` to a new, small **mail Worker** (database only, no buckets, no web address). It accepts a message only if the token matches an open conversation **and** the sender is that conversation's visitor address; everything else is refused. It keeps plain text only (HTML turned into text, attachments dropped with a note, size capped), files it in the conversation and sends you the usual short notification. You can **close** a conversation, which kills its address.
