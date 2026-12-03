@@ -59,6 +59,11 @@ export const MailConfigSchema = z.object({
 });
 export type MailConfig = z.infer<typeof MailConfigSchema>;
 
+/** True when the owner's notifications would go to the site's own domain. */
+export function notifyLoops(config: MailConfig): boolean {
+  return domainOf(config.NOTIFY_TO) === domainOf(config.REPLY_ADDRESS);
+}
+
 /** The parts of Cloudflare's ForwardableEmailMessage used here. */
 export interface IncomingEmail {
   readonly from: string;
@@ -327,6 +332,12 @@ export async function receiveReply(
     '---',
     `Read and reply in the admin: ${config.ADMIN_ORIGIN.replace(/\/$/, '')}/messages/${conv.requestId}`,
   ];
+  // A notification address on the site's own domain would only loop back
+  // here and be refused (seen on staging, 2026-12-03): don't send it; the
+  // Worker logs `notify_to_is_site_domain` so the setting gets fixed.
+  if (notifyLoops(config)) {
+    return { filed: true, requestId: conv.requestId, notified: false };
+  }
   let notified = true;
   try {
     await mailer.send({

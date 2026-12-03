@@ -34,6 +34,7 @@ import {
   REPLY_TOKEN_MAX_AGE_DAYS,
   authVerdicts,
   cleanText,
+  notifyLoops,
   refusedShape,
   htmlToText,
   receiveReply,
@@ -266,6 +267,23 @@ describe('replies from the site (D-96)', () => {
     // Leave nothing dated in the future for the tests after this one.
     await deleteMessage(env.DB, a, ACTOR);
     await deleteMessage(env.DB, b, ACTOR);
+  });
+
+  it('files the answer but sends no notification to the site’s own domain', async () => {
+    const id = await message();
+    const { token } = await replied(id);
+    const notify = fakeMailer();
+    const looping = { ...MAIL, NOTIFY_TO: 'reply@example.org' };
+    expect(notifyLoops(looping)).toBe(true);
+    expect(notifyLoops(MAIL)).toBe(false);
+    const outcome = await receiveReply(
+      email({ to: `reply+${token}@example.org`, body: 'Hello again' }),
+      env.DB,
+      notify.mailer,
+      looping,
+    );
+    expect(outcome).toMatchObject({ filed: true, notified: false });
+    expect(notify.sent).toEqual([]);
   });
 
   it('keeps only text: HTML becomes text, attachments are dropped and counted', async () => {

@@ -7,7 +7,14 @@
  */
 import { loadConfig } from '@cg/core/config';
 import { logEvent } from '@cg/core/errors';
-import { MailConfigSchema, REFUSAL, authVerdicts, receiveReply, refusedShape } from '@cg/core/mail';
+import {
+  MailConfigSchema,
+  REFUSAL,
+  authVerdicts,
+  notifyLoops,
+  receiveReply,
+  refusedShape,
+} from '@cg/core/mail';
 
 interface Env {
   DB: D1Database;
@@ -30,6 +37,7 @@ export default {
       message.setReject(REFUSAL);
       return;
     }
+    if (notifyLoops(config)) logEvent('error', 'notify_to_is_site_domain', {});
     // Verdict words only (no addresses or IPs), to decide whether answers
     // should also need a DKIM pass (open question after O-13).
     const ar = message.headers.get('Authentication-Results');
