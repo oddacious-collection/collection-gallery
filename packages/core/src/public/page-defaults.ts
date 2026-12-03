@@ -60,7 +60,7 @@ Under Creative Commons 4.0 licences, I can ask for my name to be removed from an
 
 ## Hosting
 
-The site runs on Cloudflare, which carries every request to it. Cloudflare processes technical information such as IP addresses to deliver the site and protect it from attacks, under its own privacy policy. This site doesn't keep those details, except as described under the contact form.
+The site runs on Cloudflare, which carries every request to it. Cloudflare processes technical information such as IP addresses to deliver the site and protect it from attacks, under its own privacy policy. This site doesn't keep those details, except as described under the contact form. To keep the site from being overloaded, how often each address uses **Surprise me** or sends the contact form is counted in memory for a few minutes; that count is never written down.
 
 Backups of the site's own content (photos and text) are kept with Backblaze. They contain nothing about visitors except contact messages themselves.
 

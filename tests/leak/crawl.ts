@@ -59,6 +59,8 @@ const MIN_OPAQUE_MARKER = 8;
 const TEXT_TYPES = /^(text\/|application\/(json|xml|javascript)|image\/svg)/;
 /** A request taking longer than this is retried once, then reported. */
 const REQUEST_TIMEOUT_MS = 45_000;
+/** Time between shuffle requests: under 3 in 5 s and 60 in 2 minutes (D-104). */
+const SHUFFLE_GAP_MS = 2_100;
 
 /** Runs `work` on every item, at most `limit` at a time, in no fixed order. */
 async function pool<T>(items: T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
@@ -110,7 +112,22 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     log(`FAIL ${msg}`);
   };
 
+  /**
+   * "Surprise me" is limited per visitor (D-104: 3 in 5 s, 60 in 2 minutes),
+   * and the crawler is one visitor: its shuffle requests go one at a time,
+   * SHUFFLE_GAP_MS apart, which stays under both. The rest of the crawl
+   * carries on meanwhile.
+   */
+  let shuffleTurn = Promise.resolve();
+  const paceShuffle = () => {
+    const mine = shuffleTurn.then(() => new Promise<void>((r) => setTimeout(r, SHUFFLE_GAP_MS)));
+    const ready = shuffleTurn;
+    shuffleTurn = mine;
+    return ready;
+  };
+
   const get = async (path: string) => {
+    if (path.startsWith('/shuffle')) await paceShuffle();
     requests++;
     /** One whole response, headers and body, within the time limit. */
     const attempt = async (): Promise<{ res: Response; buf: Uint8Array }> => {
@@ -134,8 +151,9 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     };
     let { res, buf } = await once();
     if (res.status === 429) {
-      // Search is rate-limited per minute (D-53); wait the window out once.
-      log(`rate-limited; waiting 61 s before retrying a search`);
+      // Search is rate-limited per minute (D-53), shuffles per visitor
+      // (D-104); wait a minute out once.
+      log(`rate-limited; waiting 61 s before retrying ${path.slice(0, 80)}`);
       await new Promise((r) => setTimeout(r, 61_000));
       requests++;
       ({ res, buf } = await once());
@@ -292,7 +310,10 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
       return;
     }
     if (res.status === 429) {
-      // Search rate limit (D-53): the page is still scanned; just don't retry.
+      // Still limited after the wait (D-53, D-104): the page is still
+      // scanned; just don't retry. A shuffle that stays limited would leave
+      // its item unchecked, so that's a failure, not a skip (D-89).
+      if (path.startsWith('/shuffle')) fail(`${where}: still limited (429) after waiting`);
       return;
     }
     if (!type.startsWith('text/html')) return;

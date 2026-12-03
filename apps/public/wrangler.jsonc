@@ -48,6 +48,13 @@
     // Cloudflare for a minute; nothing is stored).
     { "name": "CONTACT_LIMITER", "namespace_id": "1003", "simple": { "limit": 2, "period": 60 } },
   ],
+  // D-104: "Surprise me" limits per visitor, counted in memory by one small
+  // Durable Object per visitor. It never writes to storage, so nothing about
+  // a visitor is kept.
+  "durable_objects": {
+    "bindings": [{ "name": "SHUFFLE_LIMITER", "class_name": "ShuffleLimiter" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ShuffleLimiter"] }],
   // The owner's notification of a contact message (CON-05).
   "send_email": [{ "name": "EMAIL" }],
 
@@ -90,6 +97,10 @@
           "simple": { "limit": 2, "period": 60 },
         },
       ],
+      "durable_objects": {
+        "bindings": [{ "name": "SHUFFLE_LIMITER", "class_name": "ShuffleLimiter" }],
+      },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ShuffleLimiter"] }],
       "send_email": [{ "name": "EMAIL" }],
     },
   },

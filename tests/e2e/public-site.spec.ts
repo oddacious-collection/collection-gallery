@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
-import { type Page } from '@playwright/test';
+import { type APIRequestContext, type Page } from '@playwright/test';
 import { expect, test } from './test.ts';
 import { PUBLIC, expectNoCookies, expectSecurityHeaders } from './helpers.ts';
 import {
@@ -486,10 +486,45 @@ test.describe('filters and sorts (PUB-03, D-82)', () => {
 });
 
 test.describe('surprise me and shuffle (PUB-09/10, D-83)', () => {
+  // Surprise me is limited per visitor (D-104) and every test here is the
+  // same visitor: these run one after another, and the walk waits out a 429.
+  test.describe.configure({ mode: 'serial', timeout: 60_000 });
+
+  /** A shuffle request, waiting out the per-visitor limit if it answers 429. */
+  const shuffleGet = async (request: APIRequestContext, url: string) => {
+    for (let tries = 0; ; tries++) {
+      const res = await request.get(url, { maxRedirects: 0 });
+      if (res.status() !== 429 || tries >= 10) return res;
+      await new Promise((r) => setTimeout(r, 2_000));
+    }
+  };
+
+  test('too many surprises at once get a plain "try again later" (D-103, D-104)', async ({
+    request,
+  }) => {
+    const answers = [];
+    for (let i = 0; i < 6; i++)
+      answers.push(await request.get(`${PUBLIC}/shuffle`, { maxRedirects: 0 }));
+    const statuses = answers.map((r) => r.status());
+    // At most 3 in 5 seconds go through; the rest are refused.
+    expect(statuses.filter((s) => s === 302).length).toBeLessThanOrEqual(3);
+    const refused = answers.find((r) => r.status() === 429);
+    expect(refused).toBeDefined();
+    if (!refused) return;
+    // Nothing says how long, how many, or which limit.
+    expect(await refused.text()).toBe('Too many surprises right now. Please try again later.');
+    expect(refused.headers()['retry-after']).toBeUndefined();
+    expect(refused.headers()['cache-control']).toBe('no-store');
+    expectNoCookies(refused);
+    // The refusals didn't count: 5 seconds later surprises go through again.
+    await new Promise((r) => setTimeout(r, 5_200));
+    expect((await request.get(`${PUBLIC}/shuffle`, { maxRedirects: 0 })).status()).toBe(302);
+  });
+
   test('works without JavaScript, no repeats in a round, nothing stored or cached', async ({
     request,
   }) => {
-    const start = await request.get(`${PUBLIC}/shuffle`, { maxRedirects: 0 });
+    const start = await shuffleGet(request, `${PUBLIC}/shuffle`);
     expect(start.status()).toBe(302);
     expect(start.headers()['cache-control']).toBe('no-store');
     expectNoCookies(start);
@@ -499,7 +534,7 @@ test.describe('surprise me and shuffle (PUB-09/10, D-83)', () => {
 
     const picks: string[] = [];
     for (let n = 1; n <= PUBLIC_SLUGS.length; n++) {
-      const res = await request.get(`${PUBLIC}/shuffle/${code}?n=${n}`, { maxRedirects: 0 });
+      const res = await shuffleGet(request, `${PUBLIC}/shuffle/${code}?n=${n}`);
       expect(res.status()).toBe(302);
       const to = new URL(res.headers()['location'] ?? '', PUBLIC);
       expect(to.searchParams.get('shuffle')).toBe(code);
@@ -507,7 +542,7 @@ test.describe('surprise me and shuffle (PUB-09/10, D-83)', () => {
     }
     expect([...picks].sort()).toEqual([...PUBLIC_SLUGS].sort());
     // The same code gives the same order (a reload, a shared link).
-    const again = await request.get(`${PUBLIC}/shuffle/${code}?n=2`, { maxRedirects: 0 });
+    const again = await shuffleGet(request, `${PUBLIC}/shuffle/${code}?n=2`);
     expect(new URL(again.headers()['location'] ?? '', PUBLIC).pathname).toBe(`/item/${picks[1]}`);
   });
 
