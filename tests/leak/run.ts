@@ -176,5 +176,11 @@ export async function selfCheck(
   console.log(
     `Self-check: ${ok ? 'the crawler detects planted leaks.' : 'FAILED: a planted leak went unnoticed.'}`,
   );
+  // What it did see, to tell a broken crawler from a site that wasn't
+  // answering (2026-12-03: one failure right after a deploy, not repeatable).
+  if (!ok) {
+    console.log(`  ${result.requests} requests, ${result.pages} pages; findings:`);
+    for (const f of result.failures.slice(0, 10)) console.log(`  - ${f}`);
+  }
   return ok;
 }

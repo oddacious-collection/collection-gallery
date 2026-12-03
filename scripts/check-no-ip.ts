@@ -7,16 +7,15 @@
  *   node scripts/check-no-ip.ts            the local database (after e2e and
  *                                          leak:local, which send likes, views,
  *                                          searches and contact messages)
- *   node scripts/check-no-ip.ts --staging  a fresh export of staging's database
- *                                          (needs wrangler signed in); the
- *                                          export is deleted afterwards
+ *   node scripts/check-no-ip.ts --staging  staging's database, read table by
+ *                                          table (needs wrangler signed in);
+ *                                          nothing is written to disk
  *
  * Prints only table and column names and how many values matched, never the
  * values themselves (they would be addresses, or owner data).
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -34,6 +33,7 @@ export function looksLikeIp(text: string): boolean {
 }
 
 const hits = new Map<string, number>();
+let checked = 0;
 function note(table: string, column: string): void {
   const key = `${table}.${column}`;
   hits.set(key, (hits.get(key) ?? 0) + 1);
@@ -56,7 +56,9 @@ function scanLocal(): number {
       >;
       for (const row of rows) {
         for (const [col, v] of Object.entries(row)) {
-          if (typeof v === 'string' && looksLikeIp(v)) note(name, col);
+          if (typeof v !== 'string') continue;
+          checked++;
+          if (looksLikeIp(v)) note(name, col);
         }
       }
     }
@@ -65,40 +67,59 @@ function scanLocal(): number {
   return tables;
 }
 
-function scanStaging(): number {
-  const dir = mkdtempSync(path.join(tmpdir(), 'cg-no-ip-'));
-  const out = path.join(dir, 'staging.sql');
-  try {
-    const r = spawnSync(
-      'npx',
-      [
-        'wrangler',
-        'd1',
-        'export',
-        'DB',
-        '--env',
-        'staging',
-        '--remote',
-        '--no-schema',
-        '--output',
-        out,
-      ],
-      { cwd: path.join(ROOT, 'apps/admin'), shell: process.platform === 'win32', stdio: 'ignore' },
-    );
-    if (r.status !== 0) throw new Error('wrangler d1 export failed');
-    const seen = new Set<string>();
-    for (const line of readFileSync(out, 'utf8').split('\n')) {
-      const m = /^INSERT INTO "?([A-Za-z0-9_]+)"?/.exec(line);
-      if (!m?.[1]) continue;
-      const table = m[1];
-      if (ALLOWED_TABLES.has(table)) continue;
-      seen.add(table);
-      if (looksLikeIp(line)) note(table, '(row)');
-    }
-    return seen.size;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+/** One read-only query against staging's database, through wrangler. */
+function stagingQuery(sql: string): Array<{ results: Array<Record<string, unknown>> }> {
+  // Wrangler through node itself: npx through a shell breaks on Windows
+  // when node's path has a space in it.
+  const r = spawnSync(
+    process.execPath,
+    [
+      path.join(ROOT, 'node_modules/wrangler/bin/wrangler.js'),
+      'd1',
+      'execute',
+      'DB',
+      '--env',
+      'staging',
+      '--remote',
+      '--json',
+      '--command',
+      sql,
+    ],
+    { cwd: path.join(ROOT, 'apps/admin'), encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 },
+  );
+  if (r.status !== 0) {
+    // Wrangler's own error lines, not data.
+    throw new Error(`wrangler d1 execute failed:
+${(r.stderr || '').trim().slice(-800)}`);
   }
+  return JSON.parse(r.stdout) as Array<{ results: Array<Record<string, unknown>> }>;
+}
+
+/**
+ * Staging, table by table. (`wrangler d1 export` refuses a database with a
+ * full-text index, so each table is read with a SELECT instead; the rows stay
+ * in memory and are never written anywhere.)
+ */
+function scanStaging(): number {
+  const listed = stagingQuery(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name",
+  );
+  const names = (listed[0]?.results ?? []).map((r) => String(r['name']));
+  if (names.length === 0) throw new Error('no tables listed on staging');
+  let tables = 0;
+  for (const name of names) {
+    if (ALLOWED_TABLES.has(name)) continue;
+    tables++;
+    const rows = stagingQuery(`SELECT * FROM "${name.replace(/"/g, '""')}"`)[0]?.results ?? [];
+    for (const row of rows) {
+      for (const [col, v] of Object.entries(row)) {
+        if (typeof v !== 'string') continue;
+        checked++;
+        if (looksLikeIp(v)) note(name, col);
+      }
+    }
+  }
+  return tables;
 }
 
 // Self-check: the patterns catch addresses and leave timestamps alone.
@@ -131,5 +152,5 @@ if (hits.size > 0) {
   process.exit(1);
 }
 console.log(
-  `No IP addresses outside the security log (${staging ? 'staging' : 'local'}, ${tables} tables scanned).`,
+  `No IP addresses outside the security log (${staging ? 'staging' : 'local'}, ${tables} tables, ${checked} text values checked).`,
 );
