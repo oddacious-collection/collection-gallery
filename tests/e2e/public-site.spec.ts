@@ -360,13 +360,20 @@ test.describe('rights (RGT-03, RGT-04, RGT-07)', () => {
     );
   });
 
-  test('structured data carries each photo’s own licence', async ({ page }) => {
+  test('structured data: each photo’s own licence, and where to ask for one', async ({ page }) => {
     await page.goto(`${PUBLIC}/item/campo-del-cielo-fragment`);
     const blocks = await page
       .locator('script[type="application/ld+json"]')
       .evaluateAll((els) => els.map((e) => e.textContent ?? ''));
-    const text = blocks.join('\n');
-    expect(text).toContain('https://creativecommons.org/licenses/by-nc/4.0/');
+    const graph = blocks.flatMap(
+      (b) => (JSON.parse(b) as { '@graph': Array<Record<string, unknown>> })['@graph'],
+    );
+    const photo = graph.find((g) => g['@type'] === 'ImageObject');
+    expect(photo?.['license']).toBe('https://creativecommons.org/licenses/by-nc/4.0/');
+    // The contact form is open in the e2e seed: the photo's own request form (D-102).
+    expect(photo?.['acquireLicensePage']).toBe(
+      `${PUBLIC}/contact?item=campo-del-cielo-fragment&photo=1`,
+    );
   });
 
   test('photos are never protected against saving: no right-click or drag blocking', async ({

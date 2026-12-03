@@ -76,6 +76,12 @@ const site = await siteInfo();
 const year = (item.postedAt ?? new Date().toISOString()).slice(0, 4);
 const domain = new URL(absolute('/')).host;
 const usePage = absolute('/using-photos');
+// Where to get a licence (RGT-04): the photo's own "Ask to use this photo"
+// form (D-102) while the contact form is open; otherwise Using my photos.
+const askPage = (n: number) =>
+  site.contactOpen
+    ? absolute(`/contact?item=${encodeURIComponent(item.slug)}&photo=${n}`)
+    : usePage;
 const photos = item.media.filter((m) => m.video === null && m.sources.length > 0);
 const trail = item.categories[0]?.trail ?? [];
 const structuredData = {
@@ -87,7 +93,7 @@ const structuredData = {
       name: item.title,
       caption: m.alt,
       license: item.license.url ?? usePage,
-      acquireLicensePage: usePage,
+      acquireLicensePage: askPage(item.media.indexOf(m) + 1),
       creditText: `Photo: ${site.owner} / ${domain}`,
       creator: { '@type': 'Person', name: site.owner },
       copyrightNotice: `© ${year} ${site.owner}`,
