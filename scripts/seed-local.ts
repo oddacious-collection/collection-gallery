@@ -115,6 +115,7 @@ try {
         ACTOR,
       );
       if (s.oldSlug) await updateItem(env.DB, item.id, { slug: s.slug }, ACTOR);
+      if (s.license) await updateItem(env.DB, item.id, { licenseOverride: s.license }, ACTOR);
       const keys = { variants: [] as string[], original: '' };
       for (const photo of s.photos) {
         const { uploadId, parts } = await beginUpload(env.DB, item.id, { width: 400, height: 300 });

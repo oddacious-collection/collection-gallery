@@ -27,6 +27,8 @@ export interface SeedItem {
   oldSlug?: string;
   /** Custom field values by field label (SEED_FIELDS; D-79). */
   fields?: Record<string, string | string[]>;
+  /** The item's own licence (RGT-02); otherwise the site default (All rights reserved, D-99). */
+  license?: 'cc-by-nc';
   /** Private notes (D-87): must never leak. */
   notes?: string;
 }
@@ -114,6 +116,8 @@ export const SEED_ITEMS: SeedItem[] = [
     postedAt: '2026-01-03T12:00:00.000Z',
     photos: [2],
     videos: [{ alt: 'Campo del Cielo fragment on a scale' }],
+    // A Creative Commons licence, so the item page links it (RGT-03/04).
+    license: 'cc-by-nc',
     status: 'public',
   },
   {

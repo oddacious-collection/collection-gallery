@@ -154,6 +154,21 @@ test.describe('not found (PUB-15) and redirects', () => {
       expect(await res.text(), url).toBe(body);
       expectSecurityHeaders(res, 'public');
     }
+    // M5: embeds (PUB-13) and the slideshow (PUB-11) of anything non-public
+    // are the same 404. Embed headers depend on the path alone (framing is
+    // allowed under /embed/), so only the status and body are compared.
+    for (const url of [
+      ...HIDDEN_SLUGS.map((s) => `/embed/item/${s}`),
+      '/embed/item/no-such-item',
+      '/embed/category/sentinel-hidden-category',
+      '/slideshow?in=sentinel-hidden-category',
+      '/slideshow?in=no-such-category',
+    ]) {
+      const res = await request.get(`${PUBLIC}${url}`);
+      expect(res.status(), url).toBe(404);
+      expect(await res.text(), url).toBe(body);
+      expectNoCookies(res);
+    }
   });
 
   test('an old slug answers 301 to the current one, keeping the list', async ({ request }) => {
@@ -322,6 +337,68 @@ test.describe('item page and feed (PUB-04, PUB-05)', () => {
       'href',
       `${PUBLIC}/item/seymchan-pallasite-slice`,
     );
+  });
+});
+
+test.describe('rights (RGT-03, RGT-04, RGT-07)', () => {
+  test('the credit line names the licence, linked when it has a licence page', async ({ page }) => {
+    await page.goto(`${PUBLIC}/item/campo-del-cielo-fragment`);
+    // The page's own item is the first article; the feed may add neighbours.
+    const credit = page.locator('article').first().locator('.item-license');
+    await expect(credit).toContainText('Photos © 2026 Oddacious · CC BY-NC 4.0');
+    await expect(credit.locator('a[rel="license"]')).toHaveAttribute(
+      'href',
+      'https://creativecommons.org/licenses/by-nc/4.0/',
+    );
+    // The site default (D-99) has no licence page: named, not linked.
+    await page.goto(`${PUBLIC}/item/first-edition-dune`);
+    const arr = page.locator('article').first().locator('.item-license');
+    await expect(arr).toContainText('Photo © 2026 Oddacious · All rights reserved');
+    await expect(arr.locator('a[rel="license"]')).toHaveCount(0);
+    await expect(page.locator('.site-footer')).toContainText(
+      `© ${new Date().getFullYear()} Oddacious. All rights reserved unless otherwise noted.`,
+    );
+  });
+
+  test('structured data carries each photo’s own licence', async ({ page }) => {
+    await page.goto(`${PUBLIC}/item/campo-del-cielo-fragment`);
+    const blocks = await page
+      .locator('script[type="application/ld+json"]')
+      .evaluateAll((els) => els.map((e) => e.textContent ?? ''));
+    const text = blocks.join('\n');
+    expect(text).toContain('https://creativecommons.org/licenses/by-nc/4.0/');
+  });
+
+  test('photos are never protected against saving: no right-click or drag blocking', async ({
+    page,
+  }) => {
+    for (const url of [
+      '/item/seymchan-pallasite-slice',
+      '/item/seymchan-pallasite-slice/photo/1',
+    ]) {
+      await page.goto(`${PUBLIC}${url}`);
+      const img = page.locator('main img').first();
+      await expect(img).toBeVisible();
+      const blocked = await img.evaluate((el) => {
+        const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+        const drag = new DragEvent('dragstart', { bubbles: true, cancelable: true });
+        el.dispatchEvent(menu);
+        el.dispatchEvent(drag);
+        const style = getComputedStyle(el);
+        return {
+          menu: menu.defaultPrevented,
+          drag: drag.defaultPrevented,
+          draggable: el.getAttribute('draggable'),
+          pointer: style.pointerEvents,
+          callout: style.getPropertyValue('-webkit-touch-callout'),
+        };
+      });
+      expect(blocked.menu, url).toBe(false);
+      expect(blocked.drag, url).toBe(false);
+      expect(blocked.draggable, url).not.toBe('false');
+      expect(blocked.pointer, url).not.toBe('none');
+      expect(blocked.callout, url).not.toBe('none');
+    }
   });
 });
 

@@ -9,6 +9,8 @@
 - **Surprise me**: jump to a random item from the list they're on, then **Another surprise**, without repeats until they've seen them all.
 - **Play slideshow**: every photo and video of the list they're on, full screen, moving on by itself (the speed is in [Settings](settings.md); videos play to the end), with Pause, Previous and Next.
 - Open an item: photos and videos, description, posted date, categories, tags, public fields, and the licence and credit line under the photos.
+- **Ask to use this photo** (under each photo and on its full-size view), or send you a message: both through the contact form, when it's switched on in [Settings](settings.md). What arrives is described in [Messages](messages.md).
+- Read your **About**, **Using my photos** and **Privacy** pages, linked at the bottom of every page ([Pages](pages.md)).
 
 Filters, views and surprises are all in the page's address, so a visitor can share exactly what they're looking at.
 
@@ -34,6 +36,7 @@ Nothing private is ever sent to a visitor's browser, so it can't be found by loo
 - drafts, private items, wishlist items and the trash;
 - purchase price and date, notes, "open to parting", private fields, retired fields and values that no longer apply;
 - your original photos (only the prepared public copies), and any photo of a hidden item;
+- messages sent through the contact form, and who sent them;
 - the admin.
 
 An automatic privacy test plants marked "secret" values everywhere and checks every public page, search and photo address for them before any update goes live.

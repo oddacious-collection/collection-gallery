@@ -216,6 +216,10 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     if (seen.has(key)) return;
     seen.add(key);
     queue.push(key);
+    // Embeds (PUB-13) aren't linked from the site, so every item and
+    // category page found brings its embed along.
+    const embed = /^\/(item|category)\/[^/]+$/.exec(url.pathname);
+    if (embed) enqueue(`/embed${url.pathname}`);
   };
 
   // The reference "not found" every hidden thing must match exactly.
