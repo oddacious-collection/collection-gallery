@@ -519,8 +519,13 @@ test.describe('surprise me and shuffle (PUB-09/10, D-83)', () => {
     const refused = answers.find((r) => r.status() === 429);
     expect(refused).toBeDefined();
     if (!refused) return;
-    // Nothing says how long, how many, or which limit.
-    expect(await refused.text()).toBe('Too many surprises right now. Please try again later.');
+    // The site's own page (not bare text), and nothing says how long, how
+    // many, or which limit.
+    expect(refused.headers()['content-type']).toContain('text/html');
+    const page = await refused.text();
+    expect(page).toContain('Too many surprises right now. Please try again later.');
+    expect(page).toContain('href="/items"');
+    expect(page).not.toMatch(/\d+\s*(seconds?|minutes?|hours?)\b/i);
     expect(refused.headers()['retry-after']).toBeUndefined();
     expect(refused.headers()['cache-control']).toBe('no-store');
     expectNoCookies(refused);
@@ -553,6 +558,26 @@ test.describe('surprise me and shuffle (PUB-09/10, D-83)', () => {
     // The same code gives the same order (a reload, a shared link).
     const again = await shuffleGet(request, `${PUBLIC}/shuffle/${code}?n=2`);
     expect(new URL(again.headers()['location'] ?? '', PUBLIC).pathname).toBe(`/item/${picks[1]}`);
+  });
+
+  test('with JavaScript, Surprise me opens an item, and when limited the visitor stays put with a notice', async ({
+    page,
+    request,
+  }) => {
+    await page.goto(`${PUBLIC}/`);
+    await page.locator('a[data-surprise]').first().click();
+    await page.waitForURL(/\/item\/[^?]+\?.*shuffle=/);
+
+    // Use up this visitor's surprises, then try again from the item page.
+    await page.goto(`${PUBLIC}/`);
+    for (let i = 0; i < 6; i++) await request.get(`${PUBLIC}/shuffle`, { maxRedirects: 0 });
+    const before = page.url();
+    await page.locator('a[data-surprise]').first().click();
+    const notice = page.locator('.surprise-notice');
+    await expect(notice).toHaveText('Too many surprises right now. Please try again later.');
+    await expect(notice).toHaveAttribute('role', 'status');
+    expect(page.url()).toBe(before);
+    await expect(page.locator('.spin')).toHaveCount(0);
   });
 
   test('a shuffled item offers another surprise of the same shuffle', async ({ page }) => {

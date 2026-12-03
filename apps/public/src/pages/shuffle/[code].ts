@@ -11,17 +11,14 @@ import { env } from 'cloudflare:workers';
 import { SHUFFLE_CODE, shufflePick } from '@cg/core/public';
 import { visitorAllowed } from '../../lib/visitor-limiter.ts';
 import { contextFromUrl, contextQuery, listScope, scopeQuery } from '../../lib/context.ts';
+import { surpriseGo, surpriseLimited } from '../../lib/surprise.ts';
 
-export const GET: APIRoute = async ({ params, request, url }) => {
+export const GET: APIRoute = async (context) => {
+  const { params, request, url } = context;
   const code = String(params['code'] ?? '');
   const headers = { 'cache-control': 'no-store' };
   if (!SHUFFLE_CODE.test(code)) return new Response(null, { status: 404, headers });
-  if (!(await visitorAllowed(request, 'shuffle'))) {
-    return new Response('Too many surprises right now. Please try again later.', {
-      status: 429,
-      headers, // no Retry-After (D-103)
-    });
-  }
+  if (!(await visitorAllowed(request, 'shuffle'))) return surpriseLimited(context);
   const scope = contextFromUrl(url);
   const n = Math.min(
     Math.max(Number.parseInt(url.searchParams.get('n') ?? '1', 10) || 1, 1),
@@ -31,11 +28,8 @@ export const GET: APIRoute = async ({ params, request, url }) => {
   if (!slug) {
     // An empty list: back to where the visitor came from.
     const list = scopeQuery(scope);
-    return new Response(null, { status: 302, headers: { ...headers, location: `/items${list}` } });
+    return surpriseGo(request, `/items${list}`);
   }
   const ctx = contextQuery({ ...listScope(scope), shuffle: { code, n } });
-  return new Response(null, {
-    status: 302,
-    headers: { ...headers, location: `/item/${encodeURIComponent(slug)}${ctx}` },
-  });
+  return surpriseGo(request, `/item/${encodeURIComponent(slug)}${ctx}`);
 };

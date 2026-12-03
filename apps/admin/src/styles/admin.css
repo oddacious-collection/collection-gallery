@@ -1098,6 +1098,17 @@ a.button-link:hover {
   margin: 0.5rem 0;
   padding: 0;
 }
+.isbn-found li {
+  display: grid;
+  grid-template-columns: auto 6rem 1fr;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  margin-bottom: 0.4rem;
+}
+.isbn-found li .hint {
+  grid-column: 3;
+  margin: 0;
+}
 
 /* The photos chosen for a permission grant (ADM-17). */
 .grant-photos {

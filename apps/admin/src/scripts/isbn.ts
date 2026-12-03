@@ -1,7 +1,8 @@
 /**
  * The item editor's ISBN lookup (ADM-14): asks the admin Worker (which asks
- * Open Library), shows what was found as ticked choices, and fills in only
- * what the owner keeps ticked. Built with DOM calls and textContent only
+ * Open Library), shows what was found as ticked, editable choices (Open
+ * Library is sometimes wrong, e.g. the author), and fills in only what the
+ * owner keeps ticked, as corrected. Built with DOM calls and textContent only
  * (Trusted Types; the text comes from another site).
  */
 
@@ -93,20 +94,38 @@ for (const box of document.querySelectorAll<HTMLElement>('[data-isbn]')) {
       label: string;
       value: string | string[];
     }>;
-    add(result, el('p', 'Open Library has this. Untick anything you don’t want:'));
+    add(
+      result,
+      el(
+        'p',
+        'Open Library has this. Correct anything that’s wrong, and untick anything you don’t want:',
+      ),
+    );
     const list = el('ul', '', { class: 'isbn-found' });
-    const boxes: Array<{ key: keyof Found; check: HTMLInputElement; value: string | string[] }> =
-      [];
+    const boxes: Array<{ key: keyof Found; check: HTMLInputElement; input: HTMLInputElement }> = [];
     for (const c of choices) {
       const li = el('li');
-      const label = el('label', '', { class: 'inline' });
-      const check = el('input', '', { type: 'checkbox' });
+      const id = `isbn-${c.key}-${itemId}`;
+      const check = el('input', '', {
+        type: 'checkbox',
+        'aria-label': `Fill in ${c.label}`,
+      });
       check.checked = true;
-      const shown = Array.isArray(c.value) ? c.value.join('; ') : c.value;
-      add(label, check, ` ${c.label}: ${shown}`);
-      add(li, label);
+      const label = el('label', c.label, { for: id });
+      const field = el('input', '', {
+        id,
+        type: 'text',
+        autocomplete: 'off',
+        maxlength: c.key === 'year' ? '4' : c.key === 'isbn' ? '20' : '500',
+        ...(c.key === 'year' ? { inputmode: 'numeric' } : {}),
+      });
+      field.value = Array.isArray(c.value) ? c.value.join('; ') : c.value;
+      add(li, check, label, field);
+      if (c.key === 'authors') {
+        add(li, el('span', 'Several? Separate them with ;', { class: 'hint' }));
+      }
       add(list, li);
-      boxes.push({ key: c.key, check, value: c.value });
+      boxes.push({ key: c.key, check, input: field });
     }
     add(result, list);
 
@@ -138,11 +157,30 @@ for (const box of document.querySelectorAll<HTMLElement>('[data-isbn]')) {
       let any = false;
       for (const b of boxes) {
         if (!b.check.checked) continue;
-        body[b.key] = b.value;
+        const text = b.input.value.trim();
+        if (b.key === 'authors') {
+          const names = text
+            .split(';')
+            .map((n) => n.trim())
+            .filter((n) => n !== '');
+          if (names.length === 0) continue;
+          body[b.key] = names;
+        } else {
+          if (text === '') continue;
+          if (b.key === 'year' && !/^\d{4}$/.test(text)) {
+            say('The year needs four digits, like 1973.', false);
+            b.input.focus();
+            return;
+          }
+          body[b.key] = text;
+        }
         any = true;
       }
       if (!any) {
-        say('Nothing is ticked, so there is nothing to fill in.', false);
+        say(
+          'Nothing is ticked (or everything ticked is empty), so there is nothing to fill in.',
+          false,
+        );
         return;
       }
       void (async () => {

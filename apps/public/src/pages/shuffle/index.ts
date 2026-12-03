@@ -8,21 +8,12 @@ import type { APIRoute } from 'astro';
 import { newShuffleCode } from '@cg/core/public';
 import { visitorAllowed } from '../../lib/visitor-limiter.ts';
 import { contextFromUrl, scopeQuery } from '../../lib/context.ts';
+import { surpriseGo, surpriseLimited } from '../../lib/surprise.ts';
 
-export const GET: APIRoute = async ({ request, url }) => {
-  if (!(await visitorAllowed(request, 'shuffle'))) {
-    return new Response('Too many surprises right now. Please try again later.', {
-      status: 429,
-      headers: { 'cache-control': 'no-store' }, // no Retry-After (D-103)
-    });
-  }
+export const GET: APIRoute = async (context) => {
+  const { request, url } = context;
+  if (!(await visitorAllowed(request, 'shuffle'))) return surpriseLimited(context);
   const scope = scopeQuery(contextFromUrl(url));
   const sep = scope ? '&' : '?';
-  return new Response(null, {
-    status: 302,
-    headers: {
-      location: `/shuffle/${newShuffleCode()}${scope}${sep}n=1`,
-      'cache-control': 'no-store',
-    },
-  });
+  return surpriseGo(request, `/shuffle/${newShuffleCode()}${scope}${sep}n=1`);
 };

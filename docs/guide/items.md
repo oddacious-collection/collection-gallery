@@ -47,7 +47,7 @@ Each entry has **Edit** and **Delete**. A deleted valuation or provenance event 
 
 ## Looking up a book by ISBN
 
-For a book, open **Look up a book by ISBN** (above Fields), type the ISBN from the back cover or the copyright page (10 or 13 digits, with or without hyphens; on an iPhone the camera's Live Text can copy it), and press **Look up**. The site asks Open Library (openlibrary.org, a free public catalogue) and shows the title, authors, publisher and year it found. Untick anything you don't want, choose which category the book fields belong on (a category called Books comes first), and press **Fill in**.
+For a book, open **Look up a book by ISBN** (above Fields), type the ISBN from the back cover or the copyright page (10 or 13 digits, with or without hyphens; on an iPhone the camera's Live Text can copy it), and press **Look up**. The site asks Open Library (openlibrary.org, a free public catalogue) and shows the title, authors, publisher and year it found. Open Library is sometimes wrong, especially for older books (an author linked to the wrong person, say), so check it: correct anything in its box, untick anything you don't want (several authors are separated with a semicolon), choose which category the book fields belong on (a category called Books comes first), and press **Fill in**.
 
 - The first time, this makes four **public** fields, **Authors** (several values), **Publisher**, **Year** and **ISBN**, and adds them to that category, so every book under it gets them. Later lookups reuse them. You can rename them or make them private on the [Fields](fields.md) page.
 - Covers are never added: they belong to their publishers. Photograph your own copy instead.

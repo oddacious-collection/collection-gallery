@@ -1,12 +1,18 @@
 /**
- * The "Surprise me" spin (PUB-09, D-83): a half-second flicker through a few
- * covers already on the page, then the link is followed. Skipped when the
- * visitor's device asks for reduced motion, and without JavaScript the link
- * simply works. Same-origin images only; no storage, no cookies.
+ * "Surprise me" (PUB-09, D-83). The script first asks the site where the
+ * surprise is (following the shuffle's own steps, `lib/surprise.ts`). If the
+ * visitor is limited, they stay on the page they're looking at and a short
+ * notice says to try again later (owner's request, 2026-12-03: no bare page).
+ * Otherwise a half-second flicker through a few covers already on the page
+ * (skipped when the device asks for reduced motion), then the item opens.
+ * Without JavaScript, or opening in a new tab, the link simply works.
+ * Same-origin requests and images only; no storage, no cookies.
  */
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const SPIN_MS = 500;
 const STEP_MS = 80;
+const NOTICE_MS = 6000;
+const LIMITED_TEXT = 'Too many surprises right now. Please try again later.';
 
 function covers(): string[] {
   const seen = new Set<string>();
@@ -17,14 +23,52 @@ function covers(): string[] {
   return [...seen];
 }
 
-document.addEventListener('click', (e) => {
-  const link = e.target instanceof Element ? e.target.closest('a[data-surprise]') : null;
-  if (!(link instanceof HTMLAnchorElement)) return;
-  if (reduceMotion || e.defaultPrevented || e.button !== 0) return;
-  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+type Answer = { go: string } | { limited: true } | { fallback: true };
+
+/** Where the surprise is, following /shuffle → /shuffle/{code} → the item. */
+async function ask(href: string): Promise<Answer> {
+  let url = href;
+  for (let hop = 0; hop < 3; hop++) {
+    const res = await fetch(url, {
+      headers: { 'x-cg-surprise': '1' },
+      credentials: 'omit',
+      cache: 'no-store',
+    });
+    if (res.status === 429) return { limited: true };
+    if (!res.ok) return { fallback: true };
+    const data = (await res.json().catch(() => null)) as { location?: unknown } | null;
+    const next = typeof data?.location === 'string' ? data.location : '';
+    // Only a path on this site.
+    if (!next.startsWith('/') || next.startsWith('//')) return { fallback: true };
+    if (!next.startsWith('/shuffle/')) return { go: next };
+    url = next;
+  }
+  return { fallback: true };
+}
+
+let noticeTimer = 0;
+function showLimited(): void {
+  let box = document.querySelector<HTMLElement>('.surprise-notice');
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'surprise-notice';
+    box.setAttribute('role', 'status');
+    document.body.appendChild(box);
+  }
+  box.textContent = LIMITED_TEXT;
+  box.hidden = false;
+  window.clearTimeout(noticeTimer);
+  noticeTimer = window.setTimeout(() => {
+    if (box) box.hidden = true;
+  }, NOTICE_MS);
+}
+
+function spinThenGo(to: string): void {
   const srcs = covers();
-  if (srcs.length < 2) return;
-  e.preventDefault();
+  if (reduceMotion || srcs.length < 2) {
+    window.location.assign(to);
+    return;
+  }
   const spin = document.createElement('div');
   spin.className = 'spin';
   spin.setAttribute('role', 'status');
@@ -40,6 +84,39 @@ document.addEventListener('click', (e) => {
   }, STEP_MS);
   window.setTimeout(() => {
     window.clearInterval(timer);
-    window.location.assign(link.href);
+    window.location.assign(to);
   }, SPIN_MS);
+}
+
+let busy = false;
+document.addEventListener('click', (e) => {
+  const link = e.target instanceof Element ? e.target.closest('a[data-surprise]') : null;
+  if (!(link instanceof HTMLAnchorElement)) return;
+  if (e.defaultPrevented || e.button !== 0) return;
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  if (busy) return;
+  busy = true;
+  link.setAttribute('aria-busy', 'true');
+  void ask(link.href)
+    .catch((): Answer => ({ fallback: true }))
+    .then((answer) => {
+      if ('limited' in answer) showLimited();
+      else if ('go' in answer) {
+        spinThenGo(answer.go);
+        return;
+      } else window.location.assign(link.href);
+      busy = false;
+      link.removeAttribute('aria-busy');
+    });
+});
+
+// Back to this page from the item (the browser's back/forward cache): ready
+// for another surprise, no spinner left over.
+window.addEventListener('pageshow', () => {
+  busy = false;
+  for (const el of Array.from(document.querySelectorAll('.spin'))) el.remove();
+  for (const el of Array.from(document.querySelectorAll('a[data-surprise][aria-busy]'))) {
+    el.removeAttribute('aria-busy');
+  }
 });
