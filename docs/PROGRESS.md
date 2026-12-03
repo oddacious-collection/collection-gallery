@@ -203,6 +203,7 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 4. From a message: **Grant permission**, then withdraw and reinstate it on **Grants**.
 
    **Done 2026-12-03:** steps 1, 3 (collector records, ISBN), 4 (grants), 5 (Lift limit) and 6 (Privacy page, now the legal minimum, D-109). Left: step 2, the Dashboard on 2026-12-04 (counts are daily), then M6 sign-off.
+
 5. Press **Surprise me** many times quickly until it says to try again later; find yourself on **Security** and **Lift limit**.
 6. Read the Privacy page (Restore the default first if needed) and tell me anything that's unclear or wrong.
 
