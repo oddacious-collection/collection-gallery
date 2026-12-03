@@ -70,11 +70,13 @@
 **Deviations:**
 
 - The external-website embed check is deferred to M7 (owner agreed): staging's Access sign-in can't reach a page framed by another site. Met meanwhile by the automated test with a real second origin.
-- CON-03's "3 an hour per visitor" is 2 a minute per visitor plus a daily cap (D-101); the hourly limit needs per-visitor memory and returns with the security log (D-98).
+- CON-03's "3 an hour per visitor" became a back-off per visitor on every message (D-103, below), and past 30 a day only the emails pause.
 - The admin inbox is read-and-delete; replies from the site and the grants log are M6 (D-96).
 - Deploys ran from the owner's computer (D-76); CodeQL, gitleaks and ZAP run on the first CI build after GitHub returns.
 
 **Owner exit test:** passed 2026-12-02: Rich Results Test valid (Image metadata, Breadcrumbs); the staging embed opens directly; contact message, photo request and the burst limit all worked, with the emails.
+
+**Follow-up after the exit test (2026-12-02, D-103, owner request):** the contact form slows each visitor down on its own: two messages a day free, then each further one waits twice as long (1 minute, 2, 4 … up to a day); an IPv6 visitor counts by its /64 network. Every attempt, sent or refused, is a security event (D-98's 12-month tier, brought forward for the contact form only; migration 0016 `security_events`), and the back-off reads its counts from those events. New admin **Security** page: "Limited right now" (who, until when, why) with **Lift limit**, and every attempt, newest first, or one visitor's. Past 30 a day only the emails pause (one notice); nobody is refused because of someone else (a far ceiling of 1,000 a day stays against floods). Visitors are never told how long they must wait or what the limits are: every limit answers the same "try again later" (owner's rule). Kept out of backups and the archive, deleted after 12 months, on the Privacy page (its "IP never stored" line corrected). M6's metrics get a rate-limit panel. Tests: 8 more in `contact.test.ts` (visitor key, schedule, one visitor not slowing another, who and why recorded, burst noted once a minute, Limited right now and Lift limit, 12-month deletion, never exported); the leak suite plants a security-log sentinel. Checked by hand on the local admin (list, history, Lift limit, phone width).
 
 **Still for the owner:** pick the site name and write the About text if not done yet (O-09); if you saved your own "Using my photos" text before D-102, its "ask first" link still opens the plain contact form. At M7 on the production domain: Disallow AI Training (O-06), Search Console and Bing (O-07), a Turnstile hostname for the real domain, the external embed check. **Next:** sign-off, then the M6 kickoff.
 
@@ -98,7 +100,7 @@
 
 ### Owner requests (2026-12-01, night): metrics and security logging
 
-**Metrics → M6** (already planned there as ANL-01–06: views, likes, geography, dashboard). Added to M6's list: views per item and per category, likes, use of features (Surprise me, shuffle, slideshow, filters, search, embeds, "Request to use this photo"), plus anything the owner adds later. Proposed extras: top referrer hosts, searches that found nothing (to see what people look for), 404s, and the share of visits from search engines (D-93). All aggregate, no cookies (INV-3), as ANL already requires.
+**Metrics → M6** (already planned there as ANL-01–06: views, likes, geography, dashboard). Added to M6's list: views per item and per category, likes, use of features (Surprise me, shuffle, slideshow, filters, search, embeds, "Request to use this photo"), plus anything the owner adds later. **Rate-limit panel** (owner, 2026-12-02, D-103): who is rate-limited right now, for how long, and why, with Lift limit; it takes over the "Limited right now" list on the admin Security page. Proposed extras: top referrer hosts, searches that found nothing (to see what people look for), 404s, and the share of visits from search engines (D-93). All aggregate, no cookies (INV-3), as ANL already requires.
 
 **Security logs with IP addresses: decided 2026-12-02 (D-98; INV-3 amended): every-request detail 90 days, security events 12 months; designed and built with the telemetry (M6/M7).** Original proposal, kept for the record: The owner wants detailed logs to build abuse detections on, including IP addresses, for security only: never for marketing or sale (GDPR recital 49 recognises network and information security as a legitimate interest). Today invariant 3 and PRV-03/PRV-04 say raw IPs are never stored. Proposal for the owner to confirm (then recorded in §13, with the invariant amended):
 

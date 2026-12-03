@@ -12,6 +12,7 @@ import {
   createAdminPipeline,
   purgeExpiredTagTrash,
   purgeOldMessages,
+  purgeOldSecurityEvents,
   purgeExpiredTrash,
   purgeRemovedInbox,
   purgeRemovedMedia,
@@ -35,6 +36,8 @@ const scheduled: ExportedHandlerScheduledHandler<Env> = async (_controller, env,
       await purgeExpiredTagTrash(env.DB);
       // Contact messages older than 180 days, unless linked to a grant (CON-06).
       await purgeOldMessages(env.DB);
+      // Security events older than 12 months (D-98, D-103).
+      await purgeOldSecurityEvents(env.DB);
     })(),
   );
 };

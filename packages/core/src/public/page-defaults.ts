@@ -56,19 +56,21 @@ Under Creative Commons 4.0 licences, I can ask for my name to be removed from an
 - **No cookies.** The site sets none, and stores nothing in your browser.
 - **No tracking and no advertising.** There are no analytics services, social-media buttons, fonts or scripts from other companies.
 - **No accounts.** You can't sign up, and nothing you do here is tied to you.
-- **Your IP address is never stored** by this site.
+- **Your IP address isn't stored** by this site, except when you use the contact form (below).
 
 ## Hosting
 
-The site runs on Cloudflare, which carries every request to it. Cloudflare processes technical information such as IP addresses to deliver the site and protect it from attacks, under its own privacy policy. This site doesn't receive or keep those details.
+The site runs on Cloudflare, which carries every request to it. Cloudflare processes technical information such as IP addresses to deliver the site and protect it from attacks, under its own privacy policy. This site doesn't keep those details, except as described under the contact form.
 
-Backups of the site's own content (photos and text) are kept with Backblaze. They contain nothing about visitors.
+Backups of the site's own content (photos and text) are kept with Backblaze. They contain nothing about visitors except contact messages themselves.
 
 ## The contact form
 
 If you send a message or a request to use a photo, the site keeps what you wrote (your name, email address and message) so the owner can read and answer it. It is deleted after 180 days, unless it becomes a record of a permission given. It is never published, shared or used for anything else, and nothing is sent to your address unless the owner replies.
 
 To keep out spam, the contact page (and only that page) uses **Cloudflare Turnstile**, which checks that a real browser is sending the form. Cloudflare processes technical details for that check under its own privacy policy and says it doesn't use them for advertising. Turnstile sets no cookies on this site.
+
+Also to stop spam and abuse, each time the form is sent, whether the message goes through or not, the site keeps a short security note: the time, your IP address and the country and network it belongs to, your browser's name, the name and email address you typed, and what happened. It is used only to protect the form, for example to slow down someone who sends a lot of messages. Only the owner can see it, it is left out of backups, and it is deleted after 12 months.
 
 ## Do Not Track and Global Privacy Control
 

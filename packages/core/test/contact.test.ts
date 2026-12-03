@@ -8,6 +8,8 @@ import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { createItem, setItemCategories, setItemStatus } from '../src/admin/items.ts';
 import { deleteMessage, listMessages, purgeOldMessages } from '../src/admin/messages.ts';
+import { liftLimit, limitedNow, purgeOldSecurityEvents } from '../src/admin/security.ts';
+import { exportableTables } from '../src/backup/export.ts';
 import {
   DAILY_NOTIFY,
   defang,
@@ -16,13 +18,31 @@ import {
   handleContact,
   headerSafe,
   parsePhotoLink,
+  recordBurst,
   verifyTurnstile,
   type ContactEnv,
+  type Visitor,
 } from '../src/public/contact.ts';
+import { SECURITY_RETENTION_DAYS, visitorOf, waitAfter } from '../src/contact-backoff.ts';
 import { randomKey } from '../src/ids.ts';
 import { ACTOR, count, insertCategory, insertMedia } from './db-helpers.ts';
 
 const SECRET = 'test-turnstile-secret';
+/** A new visitor each time (D-103's back-off counts per visitor), unless a test reuses one. */
+let visitors = 0;
+function someone(ip?: string): Visitor {
+  const k = ++visitors;
+  const addr = ip ?? `10.${(k >> 16) & 255}.${(k >> 8) & 255}.${k & 255}`;
+  return {
+    ip: addr,
+    visitor: visitorOf(addr),
+    country: 'NZ',
+    asn: 64500,
+    asOrg: 'Example Net',
+    userAgent: 'test',
+    rayId: 'ray',
+  };
+}
 const pass = async () => new Response(JSON.stringify({ success: true }));
 const fail = async () => new Response(JSON.stringify({ success: false }));
 /** A pass earned on gallery.example (for tests that give the site's hostname). */
@@ -147,6 +167,7 @@ describe('handling a submission', () => {
     const { e, sent } = fakeEnv();
     const now = new Date();
     const out = await handleContact(e, await form({}, now), {
+      visitor: someone(),
       now,
       fetcher: pass,
       siteName: 'Site',
@@ -165,10 +186,15 @@ describe('handling a submission', () => {
     const { e, sent } = fakeEnv();
     const now = new Date();
     expect(
-      await handleContact(e, await form({ website: 'spam.example' }, now), { now, fetcher: pass }),
+      await handleContact(e, await form({ website: 'spam.example' }, now), {
+        visitor: someone(),
+        now,
+        fetcher: pass,
+      }),
     ).toEqual({ ok: false, reason: 'bot' });
     expect(
       await handleContact(e, await form({ t: await formTimeToken(SECRET, now) }, now), {
+        visitor: someone(),
         now,
         fetcher: pass,
       }),
@@ -177,15 +203,18 @@ describe('handling a submission', () => {
       await handleContact(
         e,
         await form({ t: await formTimeToken(SECRET, new Date(now.getTime() - 3 * 3600_000)) }, now),
-        { now, fetcher: pass },
+        { visitor: someone(), now, fetcher: pass },
       ),
     ).toEqual({ ok: false, reason: 'expired' });
-    expect(await handleContact(e, await form({}, now), { now, fetcher: fail })).toEqual({
+    expect(
+      await handleContact(e, await form({}, now), { visitor: someone(), now, fetcher: fail }),
+    ).toEqual({
       ok: false,
       reason: 'bot',
     });
     expect(
       await handleContact(e, await form({ 'cf-turnstile-response': '' }, now), {
+        visitor: someone(),
         now,
         fetcher: pass,
       }),
@@ -197,6 +226,7 @@ describe('handling a submission', () => {
     const { e } = fakeEnv();
     const now = new Date();
     const out = await handleContact(e, await form({ email: 'not-an-address', message: '' }, now), {
+      visitor: someone(),
       now,
       fetcher: pass,
     });
@@ -214,7 +244,7 @@ describe('handling a submission', () => {
         { about: 'message', item: pub.slug, intendedUse: 'a book', email: 'plain@example.net' },
         now,
       ),
-      { now, fetcher: pass },
+      { visitor: someone(), now, fetcher: pass },
     );
     expect(out.ok).toBe(true);
     expect(await asked('plain@example.net')).toEqual([
@@ -224,6 +254,7 @@ describe('handling a submission', () => {
     expect(String(sent[0]?.['text'])).not.toContain('a book');
     // A message needs its text.
     const empty = await handleContact(e, await form({ about: 'message', message: '' }, now), {
+      visitor: someone(),
       now,
       fetcher: pass,
     });
@@ -241,7 +272,7 @@ describe('handling a submission', () => {
         email: 'photos@example.net',
         photos: ['3', '1', 'x', '99', '1'],
       },
-      { now, fetcher: pass, origin: 'https://gallery.example' },
+      { visitor: someone(), now, fetcher: pass, origin: 'https://gallery.example' },
     );
     expect(out.ok).toBe(true);
     const rows = await asked('photos@example.net');
@@ -273,7 +304,11 @@ describe('handling a submission', () => {
     const one = await publicItemWithPhotos('One photo item', 1);
     const priv = await createItem(env.DB, { title: 'Contact private item' }, ACTOR);
     const ask = (fields: Record<string, unknown>) =>
-      handleContact(e, { ...fields }, { now, fetcher: passHere, hostname: 'gallery.example' });
+      handleContact(
+        e,
+        { ...fields },
+        { visitor: someone(), now, fetcher: passHere, hostname: 'gallery.example' },
+      );
 
     const none = await ask(await form({ about: 'photo', intendedUse: 'x' }, now));
     expect(none.ok === false && none.reason === 'invalid' && none.issues[0]).toMatch(
@@ -316,6 +351,7 @@ describe('handling a submission', () => {
     const many = await publicItemWithPhotos('Linked photo item', 3);
     const ask = async (photoLink: string, email: string) =>
       handleContact(e, await form({ about: 'photo', photoLink, intendedUse: 'x', email }, now), {
+        visitor: someone(),
         now,
         fetcher: passHere,
         hostname: 'gallery.example',
@@ -334,7 +370,7 @@ describe('handling a submission', () => {
     ]);
   });
 
-  it('stops emailing the owner past the daily limit, but keeps the messages', async () => {
+  it('past the daily limit only the emails pause: one notice, and nobody is refused (D-103)', async () => {
     const { e, sent } = fakeEnv();
     const day = new Date('2030-03-03T12:00:00.000Z');
     for (let i = 0; i < DAILY_NOTIFY; i++) {
@@ -345,11 +381,28 @@ describe('handling a submission', () => {
         .run();
     }
     const out = await handleContact(e, await form({ email: 'late@example.net' }, day), {
+      visitor: someone(),
       now: day,
       fetcher: pass,
     });
     expect(out).toEqual({ ok: true, stored: true, notified: false });
-    expect(sent).toHaveLength(0);
+    // One notice that the emails have paused, not the message itself.
+    expect(sent).toHaveLength(1);
+    expect(String(sent[0]?.['subject'])).toBe(
+      `Contact form: more than ${DAILY_NOTIFY} messages today`,
+    );
+    // The next message from someone else is still accepted, quietly.
+    const next = await handleContact(e, await form({ email: 'later@example.net' }, day), {
+      visitor: someone(),
+      now: day,
+      fetcher: pass,
+    });
+    expect(next).toEqual({ ok: true, stored: true, notified: false });
+    expect(sent).toHaveLength(1);
+    const events = await env.DB.prepare(
+      "SELECT reason FROM security_events WHERE result = 'sent' AND email LIKE 'late%@example.net'",
+    ).all<{ reason: string }>();
+    expect(events.results.map((r) => r.reason)).toEqual(['email_paused', 'email_paused']);
   });
 });
 
@@ -366,7 +419,11 @@ describe('the inbox (CON-06)', () => {
 
     const { e } = fakeEnv();
     const now = new Date();
-    await handleContact(e, await form({ email: 'gone@example.net' }, now), { now, fetcher: pass });
+    await handleContact(e, await form({ email: 'gone@example.net' }, now), {
+      visitor: someone(),
+      now,
+      fetcher: pass,
+    });
     const m = (await listMessages(env.DB)).find((x) => x.email === 'gone@example.net');
     await deleteMessage(env.DB, m?.id ?? '', ACTOR);
     expect(await count('permission_requests', "email = 'gone@example.net'")).toBe(0);
@@ -403,11 +460,168 @@ describe('the inbox (CON-06)', () => {
     const { e, sent } = fakeEnv();
     const now = new Date();
     const out = await handleContact(e, await form({ email: 'elsewhere@example.net' }, now), {
+      visitor: someone(),
       now,
       fetcher: answer('other.example'),
       hostname: 'gallery.example',
     });
     expect(out).toEqual({ ok: false, reason: 'bot' });
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe('back-off per visitor and the security log (D-103)', () => {
+  const at = (base: Date, ms: number) => new Date(base.getTime() + ms);
+  const MIN = 60_000;
+
+  it('counts IPv4 addresses as they are and IPv6 addresses by their /64 network', () => {
+    expect(visitorOf('192.0.2.7')).toBe('192.0.2.7');
+    expect(visitorOf('2001:db8:1:2::5')).toBe('2001:0db8:0001:0002::/64');
+    expect(visitorOf('2001:0db8:0001:0002:aaaa:bbbb:cccc:dddd')).toBe('2001:0db8:0001:0002::/64');
+    expect(visitorOf('2001:db8:1:3::5')).not.toBe(visitorOf('2001:db8:1:2::5'));
+    expect(visitorOf('::ffff:192.0.2.9')).toBe('192.0.2.9');
+    expect(visitorOf('::1')).toBe('0000:0000:0000:0000::/64');
+  });
+
+  it('two messages free, then each waits twice as long, up to a day', () => {
+    expect([0, 1, 2, 3, 4, 5].map(waitAfter)).toEqual([0, 0, MIN, 2 * MIN, 4 * MIN, 8 * MIN]);
+    expect(waitAfter(30)).toBe(24 * 3600_000);
+  });
+
+  it('slows one visitor without slowing anyone else, and records who and why', async () => {
+    const { e } = fakeEnv();
+    const t0 = new Date('2031-05-05T10:00:00.000Z');
+    const me = someone('203.0.113.50');
+    const send = async (now: Date, who: Visitor = me) =>
+      handleContact(e, await form({ email: 'busy@example.net' }, now), {
+        visitor: who,
+        now,
+        fetcher: pass,
+      });
+    expect((await send(t0)).ok).toBe(true);
+    expect((await send(at(t0, 5_000))).ok).toBe(true);
+    // The third, straight away: wait a minute after the second.
+    const third = await send(at(t0, 10_000));
+    expect(third).toEqual({ ok: false, reason: 'wait', until: at(t0, 5_000 + MIN).toISOString() });
+    // Trying again during the wait doesn't lengthen it.
+    expect(await send(at(t0, 30_000))).toEqual(third);
+    // Someone else is not affected.
+    expect((await send(at(t0, 30_000), someone('203.0.113.51'))).ok).toBe(true);
+    // After the minute: sent; then the wait is two minutes.
+    expect((await send(at(t0, 70_000))).ok).toBe(true);
+    expect(await send(at(t0, 80_000))).toEqual({
+      ok: false,
+      reason: 'wait',
+      until: at(t0, 70_000 + 2 * MIN).toISOString(),
+    });
+    // A day of quiet later, they start again with two free.
+    expect((await send(at(t0, 25 * 3600_000))).ok).toBe(true);
+    expect((await send(at(t0, 25 * 3600_000 + 1_000))).ok).toBe(true);
+
+    const { results } = await env.DB.prepare(
+      "SELECT result, reason, ip, country, name, email, request_id FROM security_events WHERE visitor = '203.0.113.50' ORDER BY at, id",
+    ).all<Record<string, string | null>>();
+    expect(results.map((r) => `${r['result']}:${r['reason']}`)).toEqual([
+      'sent:emailed',
+      'sent:emailed',
+      'refused:wait',
+      'refused:wait',
+      'sent:emailed',
+      'refused:wait',
+      'sent:emailed',
+      'sent:emailed',
+    ]);
+    expect(results[2]).toMatchObject({ ip: '203.0.113.50', country: 'NZ', name: 'Jane Visitor' });
+    expect(results[2]?.['email']).toBe('busy@example.net');
+    expect(results[0]?.['request_id']).toBeTruthy();
+  });
+
+  it('records refusals by the trap field and the robot check, not typing mistakes', async () => {
+    const { e } = fakeEnv();
+    const now = new Date();
+    const v = someone('198.51.100.200');
+    await handleContact(e, await form({ website: 'x' }, now), { visitor: v, now, fetcher: pass });
+    await handleContact(e, await form({}, now), { visitor: v, now, fetcher: fail });
+    await handleContact(e, await form({ email: 'nope' }, now), { visitor: v, now, fetcher: pass });
+    const { results } = await env.DB.prepare(
+      "SELECT reason FROM security_events WHERE visitor = '198.51.100.200' ORDER BY at, id",
+    ).all<{ reason: string }>();
+    // Same moment, so in no particular order.
+    expect(results.map((r) => r.reason).sort()).toEqual(['robot', 'trap']);
+  });
+
+  it('records burst refusals at most once a minute per visitor', async () => {
+    const now = new Date('2031-06-06T10:00:00.000Z');
+    const v = someone('198.51.100.201');
+    for (const ms of [0, 1_000, 20_000, 59_000, 61_000]) {
+      await recordBurst(env.DB, v, { name: 'Flood', email: 'f@example.net' }, at(now, ms));
+    }
+    const { results } = await env.DB.prepare(
+      "SELECT id FROM security_events WHERE visitor = '198.51.100.201' AND reason = 'burst'",
+    ).all();
+    expect(results).toHaveLength(2);
+  });
+
+  it('shows who is limited, until when and why; Lift limit restarts their count', async () => {
+    const { e } = fakeEnv();
+    const t0 = new Date();
+    const v = someone('203.0.113.60');
+    const send = async (now: Date) =>
+      handleContact(e, await form({ name: 'Persistent Pat' }, now), {
+        visitor: v,
+        now,
+        fetcher: pass,
+      });
+    await send(t0);
+    await send(at(t0, 1_000));
+    expect((await send(at(t0, 2_000))).ok).toBe(false);
+
+    const limited = (await limitedNow(env.DB, at(t0, 3_000))).find(
+      (l) => l.visitor === '203.0.113.60',
+    );
+    expect(limited).toMatchObject({
+      until: at(t0, 1_000 + MIN).toISOString(),
+      sent: 2,
+      name: 'Persistent Pat',
+      country: 'NZ',
+    });
+    expect(limited?.why).toContain('2 messages in 24 hours');
+
+    await liftLimit(env.DB, limited?.eventId ?? '', ACTOR, at(t0, 4_000));
+    expect(
+      (await limitedNow(env.DB, at(t0, 5_000))).some((l) => l.visitor === '203.0.113.60'),
+    ).toBe(false);
+    expect((await send(at(t0, 5_000))).ok).toBe(true);
+    const lifted = await env.DB.prepare(
+      "SELECT actor FROM security_events WHERE visitor = '203.0.113.60' AND result = 'lifted'",
+    ).first<{ actor: string }>();
+    expect(lifted?.actor).toBe(ACTOR);
+    await expect(liftLimit(env.DB, 'not-an-id', ACTOR)).rejects.toThrow();
+  });
+
+  it('lists burst-limited visitors, which end by themselves', async () => {
+    const now = new Date();
+    const v = someone('203.0.113.61');
+    await recordBurst(env.DB, v, { name: 'Quick', email: 'q@example.net' }, now);
+    const burst = (await limitedNow(env.DB, at(now, 10_000))).find(
+      (l) => l.visitor === '203.0.113.61',
+    );
+    expect(burst).toMatchObject({ sent: 0, until: at(now, MIN).toISOString() });
+    expect(
+      (await limitedNow(env.DB, at(now, 61_000))).some((l) => l.visitor === '203.0.113.61'),
+    ).toBe(false);
+  });
+
+  it('deletes events after 12 months, and never exports them (D-98)', async () => {
+    const v = someone('203.0.113.62');
+    const old = new Date(Date.now() - (SECURITY_RETENTION_DAYS + 1) * 24 * 3600_000);
+    await recordBurst(env.DB, v, {}, old);
+    await recordBurst(env.DB, v, {}, new Date());
+    expect(await purgeOldSecurityEvents(env.DB)).toBeGreaterThanOrEqual(1);
+    const { results } = await env.DB.prepare(
+      "SELECT id FROM security_events WHERE visitor = '203.0.113.62'",
+    ).all();
+    expect(results).toHaveLength(1);
+    expect(await exportableTables(env.DB)).not.toContain('security_events');
   });
 });

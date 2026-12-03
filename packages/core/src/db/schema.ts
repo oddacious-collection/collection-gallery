@@ -628,6 +628,54 @@ export const permissionRequestMedia = sqliteTable(
   ],
 );
 
+/**
+ * Security events (D-98's 12-month tier; the contact form's part brought
+ * forward by D-103): who tried what, and what happened. Holds IP addresses,
+ * so it is admin-only, never shown publicly, never joined to analytics,
+ * left out of the off-site backups (backup/export.ts) and deleted after
+ * SECURITY_RETENTION_DAYS by the daily job.
+ *
+ * `visitor` is who the rate limits count: the IP address, or an IPv6
+ * address's /64 network. The contact back-off reads its counts from the
+ * `sent` and `lifted` events here: there is no second store of visitors.
+ */
+export const securityEvents = sqliteTable(
+  'security_events',
+  {
+    id: text('id').primaryKey(),
+    at: text('at').notNull(),
+    kind: text('kind', { enum: ['contact'] }).notNull(),
+    /** sent: accepted; refused: turned away (see reason); lifted: the owner lifted a limit. */
+    result: text('result', { enum: ['sent', 'refused', 'lifted'] }).notNull(),
+    /** For refusals: wait, burst, robot, trap, too_fast, expired, daily. For sent: emailed or not_emailed. */
+    reason: text('reason').notNull().default(''),
+    /** For a wait refusal: when this visitor may send again. */
+    until: text('until'),
+    visitor: text('visitor').notNull(),
+    ip: text('ip').notNull(),
+    country: text('country').notNull().default(''),
+    asn: integer('asn'),
+    asOrg: text('as_org').notNull().default(''),
+    userAgent: text('user_agent').notNull().default(''),
+    rayId: text('ray_id').notNull().default(''),
+    /** What the visitor typed (for "who"); empty when the form couldn't be read. */
+    name: text('name').notNull().default(''),
+    email: text('email').notNull().default(''),
+    /** The message it became, while that message exists. */
+    requestId: text('request_id').references(() => permissionRequests.id, {
+      onDelete: 'set null',
+    }),
+    /** Who did it, for owner actions (lifted). */
+    actor: text('actor').notNull().default(''),
+  },
+  (t) => [
+    index('security_events_at_idx').on(t.at),
+    index('security_events_visitor_idx').on(t.kind, t.visitor, t.at),
+    check('security_events_kind_check', sql`${t.kind} IN ('contact')`),
+    check('security_events_result_check', sql`${t.result} IN ('sent', 'refused', 'lifted')`),
+  ],
+);
+
 // ------------------------------------------------------------------- system (§4.6)
 
 export const itemRevisions = sqliteTable(

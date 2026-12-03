@@ -9,9 +9,16 @@
  * token (the form must be open at least MIN_FILL_SECONDS, and is valid for
  * MAX_FORM_AGE_SECONDS); Cloudflare Turnstile, verified here, including that
  * the pass was earned on this site's own hostname; a per-visitor
- * burst limit (the caller's rate-limit binding; nothing is stored); a daily
- * circuit breaker (only DAILY_NOTIFY messages a day reach the owner's
- * mailbox; past DAILY_STORE nothing more is accepted that day).
+ * burst limit (the caller's rate-limit binding, held by Cloudflare); a
+ * back-off per visitor that doubles with every message (D-103,
+ * contact-backoff.ts); a daily circuit breaker that pauses only the emails
+ * (past DAILY_NOTIFY a day; one notice says so) and, against a flood from
+ * many visitors, a far ceiling of DAILY_STORE stored messages a day.
+ *
+ * Every attempt, sent or refused (not plain typing mistakes), is a security
+ * event (D-98, D-103): who (IP, network, country, browser, the name and
+ * email typed), what happened and why. Burst refusals are recorded at most
+ * once a minute per visitor, so a flood can't fill the table.
  *
  * Content (CON-04): plain text only, the visitor's links defanged in the
  * email, no attachments, header-bound fields stripped of line breaks.
@@ -23,10 +30,11 @@
  *
  * Writes to an admin-only table; never reads anything back to a visitor.
  */
-import { gte, sql } from 'drizzle-orm';
+import { and, eq, gte, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { z } from 'zod';
-import { permissionRequestMedia, permissionRequests } from '../db/schema.ts';
+import { contactStanding, visitorOf } from '../contact-backoff.ts';
+import { permissionRequestMedia, permissionRequests, securityEvents } from '../db/schema.ts';
 import { ulid } from '../ids.ts';
 import { SLUG_MAX_LENGTH, SLUG_PATTERN } from '../slug.ts';
 import { publicPhotoIds } from './catalog.ts';
@@ -35,7 +43,7 @@ import { getPublicItemBySlug } from './items.ts';
 export const MIN_FILL_SECONDS = 3;
 export const MAX_FORM_AGE_SECONDS = 2 * 3600;
 export const DAILY_NOTIFY = 30;
-export const DAILY_STORE = 100;
+export const DAILY_STORE = 1000;
 /** Highest photo number a form may name (items have far fewer). */
 const MAX_PHOTO_NO = 500;
 
@@ -233,7 +241,95 @@ export interface ContactEnv {
 export type ContactOutcome =
   | { ok: true; stored: true; notified: boolean }
   | { ok: false; reason: 'invalid'; issues: string[] }
+  | { ok: false; reason: 'wait'; until: string }
   | { ok: false; reason: 'bot' | 'busy' | 'too_fast' | 'expired' };
+
+/** Who is asking (D-98, D-103): from the request, for the security log. */
+export interface Visitor {
+  ip: string;
+  /** What the rate limits count (contact-backoff.ts, visitorOf). */
+  visitor: string;
+  country: string;
+  asn: number | null;
+  asOrg: string;
+  userAgent: string;
+  rayId: string;
+}
+
+/** The visitor behind a request, from Cloudflare's headers and request.cf. */
+export function visitorFromRequest(request: Request): Visitor {
+  const cf = (request as { cf?: Record<string, unknown> }).cf ?? {};
+  const ip = (request.headers.get('cf-connecting-ip') ?? '').slice(0, 64) || 'unknown';
+  const text = (v: unknown, max: number) =>
+    typeof v === 'string' ? stripControls(v, ' ').slice(0, max) : '';
+  return {
+    ip,
+    visitor: visitorOf(ip),
+    country: text(cf['country'], 8),
+    asn: typeof cf['asn'] === 'number' ? cf['asn'] : null,
+    asOrg: text(cf['asOrganization'], 120),
+    userAgent: text(request.headers.get('user-agent'), 400),
+    rayId: text(request.headers.get('cf-ray'), 64),
+  };
+}
+
+type EventFields = Pick<
+  typeof securityEvents.$inferInsert,
+  'result' | 'reason' | 'until' | 'name' | 'email' | 'requestId'
+>;
+
+function eventRow(v: Visitor, now: Date, fields: EventFields) {
+  return {
+    id: ulid(now.getTime()),
+    at: now.toISOString(),
+    kind: 'contact' as const,
+    visitor: v.visitor,
+    ip: v.ip,
+    country: v.country,
+    asn: v.asn,
+    asOrg: v.asOrg,
+    userAgent: v.userAgent,
+    rayId: v.rayId,
+    ...fields,
+  };
+}
+
+/** The name and email as typed, cleaned for the log (they may be anything). */
+function typed(raw: Record<string, unknown>): { name: string; email: string } {
+  const clean = (v: unknown, max: number) =>
+    typeof v === 'string' ? stripControls(v, ' ').trim().slice(0, max) : '';
+  return { name: clean(raw['name'], 120), email: clean(raw['email'], 254) };
+}
+
+/**
+ * A burst refusal (the caller's per-minute limiter said no): recorded at most
+ * once a minute per visitor, so a flood can't fill the log.
+ */
+export async function recordBurst(
+  d1: D1Database,
+  v: Visitor,
+  raw: Record<string, unknown>,
+  now: Date = new Date(),
+): Promise<void> {
+  const db = drizzle(d1);
+  const minuteAgo = new Date(now.getTime() - 60_000).toISOString();
+  const [recent] = await db
+    .select({ id: securityEvents.id })
+    .from(securityEvents)
+    .where(
+      and(
+        eq(securityEvents.kind, 'contact'),
+        eq(securityEvents.visitor, v.visitor),
+        gte(securityEvents.at, minuteAgo),
+        eq(securityEvents.reason, 'burst'),
+      ),
+    )
+    .limit(1);
+  if (recent) return;
+  await db
+    .insert(securityEvents)
+    .values(eventRow(v, now, { result: 'refused', reason: 'burst', ...typed(raw) }));
+}
 
 async function receivedToday(d1: D1Database, now: Date): Promise<number> {
   const day = now.toISOString().slice(0, 10);
@@ -246,13 +342,15 @@ async function receivedToday(d1: D1Database, now: Date): Promise<number> {
 
 /**
  * Checks and stores one submission and notifies the owner. `raw` is the
- * form's fields as sent. The caller has already applied the burst limit and
- * checked the contact form is switched on.
+ * form's fields as sent. The caller has already applied the burst limit
+ * (recordBurst for a refusal) and checked the contact form is switched on.
  */
 export async function handleContact(
   env: ContactEnv,
   raw: Record<string, unknown>,
   opts: {
+    /** Who is asking (visitorFromRequest). */
+    visitor: Visitor;
     now?: Date;
     fetcher?: Fetcher;
     siteName?: string;
@@ -260,19 +358,38 @@ export async function handleContact(
     hostname?: string | null;
     /** The site's origin, for links to the photos in the email. */
     origin?: string;
-  } = {},
+  },
 ): Promise<ContactOutcome> {
   const now = opts.now ?? new Date();
+  const visitor = opts.visitor;
+  const db = drizzle(env.DB);
+  const who = typed(raw);
+  const refuse = async (reason: string, until: string | null = null) => {
+    await db
+      .insert(securityEvents)
+      .values(eventRow(visitor, now, { result: 'refused', reason, until, ...who }));
+  };
   const parsed = ContactForm.safeParse(raw);
   if (!parsed.success) {
     return { ok: false, reason: 'invalid', issues: parsed.error.issues.map((i) => i.message) };
   }
   const f = parsed.data;
-  if (f.website !== '') return { ok: false, reason: 'bot' };
+  if (f.website !== '') {
+    await refuse('trap');
+    return { ok: false, reason: 'bot' };
+  }
   if (!(await formTimeOk(f.t, env.TURNSTILE_SECRET, now))) {
     const [t] = f.t.split('.');
     const age = now.getTime() / 1000 - Number(t ?? 0);
-    return { ok: false, reason: age < MIN_FILL_SECONDS && age >= 0 ? 'too_fast' : 'expired' };
+    const reason = age < MIN_FILL_SECONDS && age >= 0 ? 'too_fast' : 'expired';
+    await refuse(reason);
+    return { ok: false, reason };
+  }
+  // D-103: the back-off. Trying again during a wait doesn't lengthen it.
+  const standing = await contactStanding(env.DB, visitor.visitor, now);
+  if (standing.until) {
+    await refuse('wait', standing.until);
+    return { ok: false, reason: 'wait', until: standing.until };
   }
   const passed = await verifyTurnstile(
     f['cf-turnstile-response'],
@@ -281,17 +398,29 @@ export async function handleContact(
     opts.fetcher,
   );
   if (!passed) {
+    await refuse('robot');
     return { ok: false, reason: 'bot' };
   }
   const today = await receivedToday(env.DB, now);
-  if (today >= DAILY_STORE) return { ok: false, reason: 'busy' };
+  if (today >= DAILY_STORE) {
+    await refuse('daily');
+    return { ok: false, reason: 'busy' };
+  }
 
   const what = await whatItsAbout(env.DB, f, opts.hostname ?? null);
   if (what.issues.length > 0) return { ok: false, reason: 'invalid', issues: what.issues };
   const photo = what.about === 'photo';
 
   const id = ulid(now.getTime());
-  const db = drizzle(env.DB);
+  // Past DAILY_NOTIFY today, the owner isn't emailed (D-103: nobody is refused).
+  const paused = today >= DAILY_NOTIFY;
+  const event = eventRow(visitor, now, {
+    result: 'sent',
+    reason: paused ? 'email_paused' : 'emailed',
+    requestId: id,
+    name: f.name,
+    email: f.email,
+  });
   await db.batch([
     db.insert(permissionRequests).values({
       id,
@@ -310,10 +439,26 @@ export async function handleContact(
     ...what.photos.map((p) =>
       db.insert(permissionRequestMedia).values({ requestId: id, mediaId: p.mediaId, photoNo: p.n }),
     ),
+    db.insert(securityEvents).values(event),
   ]);
 
-  // The circuit breaker: past DAILY_NOTIFY the owner isn't emailed again today.
-  if (today >= DAILY_NOTIFY) return { ok: true, stored: true, notified: false };
+  // The circuit breaker pauses only the emails; the first message past it
+  // brings one notice, so the owner knows to look in Messages.
+  if (paused) {
+    if (today === DAILY_NOTIFY) {
+      await env.EMAIL.send({
+        from: { email: env.CONTACT_FROM, name: headerSafe(opts.siteName ?? 'Contact form', 80) },
+        to: env.CONTACT_TO,
+        subject: headerSafe(`Contact form: more than ${DAILY_NOTIFY} messages today`),
+        text: [
+          `More than ${DAILY_NOTIFY} messages arrived through the contact form today.`,
+          'They are all in the admin, under Messages, but no more emails will be sent about them today.',
+          'The Security page shows who sent them.',
+        ].join('\n'),
+      }).catch(() => undefined);
+    }
+    return { ok: true, stored: true, notified: false };
+  }
   const title = what.item?.title ?? '';
   const subject = headerSafe(
     photo
@@ -360,6 +505,10 @@ export async function handleContact(
     return { ok: true, stored: true, notified: true };
   } catch {
     // Stored even if the email fails: it waits in the admin's Messages.
+    await db
+      .update(securityEvents)
+      .set({ reason: 'email_failed' })
+      .where(eq(securityEvents.id, event.id));
     return { ok: true, stored: true, notified: false };
   }
 }

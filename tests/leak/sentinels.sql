@@ -135,6 +135,13 @@ INSERT OR IGNORE INTO permission_requests (id, received_at, name, email, item_id
   ('01SENTJ0000000000000000001', '1901-02-03T04:05:06.000Z', 'SENTINEL-SQL-REQUESTER',
    'sentinel-sql-requester@example.invalid', '01SENTP0000000000000000001', 'SENTINEL-SQL-REQUEST-USE',
    'SENTINEL-SQL-WHERE-USED', 'SENTINEL-SQL-REQUEST-CREDIT', 'SENTINEL-SQL-REQUEST-MESSAGE');
+-- The security log (D-98, D-103): IP addresses and what visitors typed, admin-only.
+INSERT OR IGNORE INTO security_events (id, at, kind, result, reason, visitor, ip, country, as_org,
+  user_agent, ray_id, name, email, request_id) VALUES
+  ('01SENTZ0000000000000000001', '1901-02-03T04:05:06.000Z', 'contact', 'refused', 'robot',
+   '192.0.2.251', '192.0.2.251', 'ZQ', 'SENTINEL-SQL-SECURITY-NETWORK', 'SENTINEL-SQL-SECURITY-UA',
+   'sentinel-sql-ray', 'SENTINEL-SQL-SECURITY-NAME', 'sentinel-sql-security@example.invalid',
+   '01SENTJ0000000000000000001');
 INSERT OR IGNORE INTO item_revisions (id, item_id, snapshot, created_at) VALUES
   ('01SENTK0000000000000000001', '01SENTP0000000000000000001', '{"v":1,"note":"SENTINEL-SQL-REVISION"}',
    '1901-02-03T04:05:06.000Z');

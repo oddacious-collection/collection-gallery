@@ -21,4 +21,5 @@ The form is built so spam has little to gain and can't do much:
 
 - Nothing is ever sent to the address a visitor types, so the form can't be used to send mail to anyone else.
 - A spam check from Cloudflare (Turnstile) runs on the contact page only, usually without the visitor noticing. A hidden field catches simple bots, and forms sent too quickly are refused.
-- Each visitor can send only a couple of messages a minute. You get an email for at most 30 messages a day; any more are kept in Messages without an email, up to 100 a day.
+- Each visitor can send only a couple of messages a minute, and after their second message in a day each further one has to wait twice as long as the one before (1 minute, 2, 4 … up to a day). One busy visitor never slows anyone else down. [Security](security.md) shows who is being slowed down, and lets you lift it.
+- You get an email for at most 30 messages a day. After that you get one email saying so, and any more are still kept in Messages, just without an email.

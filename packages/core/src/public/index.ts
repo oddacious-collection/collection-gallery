@@ -72,9 +72,12 @@ export {
   handleContact,
   headerSafe,
   parsePhotoLink,
+  recordBurst,
   verifyTurnstile,
+  visitorFromRequest,
   type ContactEnv,
   type ContactOutcome,
+  type Visitor,
 } from './contact.ts';
 export { compareTagNames, sortByTagName, sortTagNames } from '../tag-order.ts';
 export { getPublicPage, type PublicPage } from './pages.ts';

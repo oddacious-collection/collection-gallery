@@ -1011,3 +1011,23 @@ a.button-link:hover {
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
+
+/* Security page (D-103): limited visitors and contact attempts, one per row. */
+.limited,
+.security-events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.limited li,
+.security-events li {
+  border-top: 1px solid var(--line);
+  padding: 0.5rem 0;
+  overflow-wrap: anywhere;
+}
+
+.limited li p,
+.security-events li p {
+  margin: 0.15rem 0;
+}

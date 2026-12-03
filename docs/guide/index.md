@@ -29,6 +29,7 @@ How to use your collection's admin, in plain words. Search above, or pick a topi
 ## Your site
 
 - [Messages](messages.md): the contact form, permission requests and where they go.
+- [Security](security.md): who used the contact form, who is being slowed down, and lifting it.
 - [Pages](pages.md): About, Using my photos and Privacy, and how to edit them.
 - [Settings](settings.md): the site name, your pen name, licences, the watermark, the slideshow and the contact form.
 

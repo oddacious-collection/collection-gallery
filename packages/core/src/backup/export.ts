@@ -45,7 +45,14 @@ function quoteId(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
 }
 
-/** Tables to export, in name order: real tables only, minus D1 internals and FTS data. */
+/**
+ * Tables kept out of every export (so out of the off-site backups and the
+ * archive): the security log holds IP addresses and must be gone after its
+ * retention period (D-98), which copies elsewhere would outlive.
+ */
+export const NOT_EXPORTED = new Set(['security_events']);
+
+/** Tables to export, in name order: real tables only, minus D1 internals, FTS data and NOT_EXPORTED. */
 export async function exportableTables(d1: D1Database): Promise<string[]> {
   const { results } = await d1
     .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name")
@@ -59,6 +66,7 @@ export async function exportableTables(d1: D1Database): Promise<string[]> {
       (n) =>
         !n.startsWith('sqlite_') &&
         !n.startsWith('_cf_') &&
+        !NOT_EXPORTED.has(n) &&
         !virtual.includes(n) &&
         !virtual.some((v) => n.startsWith(`${v}_`)),
     );
