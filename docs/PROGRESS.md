@@ -1,6 +1,6 @@
 # Progress
 
-## Status: M5 signed off by the owner (2026-12-02). M2, M3, M4 and M5 signed off. Next: the M6 kickoff. CI (CodeQL, gitleaks, ZAP) runs once GitHub is back. Deploys run from the owner's computer while GitHub is suspended (D-76).
+## Status: M5 signed off by the owner (2026-12-02). M2, M3, M4 and M5 signed off. Next: M6 (kickoff drafted 2026-12-02, awaiting the owner's go-ahead). CI (CodeQL, gitleaks, ZAP) runs once GitHub is back. Deploys run from the owner's computer while GitHub is suspended (D-76).
 
 ## How we work (agreed 2026-12-02)
 
@@ -20,6 +20,127 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 - **Hoodwinks Surprise me button → after M6** (front-end polish), once the owner sends pictures. The button is a pair of closed flip-up goggles with "Surprise me"; on click the reel spins and the lids open as it lands. To decide: the owner's photos (with a half-open frame) or a drawing, which buttons, what reduced-motion and no-JavaScript visitors see.
 - Bot-defence and telemetry design session (M6/M7, with D-98).
 - Optional read-only MCP server (after M7), takedown helper, copyright registration package, CC BY-SA option for Wikimedia (needs a careful migration), self-hosted serif font (owner undecided), desktop HEIC decoding.
+
+## M6 Collector tools & analytics (kickoff drafted 2026-12-02; awaiting the owner's go-ahead, nothing built yet)
+
+**Scope (§12):** ADM-13 collector records (valuations, provenance, documents), ADM-14 ISBN lookup, ADM-17 permission requests inbox + grants log (with D-96's replies from the site), ANL-01–06 (views, geography, likes, referrers, dashboard), plus what was added along the way: the escalating per-visitor limiter (Backlog), the rate-limit panel (D-103), the owner's metrics list (feature use, searches that found nothing, 404s, share from search engines), and the part of D-98 that M6 needs (security events for every limit).
+
+**Exit criteria (§12), one amended:** the dashboard shows views, likes, geography and value data from staging traffic; **no raw IP address anywhere in storage outside the security log** (§12 says "anywhere"; D-98 made the security log the one exception, so the wording follows it: question 7).
+
+### Plan
+
+1. [ ] **One escalating limiter per visitor for search, Surprise me and likes** (replaces D-53's site-wide search key and D-104's numbers; D-105 to record).
+   - **Who is a visitor:** as D-103 (the connecting IP; an IPv6 address by its /64). One small Durable Object per visitor (`VisitorLimiter`, replacing `ShuffleLimiter`), with separate counts and blocks for each action: being blocked from Surprise me doesn't stop a visitor's searches or likes.
+   - **How it escalates (owner's model):** every try counts, including tries made while blocked; each tier blocks longer than the one below; each tier's sustained rate is below what the tier under it lets through. A blocked visitor gets the same "Please try again later" as every limit (no Retry-After, no numbers, D-103).
+   - **Numbers** (Surprise me approved; search and likes proposed, question 1):
+
+     | Action                            | Tier 1                       | Tier 2                         | Tier 3                       |
+     | --------------------------------- | ---------------------------- | ------------------------------ | ---------------------------- |
+     | Surprise me (approved)            | more than 3 in 5 s → 15 s    | more than 40 in 2 min → 10 min | more than 600 in 1 h → 1 day |
+     | Search (each results page counts) | more than 10 in 10 s → 30 s  | more than 60 in 5 min → 15 min | more than 300 in 1 h → 1 day |
+     | Likes                             | more than 10 in 10 s → 1 min | more than 60 in 10 min → 1 h   | more than 200 in 1 h → 1 day |
+
+     Check against the principle: search tier 1 lets through 1 a second (300 in 5 min) > tier 2's 60; tier 2 lets through 720 an hour > tier 3's 300. Likes: 600 in 10 min > 60; 360 an hour > 200. A person paging through results or liking as they scroll stays far below all of these.
+
+   - **What is kept, and for how long:** a light visitor leaves nothing (counts in memory only, as today). Cloudflare drops an idle object from memory, which would quietly reset the hour-long counts of someone hammering slowly, so once a visitor reaches half of any tier's count, the object writes its counts (per minute, no addresses beyond its own name) and sets an alarm to delete them when the longest window has passed. A block of 10 minutes or more is written too and deleted when it ends (at most a day, as the Privacy page will say). `deleteAll()` removes data and alarm together (our compatibility date is after 2026-02-24).
+   - **Security events:** each block that starts is recorded in `security_events` (D-98's 12-month tier: who, which action, which tier, until when; tier-1 blocks at most once a minute per visitor so a flood can't fill the table). The table's `kind` check allows only `contact` today, so it is rebuilt with its rows kept (migration; nothing references it).
+   - **If the limiter can't be reached:** the request goes ahead, logged without visitor data (as D-104). Fail open is right here: search, Surprise me and likes show only public content.
+   - **Two lighter limits, no escalation:** view beacons and "have I liked this?" checks use Cloudflare's rate-limit binding per visitor (counted in memory at Cloudflare, nothing stored), and anything over is silently ignored: nobody sees a refusal, a bot just stops being counted.
+   - **Leak crawler:** paces searches and shuffles from the same limit tables it imports, so a change to the numbers can't break the staging crawl.
+2. [ ] **Rate-limit panel** (D-103): the admin Security page's "Limited right now" covers every limit (contact back-off, search, Surprise me, likes): who, which limit, which tier, until when, with **Lift limit**, which for the new limits asks the visitor's object to forget them (the admin Worker gets a binding to the public Worker's limiter class; that's the only new path from admin to public) and records "lifted". History per visitor as today.
+3. [ ] **Views, geography, referrers and feature use** (ANL-01, 02, 04 + the owner's metrics):
+   - A first-party beacon (`navigator.sendBeacon`, no cookies, no identifiers) when an item has been on screen for 1 second (item page, feed, slideshow). Prefetched feed items don't count until shown.
+   - Country and region from Cloudflare's request data (all plans); never city, never IP. Referrer: the **host** of an outside referring page only.
+   - Feature use counted where it happens: Surprise me, shuffle mode, slideshow starts, filters and sorts used, searches, embeds shown, "Ask to use this photo" opened, photo requests sent.
+   - **Bots:** Cloudflare's "verified bot" flag needs Bot Management (Enterprise; checked 2026-12-02), so the filter is: JavaScript-only beacon, plus a user-agent list of known crawlers and headless browsers. Server-side counts (embeds, 404s) include bots and are labelled "approximate" in the dashboard.
+   - All counts go into `analytics_daily` (date, item, metric, country, region, referrer host, count). Its `metric` check allows only view and like, so the table (empty) is rebuilt with the new metrics.
+4. [ ] **Likes** (ANL-03): a like button on the item page and in the feed. One like per visitor per item per day, deduplicated with `HMAC(daily secret, visitor + item)` in `like_dedupe`, purged after 48 h. The daily secret is random, made on the day's first like and **destroyed after 48 h**; the secrets and the dedupe table are **left out of backups and the archive** (otherwise an old backup plus the secret could be used to test every IPv4 address and recover who liked what). "Already liked today" comes from a small check, so the button shows its state with nothing stored in the browser. Hidden and unknown items answer exactly the same (no count, no existence leak). Like counts admin-only unless the Settings switch `like_count_public` is turned on (§16 default, question 8).
+5. [ ] **Collector records** (ADM-13) in the item editor (the tables exist since M1; there are no screens yet):
+   - **Valuations:** date, value (USD, D-57), source, note; the latest is the current estimate, shown in the item list and usable in its filters and sorts (ADM-10).
+   - **Provenance timeline:** acquired, gifted, appraised, restored, exhibited, other; date, counterparty, description.
+   - **Documents:** receipts, certificates, PDFs; attachable to the item or to one provenance event. PDF, JPEG, PNG, WebP up to 25 MB; photos of documents go through the photo pipeline's metadata stripping (no GPS), PDFs are kept as they are (question 6). Stored in the private bucket (so already in the off-site backups and the archive), always downloaded as an attachment with `nosniff` and a `sandbox` CSP, never shown inline, never public. Deleting goes to the trash for 30 days, like media.
+   - Every change is audited, and deleted valuations and provenance entries stay in the item's revision history, from which they can be put back (INV-2).
+6. [ ] **ISBN lookup** (ADM-14): in the item editor, type an ISBN (checksum checked); the **admin Worker** asks Open Library (`/isbn/{isbn}.json`, then the author records; `/api/books` is now marked legacy), so the admin's CSP doesn't change. Only openlibrary.org, no redirects followed elsewhere, size and time capped, the answer validated with Zod. You see what was found and choose what to fill: title, author(s), publisher, year, ISBN as custom fields. Cover images are never added (third-party copyright). Open Library asks for at most 1 request a second and a User-Agent with an app name and contact (question 5). Barcode scanning only if iPhone Safari supports it by then (question 4).
+7. [ ] **Grants log** (ADM-17): from a message, **Grant permission** opens a form filled in from it (name, email, item, the photos asked about, intended use, credit line), with terms and notes; the grants list is searchable, and each item shows its grants. A message linked to a grant is kept beyond 180 days (CON-06). New: a grant can name several photos (requests can since D-102), and it can be **withdrawn** (date and note), which D-99's revocable permission needs.
+8. [ ] **Replies from the site** (D-96):
+   - **Out:** you write a reply on the message's page; it goes from `oddacious@{{DOMAIN}}` (Email Sending, DKIM-signed) with Reply-To `reply+<random>@{{DOMAIN}}`, a 128-bit token for that conversation only. Never automatic: only when you press Send. Your personal address never appears. A copy is kept in the conversation.
+   - **In:** Email Routing (turned on for the domain, with subaddressing) sends `reply@` to a new, small **mail Worker** (database only, no buckets, no web address). It accepts a message only if the token matches an open conversation **and** the sender is that conversation's visitor address; everything else is refused. It keeps plain text only (HTML turned into text, attachments dropped with a note, size capped), files it in the conversation and sends you the usual short notification. You can **close** a conversation, which kills its address.
+   - One new dependency: `postal-mime` (reads emails; MIT, widely used, by the author of Nodemailer, the parser Cloudflare's own docs use).
+9. [ ] **Dashboard** (ANL-05, with the owner's extras): date range; total items, items per category (including subcategories); purchase cost and current estimated value per category and in total, value over time; views and likes per item, per category and site-wide; top items; countries and regions (a table, plus a world map drawn from bundled public-domain shapes, PRV-02); top referrer hosts and the share from search engines (D-93); feature use; searches that found nothing; 404s; and a rate-limit summary linking to the panel. Admin-only.
+10. [ ] **Privacy page, tests, Help.** The Privacy default gains a statistics and likes section (what's counted, the 48-hour hashed likes, the limits exist and blocks last up to a day, no numbers). Leak suite: like and beacon on hidden items answer exactly as for unknown ones; the dashboard's data never reaches a public page; a check that no IP-shaped value appears in any table except `security_events` (the M6 exit criterion as a test); sentinels for grants, replies, documents and the new tables. Help pages for the new admin screens.
+11. [ ] **Owner exit test on staging, independent security review of M6's changes (fresh context), M6 review.**
+
+**Order and checkpoints:** steps 1–2 first (the limiter is the base for likes), then 3–4 (deploy, so staging traffic starts building up for the exit test), then 5–7, then 8 (needs your owner task O-13), then 9 (needs data from all the others), 10, 11. Each step: local checks and leak suite; staging deploys every two or three steps, with the staging crawl.
+
+### Cost and risk
+
+- **Money:** expected $0 beyond Workers Paid. Durable Objects: one request per search, Surprise me and like (1 million a month included, then $0.15 per million); storage writes only for heavy visitors and blocks (50 million rows a month included). D1: one write per view beacon and like, a few hundred thousand a month at the NFR-04 ceiling of 200,000 page views (50 million included). Email Sending: replies only, a handful a month (3,000 included; still **beta**). Email Routing inbound: free. The map adds about 100 KB to the admin only.
+- **Moving parts added:** a fourth Worker (mail), Email Routing on the domain (apex MX and SPF records), a binding from admin to the public Worker's limiter, three or four migrations (two of them table rebuilds of tables with no dependants), one npm package.
+- **What can break:**
+  - Email Routing changes the domain's apex DNS: it adds MX records and an SPF record that must be merged by hand with today's `-all` (it will then name Cloudflare's mail servers), while Email Sending keeps its own records on `cf-bounce`. The docs imply but don't state that both run on one domain, so step 8 starts with a check on staging's records before production. DMARC stays at reject.
+  - Email Sending is beta: a reply can fail; the draft is kept and the failure shown.
+  - Shared addresses (offices, mobile carriers) are one visitor: a busy one could get blocked from likes or search; Lift limit is the remedy, and blocks never stop browsing.
+  - Like and view counts can be inflated by a botnet; they're vanity numbers, admin-only by default.
+  - Open Library may be slow or change format: the lookup fails cleanly and you type the details.
+
+### Security design (for the owner to poke at)
+
+**Data touched.**
+
+| Data                                                                           | Where                           | Who can reach it                                            | Kept                                                                                                   |
+| ------------------------------------------------------------------------------ | ------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Visitor address (IP or /64) + recent try times                                 | the visitor's limiter object    | nobody (public Worker internals); admin via Lift limit only | in memory; written only for heavy visitors and blocks, deleted when the window or block ends (≤ 1 day) |
+| Block events (IP, network, country, ASN, browser, ray ID, action, tier, until) | `security_events`               | owner (Security page)                                       | 12 months; not in backups or the archive (D-98)                                                        |
+| Counts by day, item, metric, country, region, referrer host                    | `analytics_daily`               | owner (dashboard)                                           | indefinitely; in backups; **no IP, no identifier**                                                     |
+| Like hashes, daily secrets                                                     | `like_dedupe`, `like_secrets`   | nobody but the like check                                   | 48 h; not in backups or the archive                                                                    |
+| Searches that found nothing, 404 paths (visitor-typed text)                    | two small tables                | owner                                                       | 90 days; capped per day; not in backups (question 3)                                                   |
+| Valuations, provenance, documents, grants (private and financial)              | existing tables, private bucket | owner                                                       | like items (backups, archive, trash)                                                                   |
+| Conversations: visitors' replies, your replies, reply tokens                   | new tables                      | owner                                                       | 180 days after the last message unless linked to a grant                                               |
+
+**Who can reach what new.** Anyone: the beacon, the like button and its check (all public-only, identical answers for hidden and unknown items, rate-limited). Anyone who can send email: the `reply@` address, which accepts nothing without a valid token from the right sender. The owner: everything else, behind Access as today. The public Worker gains writes to three tables (analytics, likes, security events) and still has no path to admin data (ARC-01).
+
+**Abuse cases and answers.**
+
+1. _Inflating likes or views with a script_ → per-visitor limits, one like per item per day, beacon only after 1 s on screen, crawler filter. A botnet can still inflate them: accepted (admin-only numbers).
+2. _Filling the analytics tables with junk referrers or 404 paths_ (cheap rows, many addresses) → each day keeps at most a set number of distinct referrer hosts, search terms and 404 paths (the rest count as "other"); values are length-capped and checked for shape.
+3. _Using a limit to lock others out_ → limits are per visitor only; no global limits (the contact form's 1,000-a-day ceiling stays the one exception, by your choice).
+4. _Running up the Durable Object bill from many addresses_ → $0.15 per extra million requests; Cloudflare's DDoS protection; a billing alert (already planned).
+5. _Recovering who liked what_ → the secret dies after 48 h and is never backed up, so old hashes can't be tested against addresses.
+6. _Stored script attacks through visitor text shown in the admin_ (emails, referrers, search terms, Open Library data) → shown as escaped plain text only; the admin's strict CSP and Trusted Types stay.
+7. _Spoofed or spam replies_ → random per-conversation token, sender must match, closing a conversation kills its address, a daily cap per conversation; unknown mail refused at the door.
+8. _The site as a mail cannon_ → nothing is ever sent without you pressing Send; there is no auto-reply (CON-05).
+9. _SSRF through the ISBN lookup_ → one fixed host, digits-only ISBN, no redirects elsewhere, size and time caps.
+10. _A malicious document_ (a PDF you saved from somewhere) → never rendered by the site: download-only, `nosniff`, sandboxed.
+
+**What fails, and how.** Limiter unreachable → requests go ahead (logged). Beacon or like write fails → that count is lost, silently. Mail Worker error → the sender's mail server gets a refusal (they know it didn't arrive). Email Sending down → reply not sent, draft kept, error shown. Open Library down → "couldn't look it up", type it in. The daily cleanup job fails → the security alert email (as for backups) so retention promises hold.
+
+### Vendor checks (2026-12-02)
+
+- **Durable Objects:** 1M requests and 400k GB-s a month included; SQLite storage is billed per row (50M rows written, 5 GB stored included; the docs gave a January 2026 start and don't confirm it, so I assume it's on); an idle object leaves memory after about 10 s (hibernation), which is why step 1 writes counts for heavy visitors; every alarm set and every delete counts as a row written; idle objects cost nothing; `deleteAll()` also removes the alarm on our compatibility date.
+- **D1:** 50M rows written, 25B read, 5 GB included; 10 GB maximum per database, fixed (matters for the 90-day request log, question 2); new: a query returning more than 50 MB fails.
+- **Rate-limit binding:** generally available since 2025-09; periods 10 or 60 s only, per location, approximate; no separate price listed.
+- **`request.cf`:** country, region, ASN and network name on all plans; the verified-bot flag only with Bot Management.
+- **Email:** Routing and Sending are now one product ("Cloudflare Email Service"). Subaddressing (`reply+token@`) is a setting; Routing adds apex MX/SPF/DKIM records; Sending is still beta, 3,000 a month included on Workers Paid, then $0.35 per 1,000.
+- **Workers Analytics Engine** (a candidate for the request log): 3 months' retention, fixed; **no way to delete data early**; queried only with an account API token. That argues against putting IP addresses there.
+- **Open Library:** `/isbn/{isbn}.json` current, `/api/books` legacy; 1 request a second (3 if identified); User-Agent with app name and contact; not to be used as a data backend.
+- **Workers Logs** moved to Cloudflare Observability pricing on 2026-12-01 (base Workers Paid unchanged).
+
+### Questions for the owner (each has a recommendation; I build with it unless you say otherwise)
+
+1. **Search and like limits.** The numbers in step 1's table. **Recommendation:** approve; they're easy to change later.
+2. **The 90-day every-request log (D-98's other tier): M6 or M7?** Staging has no real visitors, so a request log built now would only record you and the leak crawler; its value starts on production, which M7 sets up. **Recommendation:** build it at the start of M7, before launch, together with the first detections, so production has logs from its first request. M6 records security events for every limit (step 1). Where it lives is decided then (a separate D1 database is the likely answer: Analytics Engine can't delete early, and D1's 10 GB cap argues against sharing the content database).
+3. **Searches that found nothing and 404 paths.** These are words visitors typed and addresses they tried (they could contain anything, even a name). **Recommendation:** keep them, admin-only, counted per day, capped, deleted after 90 days, left out of backups, and said on the Privacy page.
+4. **Barcode scanning for ISBNs.** iPhone Safari has not supported the browser's barcode reader so far (I'll recheck when building); a scanning library would be a new dependency for a "may" feature. **Recommendation:** type the ISBN (the iPhone camera's Live Text can copy it from the book); scan only if Safari supports it natively by then.
+5. **Open Library User-Agent.** They ask for a contact. **Recommendation:** the site's own public address (`oddacious@{{DOMAIN}}`), never yours; it's already public on the site. Book fields: Author(s), Publisher, Year and ISBN created on Books as **public** fields when you first use the lookup.
+6. **Documents.** **Recommendation:** PDF, JPEG, PNG, WebP up to 25 MB; photos of documents stripped of metadata (a receipt photographed at home carries GPS); PDFs kept exactly as they are.
+7. **The M6 exit criterion's wording** becomes "no raw IP anywhere in storage outside the security log", following D-98. **Recommendation:** approve (it records what you already decided).
+8. **Like counts on the public site.** **Recommendation:** keep them admin-only for now (§16); a Settings switch turns them on.
+
+### Owner tasks for M6
+
+- **O-13 (step 8):** in the Cloudflare dashboard, turn on Email Routing for the domain, merge its SPF record with the existing one as I'll spell out, turn on subaddressing, and add the `reply@` rule pointing to the mail Worker. I'll give exact steps once the staging check is done.
+- Browse staging for a few days during M6 (views, likes, a search that finds nothing), so the dashboard has data for the exit test.
+- Add a valuation, a provenance entry and a document to a real item, and try an ISBN lookup on a book.
 
 ## M5 Presentation & rights (signed off 2026-12-02)
 
@@ -99,7 +220,7 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 
 **Surprise me limits per visitor (2026-12-02, D-104, owner request):** spinning again and again is the point, so Surprise me now has its own, much looser limits, per visitor: no more than 3 in 5 seconds, 60 in 2 minutes or 300 in 10 minutes (sliding windows; refused tries don't count). Before, it shared search's one site-wide key (D-53), so one busy visitor could stop everyone's surprises. Cloudflare's rate-limit binding only counts per 10 or 60 seconds, so the counting is a small Durable Object per visitor (`ShuffleLimiter` in the public Worker) that keeps the times in memory and never writes to storage, so nothing about a visitor is kept (Cloudflare docs, read 2026-12-02: an object that never writes leaves nothing behind; idle objects aren't billed). Same generic "try again later" as every limit (D-103). Tests: 6 unit tests for the windows; e2e checks the refusal says nothing about the limits and that refusals don't count; the leak crawler spaces its shuffles 2.1 s apart and treats a shuffle still refused as a failure. Privacy page: says Surprise me and the contact form are counted in memory for a few minutes, without numbers. New infrastructure, no new package: one Durable Object class (within Workers Paid: 1 million requests a month included).
 
-**Still for the owner:** pick the site name and write the About text if not done yet (O-09); if you saved your own "Using my photos" text before D-102, its "ask first" link still opens the plain contact form. At M7 on the production domain: Disallow AI Training (O-06), Search Console and Bing (O-07), a Turnstile hostname for the real domain, the external embed check. **Next:** sign-off, then the M6 kickoff.
+**Still for the owner:** pick the site name and write the About text if not done yet (O-09); if you saved your own "Using my photos" text before D-102, its "ask first" link still opens the plain contact form. At M7 on the production domain: Disallow AI Training (O-06), Search Console and Bing (O-07), a Turnstile hostname for the real domain, the external embed check. **Next:** the M6 kickoff (above).
 
 ### Vendor checks (2026-12-01)
 
