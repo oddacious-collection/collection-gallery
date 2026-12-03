@@ -1095,3 +1095,19 @@ a.button-link:hover {
   margin: 0.5rem 0;
   padding: 0;
 }
+
+/* The photos chosen for a permission grant (ADM-17). */
+.grant-photos {
+  margin: 0.75rem 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.grant-photos label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  font-weight: normal;
+}

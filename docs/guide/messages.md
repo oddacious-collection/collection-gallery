@@ -8,10 +8,21 @@ Every photo has an **Ask to use this photo** link: under the photos on the item'
 
 A request tells you which item, which photos (by number, as on the item's page), what they'd use them for, where, and how they'd credit you. Only photos that are public can be asked about.
 
+## Granting permission
+
+When you say yes to a photo request, record it so you can always show who may use what. On the request in **Messages**, choose **Grant permission**: the form starts with their name and address, the item, the photos they asked about, what for, where, and the credit line. Change anything, add your **terms** (for example: non-commercial only, credit as given, no edits beyond cropping) and private **notes**, and choose **Record the grant**. Nothing is sent to them: tell them yourself.
+
+You can also record a grant from an item (**Record a grant** under _Permission grants_ in the item's editor) or on its own from **Grants**, for permission you gave some other way.
+
+- **Grants** in the menu lists every grant, newest first; search finds a name, address, item, use, credit, terms or the reason it was withdrawn. Each item's editor lists its own grants.
+- A grant keeps the item's title and the photo numbers as they were, so it still reads after the item or a photo is deleted.
+- A grant is never deleted. If someone breaks the terms, **Withdraw** it with the date and a note; it stays in the log, marked withdrawn, with their details. **Undo withdrawal** puts it back.
+- The request a grant was made from is kept with it, so it isn't deleted after 180 days and can't be deleted by hand. One request makes at most one grant.
+
 ## Where messages go
 
 - You get an **email** for each message: the visitor's name and address, whether it's a message or a photo request, and what they wrote. For a photo request it lists the item, the photo numbers, and a link to each photo on the site. Links the _visitor_ typed are shown as text (like "hxxps://example[.]com") so nothing they wrote is clickable by accident.
-- Every message is also kept in the admin under **Messages**, newest first, exactly as typed, with small pictures of any photos asked about. **Delete** removes one; all are deleted automatically after 180 days.
+- Every message is also kept in the admin under **Messages**, newest first, exactly as typed, with small pictures of any photos asked about. **Delete** removes one; all are deleted automatically after 180 days, except a request you granted.
 
 Replying to the email goes to the visitor, and shows them your email address. Replying from the admin, from the site's own address, is coming.
 

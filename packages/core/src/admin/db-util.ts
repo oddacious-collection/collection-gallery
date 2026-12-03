@@ -33,7 +33,15 @@ export async function run(db: Db, ops: Op[]): Promise<void> {
 export function audit(
   db: Db,
   targetType:
-    'item' | 'category' | 'media' | 'settings' | 'hashtag_rule' | 'archive' | 'field' | 'tag',
+    | 'item'
+    | 'category'
+    | 'media'
+    | 'settings'
+    | 'hashtag_rule'
+    | 'archive'
+    | 'field'
+    | 'tag'
+    | 'grant',
   actor: string,
   action: string,
   targetId: string,

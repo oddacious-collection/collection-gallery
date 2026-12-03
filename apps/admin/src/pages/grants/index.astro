@@ -1,0 +1,57 @@
+---
+/**
+ * The permission grants log (ADM-17): who may use which photos, newest
+ * first, searchable. Admin-only; grants keep the requester's contact
+ * details for as long as they exist (D-106).
+ */
+import { env } from 'cloudflare:workers';
+import { listGrants } from '@cg/core/admin';
+import Admin from '../../layouts/Admin.astro';
+
+const q = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 200);
+const grants = await listGrants(env.DB, { q });
+---
+
+<Admin title="Grants · Admin">
+  <h1>Permission grants</h1>
+  <p class="hint">
+    Who you've allowed to use your photos, for what and where. A grant keeps the person's name and
+    email and the message it came from for as long as the grant exists, even after it's withdrawn.
+    To record one, open the message and choose <strong>Grant permission</strong>, or use{' '}
+    <strong>Record a grant</strong> on an item's page.
+  </p>
+  <form class="filters" method="get" action="/grants" role="search">
+    <label for="grant-q">
+      Search (name, email, item, use, where, credit, terms, notes, why withdrawn)
+    </label>
+    <div class="isbn-row">
+      <input id="grant-q" name="q" type="search" maxlength="200" value={q} />
+      <button type="submit">Search</button>
+      {q && <a href="/grants">Clear</a>}
+    </div>
+  </form>
+  {grants.length === 0 ? (
+    <p class="muted">{q ? 'No grants match.' : 'No grants yet.'}</p>
+  ) : (
+    <ul class="item-list">
+      {grants.map((g) => (
+        <li>
+          <span class="title">
+            <a href={`/grants/${g.id}`}>{g.requesterName}</a>
+            <span class="hint">
+              {' '}
+              · {g.itemTitle || 'no particular item'}
+              {g.photoNos.length > 0 && ` · photo ${g.photoNos.join(', ')}`}
+            </span>
+          </span>
+          {g.withdrawnOn ? (
+            <span class="badge">Withdrawn {g.withdrawnOn}</span>
+          ) : (
+            <span class="badge public">Granted</span>
+          )}
+          <span class="hint">{g.grantedOn}</span>
+        </li>
+      ))}
+    </ul>
+  )}
+</Admin>

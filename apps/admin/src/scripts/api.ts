@@ -109,6 +109,12 @@ const REASONS: Record<string, string> = {
   tag_in_trash: 'a tag with that name is in the trash; restore it on the Tags page first',
   not_in_trash: 'it is not in the trash',
   not_wishlist: 'only a wishlist entry can be marked as got',
+  linked_to_grant: 'it is kept with the permission grant made from it',
+  already_granted: 'a grant was already recorded from this message; reload the page',
+  not_items_photo: "a chosen photo isn't on this item any more; reload the page",
+  photos_need_item: 'photos can only be chosen for an item',
+  unknown_item: 'that item was deleted',
+  unknown_message: 'that message was deleted',
   unknown_provenance_event: 'that provenance event was deleted; reload the page',
   limiter_unreachable: "the visitor's limit couldn't be reached; try again in a moment",
 };

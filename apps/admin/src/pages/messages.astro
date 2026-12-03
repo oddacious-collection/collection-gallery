@@ -71,15 +71,26 @@ const messages = await listMessages(env.DB);
         )}
         <p class="message-text">{m.message}</p>
         <div class="actions">
-          <button
-            type="button"
-            class="danger"
-            data-api={`/api/messages/${m.id}`}
-            data-method="DELETE"
-            data-confirm="Delete this message for good?"
-          >
-            Delete
-          </button>
+          {m.grantId ? (
+            <a href={`/grants/${m.grantId}`}>Granted: see the grant</a>
+          ) : (
+            <>
+              {m.about === 'photo' && (
+                <a class="button-link" href={`/grants/new?request=${m.id}`}>
+                  Grant permission
+                </a>
+              )}
+              <button
+                type="button"
+                class="danger"
+                data-api={`/api/messages/${m.id}`}
+                data-method="DELETE"
+                data-confirm="Delete this message for good?"
+              >
+                Delete
+              </button>
+            </>
+          )}
         </div>
       </article>
     ))

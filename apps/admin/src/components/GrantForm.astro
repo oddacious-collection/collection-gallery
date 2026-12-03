@@ -1,0 +1,121 @@
+---
+/**
+ * The form for a permission grant (ADM-17): new (from a message, from an
+ * item, or on its own) or editing one. The item and the message are fixed
+ * once recorded; the photos are chosen among the item's own.
+ */
+interface Values {
+  requesterName: string;
+  requesterEmail: string;
+  intendedUse: string;
+  whereUsed: string;
+  creditLine: string;
+  grantedOn: string;
+  terms: string;
+  notes: string;
+  mediaIds: string[];
+}
+interface Props {
+  api: string;
+  method: 'POST' | 'PATCH';
+  then: string;
+  values: Values;
+  photos: Array<{ mediaId: string; n: number; thumbKey: string | null }>;
+  /** New grants only. */
+  itemId?: string | null;
+  requestId?: string | null;
+  submit: string;
+}
+const { api, method, then, values, photos, itemId, requestId, submit } = Astro.props;
+const picked = new Set(values.mediaIds);
+---
+
+<form class="card" data-api={api} data-method={method} data-then={then} data-label="Grant">
+  {method === 'POST' && (
+    <input type="hidden" name="itemId" value={itemId ?? ''} data-type="nullable" />
+  )}
+  {method === 'POST' && (
+    <input type="hidden" name="requestId" value={requestId ?? ''} data-type="nullable" />
+  )}
+  <div class="row">
+    <div>
+      <label for="g-name">Their name</label>
+      <input
+        id="g-name"
+        name="requesterName"
+        type="text"
+        required
+        maxlength="200"
+        value={values.requesterName}
+      />
+    </div>
+    <div>
+      <label for="g-email">Their email</label>
+      <input
+        id="g-email"
+        name="requesterEmail"
+        type="email"
+        required
+        maxlength="254"
+        value={values.requesterEmail}
+      />
+    </div>
+  </div>
+  {photos.length > 0 && (
+    <fieldset class="grant-photos">
+      <legend>Which photos</legend>
+      <ul class="message-photos">
+        {photos.map((p) => (
+          <li>
+            <label>
+              <input
+                type="checkbox"
+                name="mediaIds"
+                value={p.mediaId}
+                data-type="checks"
+                checked={picked.has(p.mediaId)}
+              />
+              {p.thumbKey ? (
+                <img src={`/media/${p.thumbKey}`} alt="" width="96" height="96" loading="lazy" />
+              ) : (
+                <span class="thumb" aria-hidden="true" />
+              )}
+              <span>Photo {p.n}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+    </fieldset>
+  )}
+  <label for="g-use">What for</label>
+  <textarea id="g-use" name="intendedUse" rows="2" maxlength="5000" set:text={values.intendedUse} />
+  <label for="g-where">Where it will appear</label>
+  <textarea id="g-where" name="whereUsed" rows="2" maxlength="5000" set:text={values.whereUsed} />
+  <div class="row">
+    <div>
+      <label for="g-credit">Credit line</label>
+      <input
+        id="g-credit"
+        name="creditLine"
+        type="text"
+        maxlength="300"
+        value={values.creditLine}
+      />
+    </div>
+    <div>
+      <label for="g-on">Granted on</label>
+      <input id="g-on" name="grantedOn" type="date" required value={values.grantedOn} />
+    </div>
+  </div>
+  <label for="g-terms">Terms</label>
+  <textarea id="g-terms" name="terms" rows="3" maxlength="5000" set:text={values.terms} />
+  <p class="hint">For example: non-commercial only, credit as above, no edits beyond cropping.</p>
+  <label for="g-notes">Notes (only you see these)</label>
+  <textarea id="g-notes" name="notes" rows="2" maxlength="5000" set:text={values.notes} />
+  <p data-api-message role="status"></p>
+  <div class="actions">
+    <button type="submit" class="primary">
+      {submit}
+    </button>
+  </div>
+</form>

@@ -597,8 +597,38 @@ export const permissionGrants = sqliteTable(
     terms: text('terms').notNull().default(''),
     notes: text('notes').notNull().default(''),
     createdAt: text('created_at').notNull(),
+    /** M6 (ADM-17, D-106): where the photos will appear (kept with the grant). */
+    whereUsed: text('where_used').notNull().default(''),
+    /** The item's title when granted, so the record still reads if the item goes. */
+    itemTitle: text('item_title').notNull().default(''),
+    /** D-99: permission can be withdrawn; the grant stays, marked, with a note. */
+    withdrawnOn: text('withdrawn_on'),
+    withdrawnNote: text('withdrawn_note').notNull().default(''),
+    updatedAt: text('updated_at').notNull().default(''),
   },
   (t) => [index('permission_grants_item_idx').on(t.itemId)],
+);
+
+/**
+ * The photos (or videos) a grant covers (M6, ADM-17; requests can name
+ * several since D-102), with the number the requester saw. A photo deleted
+ * for good leaves its number (media_id becomes null), so the grant still
+ * says what was granted.
+ */
+export const permissionGrantMedia = sqliteTable(
+  'permission_grant_media',
+  {
+    id: text('id').primaryKey(),
+    grantId: text('grant_id')
+      .notNull()
+      .references(() => permissionGrants.id, { onDelete: 'cascade' }),
+    mediaId: text('media_id').references(() => media.id, { onDelete: 'set null' }),
+    photoNo: integer('photo_no').notNull(),
+  },
+  (t) => [
+    index('permission_grant_media_grant_idx').on(t.grantId),
+    index('permission_grant_media_media_idx').on(t.mediaId),
+  ],
 );
 
 /** Inbound contact-form submissions (§5.7, M5). Auto-deleted after 180 days unless linked. */

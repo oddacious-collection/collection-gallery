@@ -130,6 +130,10 @@ INSERT OR IGNORE INTO permission_grants (id, requester_name, requester_email, it
   ('01SENTH0000000000000000001', 'SENTINEL-SQL-GRANTEE', 'sentinel-sql-grantee@example.invalid',
    '01SENTP0000000000000000001', 'SENTINEL-SQL-INTENDED-USE', 'SENTINEL-SQL-CREDIT', '1901-02-03',
    'SENTINEL-SQL-TERMS', 'SENTINEL-SQL-GRANT-NOTES', '1901-02-03T04:05:06.000Z');
+-- The grants log's own columns (M6 step 7), set again so an older database gets them too.
+UPDATE permission_grants SET where_used = 'SENTINEL-SQL-GRANT-WHERE',
+  item_title = 'SENTINEL-SQL-GRANT-ITEM-TITLE', withdrawn_note = 'SENTINEL-SQL-GRANT-WITHDRAWN'
+  WHERE id = '01SENTH0000000000000000001';
 INSERT OR IGNORE INTO permission_requests (id, received_at, name, email, item_id, intended_use, where_used,
   credit_line, message) VALUES
   ('01SENTJ0000000000000000001', '1901-02-03T04:05:06.000Z', 'SENTINEL-SQL-REQUESTER',

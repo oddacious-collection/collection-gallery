@@ -1,8 +1,9 @@
 /**
  * The admin's Messages inbox (CON-06, D-96 first part): contact-form
  * submissions, newest first, readable and deletable; deleted automatically
- * after 180 days unless linked to a permission grant (the grants log and
- * replying from the site come with M6, ADM-17).
+ * after 180 days unless linked to a permission grant (M6, ADM-17): a
+ * linked message is kept with its grant and can't be deleted by hand either
+ * (D-106: a grant keeps the conversation it came from).
  *
  * The messages are written by strangers: shown as plain text only (Astro
  * escapes them), never rendered as Markdown or HTML (INV-5).
@@ -31,6 +32,8 @@ export interface MessageView {
   whereUsed: string;
   creditLine: string;
   message: string;
+  /** The grant made from it, if any (then it's kept and can't be deleted). */
+  grantId: string | null;
   /** The photos asked about, as numbered on the item's page, with a small image. */
   photos: Array<{ n: number; thumbKey: string | null }>;
 }
@@ -49,6 +52,7 @@ export async function listMessages(d1: D1Database, limit = 200): Promise<Message
       whereUsed: permissionRequests.whereUsed,
       creditLine: permissionRequests.creditLine,
       message: permissionRequests.message,
+      grantId: permissionRequests.grantId,
     })
     .from(permissionRequests)
     .leftJoin(items, eq(items.id, permissionRequests.itemId))
@@ -117,11 +121,12 @@ export async function deleteMessage(
   if (!ULID_PATTERN.test(id)) throw new DomainError('not_found');
   const db = drizzle(d1);
   const [row] = await db
-    .select({ id: permissionRequests.id })
+    .select({ id: permissionRequests.id, grantId: permissionRequests.grantId })
     .from(permissionRequests)
     .where(eq(permissionRequests.id, id))
     .limit(1);
   if (!row) throw new DomainError('not_found');
+  if (row.grantId !== null) throw new DomainError('conflict', { reasons: ['linked_to_grant'] });
   await run(db, [
     db.delete(permissionRequests).where(eq(permissionRequests.id, id)),
     audit(db, 'settings', actor, 'message.delete', id, {}, now.toISOString()),

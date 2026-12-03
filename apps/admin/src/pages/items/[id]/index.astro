@@ -9,6 +9,7 @@ import {
   countInbox,
   listItemMedia,
   listCategoryTree,
+  listGrants,
   listRecords,
   listTags,
   publishBlockers,
@@ -34,7 +35,7 @@ try {
   }
   throw err;
 }
-const [tree, blockers, photos, inboxCount, fieldsView, allTags, categoryTags, records] =
+const [tree, blockers, photos, inboxCount, fieldsView, allTags, categoryTags, records, grants] =
   await Promise.all([
     listCategoryTree(env.DB),
     publishBlockers(env.DB, id),
@@ -44,6 +45,7 @@ const [tree, blockers, photos, inboxCount, fieldsView, allTags, categoryTags, re
     listTags(env.DB),
     suggestedTagsForItem(env.DB, id),
     listRecords(env.DB, id),
+    listGrants(env.DB, { itemId: id }),
   ]);
 // The watermark text for this item's new photos and video posters (D-100).
 const watermark = (await watermarkFor(env.DB, id, watermarkDefaults())) ?? '';
@@ -303,6 +305,33 @@ const REASON: Record<string, string> = {
   </form>
 
   <CollectorRecords itemId={id} records={records} trashed={trashed} />
+
+  <section class="card" aria-labelledby="grants-h">
+    <h2 id="grants-h">Permission grants</h2>
+    {grants.length === 0 ? (
+      <p class="hint">No one has been given permission to use this item's photos yet.</p>
+    ) : (
+      <ul class="record-list">
+        {grants.map((g) => (
+          <li>
+            <a href={`/grants/${g.id}`}>{g.requesterName}</a>, {g.grantedOn}
+            {g.photoNos.length > 0 && ` (photo ${g.photoNos.join(', ')})`}
+            {g.withdrawnOn && (
+              <>
+                {' '}
+                <span class="badge">withdrawn {g.withdrawnOn}</span>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    )}
+    <div class="actions">
+      <a class="button-link" href={`/grants/new?item=${id}`}>
+        Record a grant
+      </a>
+    </div>
+  </section>
 
   <form
     class="card"
