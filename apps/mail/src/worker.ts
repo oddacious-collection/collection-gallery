@@ -7,7 +7,7 @@
  */
 import { loadConfig } from '@cg/core/config';
 import { logEvent } from '@cg/core/errors';
-import { MailConfigSchema, REFUSAL, authVerdicts, receiveReply } from '@cg/core/mail';
+import { MailConfigSchema, REFUSAL, authVerdicts, receiveReply, refusedShape } from '@cg/core/mail';
 
 interface Env {
   DB: D1Database;
@@ -47,7 +47,13 @@ export default {
         outcome.filed ? 'mail_filed' : 'mail_refused',
         outcome.filed
           ? { notified: outcome.notified, ...authFields }
-          : { why: outcome.why, ...authFields },
+          : {
+              why: outcome.why,
+              ...authFields,
+              ...(outcome.why === 'not a reply address'
+                ? refusedShape(message.to, config.REPLY_ADDRESS, message.headers)
+                : {}),
+            },
       );
     } catch {
       logEvent('error', 'mail_unhandled_error', {});

@@ -105,6 +105,36 @@ export function authVerdicts(
   return out;
 }
 
+/**
+ * What a refused email looked like, for the log only, never an outside
+ * address: the part of our own address before any `+` (or `other-domain`),
+ * how long the part after `+` was, and whether the email says it's automatic
+ * (an auto-reply, a read receipt or a delivery report).
+ */
+export function refusedShape(
+  to: string,
+  base: string,
+  headers: { get(name: string): string | null },
+): Record<string, string | number> {
+  const addr = to.trim().toLowerCase();
+  const domain = base.slice(base.lastIndexOf('@')).toLowerCase();
+  let toLocal = 'other-domain';
+  let plusLength = 0;
+  if (addr.endsWith(domain)) {
+    const local = addr.slice(0, addr.length - domain.length);
+    const plus = local.indexOf('+');
+    toLocal = (plus >= 0 ? local.slice(0, plus) : local).slice(0, 40);
+    plusLength = plus >= 0 ? local.length - plus - 1 : 0;
+  }
+  const word = (v: string | null): string => (v ?? '-').slice(0, 40).toLowerCase();
+  return {
+    toLocal,
+    plusLength,
+    autoSubmitted: word(headers.get('Auto-Submitted')),
+    contentType: word(headers.get('Content-Type')).split(';')[0] ?? '-',
+  };
+}
+
 /** The token in `<local>+<token>@<domain>`, if the address is ours. */
 export function tokenFrom(to: string, base: string): string | null {
   const addr = to.trim().toLowerCase();

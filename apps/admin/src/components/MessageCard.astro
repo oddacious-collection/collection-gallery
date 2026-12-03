@@ -10,13 +10,16 @@ import { shortDateTime } from '../lib/format.ts';
 interface Props {
   m: MessageView;
   single?: boolean;
+  /** The visitor wrote since the owner last opened Messages. */
+  isNew?: boolean;
 }
-const { m, single = false } = Astro.props;
+const { m, single = false, isNew = false } = Astro.props;
 ---
 
 <article class="card message" aria-labelledby={`m-${m.id}`}>
   <h2 id={`m-${m.id}`}>
-    {m.lastIsTheirs && <span class="badge public">New answer</span>}{' '}
+    {isNew && <span class="badge public">New</span>}{' '}
+    {m.lastIsTheirs && <span class="badge">They answered</span>}{' '}
     {m.about === 'photo'
       ? m.itemTitle
         ? `Asking to use: ${m.itemTitle}`

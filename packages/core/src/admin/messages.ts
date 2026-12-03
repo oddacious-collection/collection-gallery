@@ -12,7 +12,7 @@
  */
 import { and, desc, eq, isNull, lt, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
-import { items, permissionRequests } from '../db/schema.ts';
+import { items, permissionRequests, settings } from '../db/schema.ts';
 import { ULID_PATTERN } from '../ids.ts';
 import { audit, run, slices } from './db-util.ts';
 import { DomainError } from './domain-error.ts';
@@ -44,9 +44,64 @@ export interface MessageView {
   /** Replies either way, and whether the newest is the visitor's (M6 step 8). */
   replies: number;
   lastIsTheirs: boolean;
+  /** When the visitor last wrote: the message itself or their newest answer. */
+  latestIncomingAt: string;
 }
 
 const ACTIVITY = sql<string>`coalesce(nullif(${permissionRequests.lastActivityAt}, ''), ${permissionRequests.receivedAt})`;
+
+/** When the visitor last wrote: the message, or their newest answer (D-96). */
+const LATEST_INCOMING = sql<string>`max(${permissionRequests.receivedAt}, coalesce((SELECT max(r.at) FROM message_replies r WHERE r.request_id = ${permissionRequests.id} AND r.direction = 'in'), ''))`;
+
+/**
+ * The menu's Messages count (2026-12-03, owner's request): conversations
+ * where the visitor wrote something since the owner last opened Messages.
+ * Kept as one time in `settings`, not per message.
+ */
+const SEEN_KEY = 'messages_seen_through';
+
+async function seenThrough(d1: D1Database): Promise<string> {
+  const [row] = await drizzle(d1)
+    .select({ value: settings.value })
+    .from(settings)
+    .where(eq(settings.key, SEEN_KEY));
+  return row?.value ?? '';
+}
+
+/** How many conversations have something new from the visitor. */
+export async function countNewMessages(d1: D1Database): Promise<number> {
+  const seen = await seenThrough(d1);
+  const [row] = await drizzle(d1)
+    .select({ n: sql<number>`count(*)` })
+    .from(permissionRequests)
+    .where(sql`${LATEST_INCOMING} > ${seen}`);
+  return row?.n ?? 0;
+}
+
+/**
+ * The Messages page: every message, each marked `isNew` if the visitor wrote
+ * since the owner last looked, and then everything shown counts as seen.
+ * "Seen" moves only up to the newest thing actually listed, so a message
+ * arriving while the page is drawn still counts as new next time.
+ */
+export async function openMessages(
+  d1: D1Database,
+  now: Date = new Date(),
+): Promise<Array<MessageView & { isNew: boolean }>> {
+  const seen = await seenThrough(d1);
+  const list = await listMessages(d1);
+  const newest = list.reduce((a, m) => (m.latestIncomingAt > a ? m.latestIncomingAt : a), seen);
+  if (newest > seen) {
+    await drizzle(d1)
+      .insert(settings)
+      .values({ key: SEEN_KEY, value: newest, updatedAt: now.toISOString() })
+      .onConflictDoUpdate({
+        target: settings.key,
+        set: { value: sql`max(${settings.value}, excluded.value)`, updatedAt: now.toISOString() },
+      });
+  }
+  return list.map((m) => ({ ...m, isNew: m.latestIncomingAt > seen }));
+}
 
 function selectMessages(d1: D1Database) {
   return drizzle(d1)
@@ -65,6 +120,7 @@ function selectMessages(d1: D1Database) {
       grantId: permissionRequests.grantId,
       lastActivityAt: ACTIVITY,
       closedAt: permissionRequests.closedAt,
+      latestIncomingAt: LATEST_INCOMING,
     })
     .from(permissionRequests)
     .leftJoin(items, eq(items.id, permissionRequests.itemId));

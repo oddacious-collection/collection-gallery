@@ -9,9 +9,11 @@ import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { DomainError } from '../src/admin/domain-error.ts';
 import {
+  countNewMessages,
   deleteMessage,
   getMessage,
   listMessages,
+  openMessages,
   purgeOldMessages,
 } from '../src/admin/messages.ts';
 import {
@@ -32,6 +34,7 @@ import {
   REPLY_TOKEN_MAX_AGE_DAYS,
   authVerdicts,
   cleanText,
+  refusedShape,
   htmlToText,
   receiveReply,
   type IncomingEmail,
@@ -229,6 +232,42 @@ describe('replies from the site (D-96)', () => {
     expect(view).toMatchObject({ replies: 3, lastIsTheirs: false });
   });
 
+  it('counts what the visitor wrote since Messages was last opened', async () => {
+    await openMessages(env.DB); // earlier tests' messages count as seen
+    const later = (sec: number) => new Date(Date.now() + sec * 1000).toISOString();
+    const a = await message('pat@example.com', later(1));
+    const b = await message('sam@example.com', later(2));
+    expect(await countNewMessages(env.DB)).toBe(2);
+    const first = await openMessages(env.DB);
+    expect(
+      first
+        .filter((m) => m.isNew)
+        .map((m) => m.id)
+        .sort(),
+    ).toEqual([a, b].sort());
+    expect(await countNewMessages(env.DB)).toBe(0);
+    expect((await openMessages(env.DB)).some((m) => m.isNew)).toBe(false);
+
+    // The owner's own reply isn't new; the visitor's answer is.
+    const { token } = await replied(a);
+    await replied(b);
+    expect(await countNewMessages(env.DB)).toBe(0);
+    await receiveReply(
+      email({ to: `reply+${token}@example.org`, body: 'Thanks!' }),
+      env.DB,
+      fakeMailer().mailer,
+      MAIL,
+      new Date(Date.now() + 5000),
+    );
+    expect(await countNewMessages(env.DB)).toBe(1);
+    const second = await openMessages(env.DB);
+    expect(second.filter((m) => m.isNew).map((m) => m.id)).toEqual([a]);
+    expect(await countNewMessages(env.DB)).toBe(0);
+    // Leave nothing dated in the future for the tests after this one.
+    await deleteMessage(env.DB, a, ACTOR);
+    await deleteMessage(env.DB, b, ACTOR);
+  });
+
   it('keeps only text: HTML becomes text, attachments are dropped and counted', async () => {
     const id = await message();
     const { token } = await replied(id);
@@ -397,6 +436,29 @@ describe('replies from the site (D-96)', () => {
 });
 
 describe('sender-check verdicts for the log', () => {
+  it('describes a refused email without any outside address', () => {
+    const h = new Headers({
+      'Auto-Submitted': 'auto-replied',
+      'Content-Type': 'text/plain; charset=utf-8',
+    });
+    expect(refusedShape('Reply-Staging@Example.org', 'reply-staging@example.org', h)).toEqual({
+      toLocal: 'reply-staging',
+      plusLength: 0,
+      autoSubmitted: 'auto-replied',
+      contentType: 'text/plain',
+    });
+    expect(refusedShape('reply+abc@example.org', 'reply@example.org', new Headers())).toMatchObject(
+      {
+        toLocal: 'reply',
+        plusLength: 3,
+        autoSubmitted: '-',
+      },
+    );
+    expect(
+      refusedShape('pat@elsewhere.example', 'reply@example.org', new Headers())['toLocal'],
+    ).toBe('other-domain');
+  });
+
   it('keeps only the verdict words, first of each kind', () => {
     const h =
       'mx.cloudflare.net; dkim=pass header.d=example.net header.s=s1 header.b=abc; ' +
