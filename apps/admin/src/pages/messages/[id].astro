@@ -4,7 +4,9 @@
  * message, then the replies either way, oldest first, then the reply box.
  * Send is the only way anything goes out; it goes from the site's address,
  * and the visitor's answers come back here (and as a short notification).
- * Everything the visitor wrote is shown as plain text.
+ * Everything the visitor wrote is shown as plain text. "Stop accepting
+ * answers" (closing the conversation) is its own card at the bottom, apart
+ * from Send, so it isn't pressed by accident (2026-12-03, after O-13).
  */
 import { env } from 'cloudflare:workers';
 import { DomainError, REPLY_MAX_CHARS, getConversation, getMessage } from '@cg/core/admin';
@@ -54,8 +56,7 @@ const config = await replyConfig();
     )}
     {conv.closedAt && (
       <p class="hint">
-        Closed {shortDateTime(conv.closedAt)}: answers to your replies are refused. Sending another
-        reply reopens it.
+        Not accepting answers since {shortDateTime(conv.closedAt)} (see the bottom of this page).
       </p>
     )}
   </section>
@@ -93,21 +94,40 @@ const config = await replyConfig();
   )}
 
   {conv.entries.length > 0 && (
-    <div class="actions">
+    <section class="card stop-answers" aria-labelledby="stop-h">
+      <h2 id="stop-h">{conv.closedAt ? 'Answers are stopped' : 'Stop accepting answers'}</h2>
       {conv.closedAt ? (
-        <button type="button" data-api={`/api/messages/${id}/reopen`} data-method="POST">
-          Reopen the conversation
-        </button>
+        <>
+          <p class="hint">
+            Since {shortDateTime(conv.closedAt)}, emails sent to your replies' addresses bounce back
+            to the sender, and you aren't told about them. Sending another reply also starts
+            accepting answers again.
+          </p>
+          <div class="actions">
+            <button type="button" data-api={`/api/messages/${id}/reopen`} data-method="POST">
+              Accept answers again
+            </button>
+          </div>
+        </>
       ) : (
-        <button
-          type="button"
-          data-api={`/api/messages/${id}/close`}
-          data-method="POST"
-          data-confirm="Close this conversation? Their answers to your replies will be refused until you reply again or reopen it."
-        >
-          Close the conversation
-        </button>
+        <>
+          <p class="hint">
+            Only for someone who won't stop writing. You don't need this to end a normal
+            conversation: reply addresses stop working by themselves 90 days after your last reply.
+          </p>
+          <div class="actions">
+            <button
+              type="button"
+              class="danger"
+              data-api={`/api/messages/${id}/close`}
+              data-method="POST"
+              data-confirm={`Stop accepting answers from ${m.name}? Anything they send to your replies will bounce back to them, and you won't see it or be told. You can accept answers again later.`}
+            >
+              Stop accepting answers
+            </button>
+          </div>
+        </>
       )}
-    </div>
+    </section>
   )}
 </Admin>
