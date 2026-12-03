@@ -24,6 +24,12 @@ export const AdminConfigSchema = z
         }
       }, 'must be a bare domain such as example.org')
       .optional(),
+    /**
+     * The site's public address, given to Open Library in the ISBN lookup's
+     * User-Agent (ADM-14, D-106 (5)); never the owner's own. Optional: without
+     * it the lookup paces itself to Open Library's slower anonymous rate.
+     */
+    LOOKUP_CONTACT: z.email().max(254).optional(),
     /** e.g. https://myteam.cloudflareaccess.com — also the JWT issuer. */
     ACCESS_TEAM_DOMAIN: z
       .string()

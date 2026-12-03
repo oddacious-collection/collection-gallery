@@ -24,6 +24,7 @@
     "PUBLIC_ORIGIN": "http://localhost:4321",
     "OWNER_NAME": "Oddacious",
     "SITE_DOMAIN": "oddacioustreasures.com",
+    "LOOKUP_CONTACT": "oddacious@oddacioustreasures.com",
     "ACCESS_TEAM_DOMAIN": "https://local-dev.cloudflareaccess.com",
     "ACCESS_AUD": "0000000000000000000000000000000000000000000000000000000000000000",
     "ADMIN_EMAIL": "owner@example.com",

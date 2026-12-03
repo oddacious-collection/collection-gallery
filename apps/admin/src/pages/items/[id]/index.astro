@@ -364,6 +364,38 @@ const REASON: Record<string, string> = {
     </details>
   </form>
 
+  {!trashed && (
+    <section class="card" aria-labelledby="isbn-h" data-isbn={id}>
+      <details>
+        <summary>
+          <h2 id="isbn-h" class="inline-heading">
+            Look up a book by ISBN
+          </h2>
+        </summary>
+        <p class="hint">
+          Asks Open Library (openlibrary.org) for the book's title, authors, publisher and year; you
+          choose what to fill in. Covers are never added: they belong to their publishers.
+        </p>
+        <label for="isbn-input">ISBN (10 or 13 digits)</label>
+        <div class="isbn-row">
+          <input
+            id="isbn-input"
+            type="text"
+            inputmode="text"
+            autocomplete="off"
+            maxlength="40"
+            data-isbn-input
+          />
+          <button type="button" data-isbn-look>
+            Look up
+          </button>
+        </div>
+        <p data-isbn-message role="status"></p>
+        <div data-isbn-result hidden></div>
+      </details>
+    </section>
+  )}
+
   <form
     class="card"
     data-api={`/api/items/${id}/fields`}
@@ -819,4 +851,5 @@ two lines.</pre>
   import '../../../scripts/new-category.ts';
   import '../../../scripts/item-tags.ts';
   import '../../../scripts/documents.ts';
+  import '../../../scripts/isbn.ts';
 </script>
