@@ -31,7 +31,10 @@ async function ask(href: string): Promise<Answer> {
   for (let hop = 0; hop < 3; hop++) {
     const res = await fetch(url, {
       headers: { 'x-cg-surprise': '1' },
-      credentials: 'omit',
+      // The browser's default (same-origin). The public site sets no cookies,
+      // so in production nothing is sent; on staging this carries the Access
+      // sign-in, without which Access turns the request away and the script
+      // fell back to opening the page (owner's report, 2026-12-03).
       cache: 'no-store',
     });
     if (res.status === 429) return { limited: true };
