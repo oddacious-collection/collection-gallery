@@ -33,6 +33,8 @@ export interface SiteSettings {
   watermarkText: string;
   slideshowSeconds: number;
   contactEnabled: boolean;
+  /** Show like counts on the public site (ANL-03, §16: off). */
+  likeCountPublic: boolean;
 }
 
 /** Defaults that come from configuration (the pen name, D-49). */
@@ -76,6 +78,7 @@ const KEYS = {
     fallback: () => '6',
   },
   contactEnabled: { key: 'contact_enabled', schema: Bool, fallback: () => '1' },
+  likeCountPublic: { key: 'like_count_public', schema: Bool, fallback: () => '0' },
 } as const;
 
 type Field = keyof typeof KEYS;
@@ -104,6 +107,7 @@ export async function getSettings(
     watermarkText: v('watermarkText'),
     slideshowSeconds: Number(v('slideshowSeconds')),
     contactEnabled: v('contactEnabled') === '1',
+    likeCountPublic: v('likeCountPublic') === '1',
   };
 }
 
@@ -116,6 +120,7 @@ export const SettingsPatch = z.strictObject({
   watermarkText: z.string().optional(),
   slideshowSeconds: z.union([z.number(), z.string()]).optional(),
   contactEnabled: z.boolean().optional(),
+  likeCountPublic: z.boolean().optional(),
 });
 
 /**

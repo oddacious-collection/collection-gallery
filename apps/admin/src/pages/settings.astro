@@ -115,6 +115,15 @@ const outOfDateText = `${count(wm.photos.length, 'photo')} and ${count(wm.videos
       Let visitors send permission requests and messages
     </label>
 
+    <h2>Likes</h2>
+    <label class="inline">
+      <input type="checkbox" name="likeCountPublic" data-type="bool" checked={s.likeCountPublic} />
+      Show how many likes each item has on the public site
+    </label>
+    <p class="hint">
+      Off: only you see like counts (on the dashboard). Likes still work either way.
+    </p>
+
     <p data-api-message role="status"></p>
     <div class="actions">
       <button class="primary" type="submit">

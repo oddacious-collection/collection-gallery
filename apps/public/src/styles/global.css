@@ -649,6 +649,38 @@ main {
   font-size: 0.9rem;
 }
 
+/* Likes (ANL-03): a quiet toggle; filled heart once liked today. */
+.item-like {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.9rem 0 0;
+}
+
+.like-button[hidden],
+.like-count[hidden] {
+  display: none;
+}
+
+.like-heart::before {
+  content: '\2661';
+}
+
+.like-button[aria-pressed='true'] {
+  border-color: var(--bronze);
+}
+
+.like-button[aria-pressed='true'] .like-heart::before {
+  content: '\2665';
+  color: var(--bronze);
+}
+
+.like-count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 /* Public custom fields (PUB-04, D-79): a small two-column list of facts. */
 .item-fields {
   display: grid;

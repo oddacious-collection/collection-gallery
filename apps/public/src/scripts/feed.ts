@@ -16,6 +16,7 @@
 // Videos in the carousels play in place (PUB-06).
 import './video.ts';
 import { watchViews } from './beacon.ts';
+import { initLikes } from './likes.ts';
 
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const behavior: ScrollBehavior = reduceMotion ? 'auto' : 'smooth';
@@ -127,6 +128,7 @@ function initFeed(feed: HTMLElement): void {
       observer.observe(a);
       views.observe(a);
     }
+    for (const a of nodes) initLikes(a);
   }
 
   function loadNext(): Promise<void> {
@@ -208,6 +210,7 @@ function initFeed(feed: HTMLElement): void {
   // A view counts once an item has been on screen for a second (ANL-01);
   // items loaded ahead don't count until they're shown.
   const views = watchViews(feed);
+  initLikes(feed);
 
   async function go(delta: 1 | -1): Promise<void> {
     if (!current) return;

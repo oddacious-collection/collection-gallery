@@ -136,6 +136,7 @@ export {
   type Metric,
   type Where,
 } from './analytics.ts';
+export { likeCount, likeItem, likedToday } from './likes.ts';
 export { visitorOf } from '../contact-backoff.ts';
 export { escapeHtml, markdownToText, renderInline, renderMarkdown, safeHref } from './markdown.ts';
 
@@ -146,6 +147,8 @@ export const PUBLIC_SETTING_KEYS = [
   'default_license',
   'slideshow_seconds',
   'contact_enabled',
+  // Like counts on the public site (ANL-03); off unless the owner turns it on.
+  'like_count_public',
 ] as const;
 export type PublicSettingKey = (typeof PUBLIC_SETTING_KEYS)[number];
 export type PublicSettings = Partial<Record<PublicSettingKey, string>>;
@@ -175,8 +178,9 @@ export type FetchHandler<Env> = (
 /** Public routes are read-only, except the contact form (CON-01), which also takes POST. */
 const ALLOWED_METHODS = new Set(['GET', 'HEAD']);
 const CONTACT_PATH = '/contact';
-/** The view and visit beacon (ANL-01, ANL-04): the only other path that takes POST. */
+/** The view and visit beacon (ANL-01, ANL-04) and likes (ANL-03): the only other paths that take POST. */
 export const BEACON_PATH = '/beacon';
+export const LIKE_PATH = '/like';
 
 export interface PublicPipelineOptions<Env = unknown> {
   /**
@@ -217,7 +221,7 @@ export function createPublicPipeline<Env extends object>(
 
     const path = new URL(request.url).pathname;
     const contact = path === CONTACT_PATH;
-    const postable = contact || path === BEACON_PATH;
+    const postable = contact || path === BEACON_PATH || path === LIKE_PATH;
     if (!ALLOWED_METHODS.has(request.method) && !(postable && request.method === 'POST')) {
       return withSecurityHeaders(errorResponse(405, { Allow: 'GET, HEAD' }), headerOpts);
     }

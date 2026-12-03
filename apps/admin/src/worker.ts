@@ -13,6 +13,7 @@ import {
   purgeExpiredTagTrash,
   purgeOldMessages,
   purgeOldSecurityEvents,
+  purgeOldLikes,
   purgeOldVisitorText,
   purgeExpiredTrash,
   purgeRemovedInbox,
@@ -41,6 +42,8 @@ const scheduled: ExportedHandlerScheduledHandler<Env> = async (_controller, env,
       await purgeOldSecurityEvents(env.DB);
       // Searches that found nothing and not-found addresses after 90 days (D-106).
       await purgeOldVisitorText(env.DB);
+      // Like hashes and their daily secrets after 48 hours (ANL-03).
+      await purgeOldLikes(env.DB);
     })(),
   );
 };

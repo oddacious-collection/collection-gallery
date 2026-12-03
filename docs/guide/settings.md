@@ -32,3 +32,9 @@ After you change the text, switch it on or off, or change your pen name, the lin
 ## Contact
 
 **Let visitors send permission requests and messages**: turns the contact form, and the "Ask to use this photo" links, on or off.
+
+## Likes
+
+Visitors can like an item (a heart button under it), once per item per day. The site remembers a like for the day without knowing who made it: it keeps a scrambled code that can't be turned back into the visitor's address, and throws it away after two days.
+
+**Show how many likes each item has on the public site**: off at first, so only you see the counts. Likes work either way.

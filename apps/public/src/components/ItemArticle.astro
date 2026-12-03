@@ -193,5 +193,15 @@ const linkText = (url: string) => {
         )}
       </p>
     )}
+    <p class="item-like">
+      <!-- ANL-03: shown and wired by scripts/likes.ts; its state comes from the server. -->
+      <button type="button" class="like-button" data-like={item.slug} aria-pressed="false" hidden>
+        <!-- The button's flex gap spaces these; no text spaces needed. -->
+        <span class="like-heart" aria-hidden="true"></span>
+        <span>Like</span>
+        <span class="like-count" data-like-count hidden></span>
+      </button>
+      <span class="hint" data-like-status role="status"></span>
+    </p>
   </div>
 </article>

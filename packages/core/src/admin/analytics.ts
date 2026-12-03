@@ -6,8 +6,10 @@
  * Only the admin Worker may import this module.
  */
 import { VISITOR_TEXT_RETENTION_DAYS } from '../public/analytics.ts';
+import { purgeOldLikes } from '../public/likes.ts';
 
-export { VISITOR_TEXT_RETENTION_DAYS };
+/** Like hashes and secrets older than 48 hours (ANL-03); the day's first like also does it. */
+export { VISITOR_TEXT_RETENTION_DAYS, purgeOldLikes };
 
 /**
  * The daily job: searches that found nothing and not-found addresses (words

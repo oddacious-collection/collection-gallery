@@ -49,6 +49,13 @@
     // M6 step 3 (D-105): view and visit beacons per visitor. Over the limit,
     // a beacon is silently not counted (nobody is refused); nothing stored.
     { "name": "BEACON_LIMITER", "namespace_id": "1005", "simple": { "limit": 60, "period": 60 } },
+    // M6 step 4 (D-105): "liked today?" checks per visitor; over the limit the
+    // answer is simply "not liked". Liking itself is limited by VISITOR_LIMITER.
+    {
+      "name": "LIKE_CHECK_LIMITER",
+      "namespace_id": "1007",
+      "simple": { "limit": 120, "period": 60 },
+    },
   ],
   // D-105: escalating limits per visitor (search, Surprise me, likes), one
   // small Durable Object per visitor. A light visitor leaves nothing; a heavy
@@ -105,6 +112,11 @@
           "name": "BEACON_LIMITER",
           "namespace_id": "1006",
           "simple": { "limit": 60, "period": 60 },
+        },
+        {
+          "name": "LIKE_CHECK_LIMITER",
+          "namespace_id": "1008",
+          "simple": { "limit": 120, "period": 60 },
         },
       ],
       "durable_objects": {

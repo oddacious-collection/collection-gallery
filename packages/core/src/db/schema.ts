@@ -785,7 +785,18 @@ export const notFoundPaths = sqliteTable(
   (t) => [primaryKey({ columns: [t.date, t.path] })],
 );
 
-/** Like de-duplication (ANL-03, M6): daily-rotated HMACs only, purged after 48 h. */
+/**
+ * The day's random like secret (ANL-03, M6 step 4): made on the day's first
+ * like, deleted with its hashes after 48 h. Never exported or backed up, so
+ * old hashes can never be tested against addresses (public/likes.ts).
+ */
+export const likeSecrets = sqliteTable('like_secrets', {
+  date: text('date').primaryKey(),
+  /** 32 random bytes, base64. */
+  secret: text('secret').notNull(),
+});
+
+/** Like de-duplication (ANL-03, M6): daily-rotated HMACs only, purged after 48 h, never exported. */
 export const likeDedupe = sqliteTable(
   'like_dedupe',
   {
