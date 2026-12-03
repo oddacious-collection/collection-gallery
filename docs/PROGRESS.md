@@ -2,6 +2,25 @@
 
 ## Status: M5 exit test passed (2026-12-02); review summary under M5, awaiting the owner's sign-off. M2, M3 and M4 signed off. CI (CodeQL, gitleaks, ZAP) runs once GitHub is back. Deploys run from the owner's computer while GitHub is suspended (D-76).
 
+## How we work (agreed 2026-12-02)
+
+Claude acts as the developer and a partner: it challenges ideas, numbers and designs that don't fit the goal, gives cost and risk (money, moving parts, what can break) at each kickoff and whenever something adds infrastructure, puts mid-task ideas in the backlog below and decides when they fit, and says when to start a fresh session.
+
+**Checking work, in proportion (proposed 2026-12-02; the owner may disagree):**
+
+- **While building:** lint, typecheck and the unit tests for what changed (seconds).
+- **Each commit:** all unit tests, lint, typecheck. Plus `leak:local` when the change touches public pages, public queries, the seed or the leak suite.
+- **Before a staging deploy (the INV-1 gate):** the full local chain, with e2e in one browser (WebKit, closest to the owner's iPhone). Deploy in batches: when the owner needs to try something, or every few steps, not every commit. The staging leak crawl runs after deploys that change public-facing code.
+- **End of each milestone, and in CI once GitHub is back:** everything, in all three browsers, plus the staging crawl.
+- **Security review:** each milestone kickoff gets a short security design section for the owner to poke at (what data, who can reach it, abuse cases, what fails). Each milestone end gets an independent fresh-context security review of the diff. Before production (M7): an outside review if the budget allows.
+
+## Backlog (ideas parked until their time; Claude places them)
+
+- **Escalating per-visitor limits → M6 step 1** (likes need limits, and the rate-limit panel shows them). Owner's model: the more you try, the longer the block. Principles: each tier's average rate is lower than what the tier below lets through; tries made while blocked count; blocks grow (seconds → minutes → a day). Draft for Surprise me, to settle at the kickoff: more than 3 in 5 s → 15 s; more than 40 in 2 minutes → 10 minutes; more than 600 in an hour → a day. One shared limiter for search (per visitor, replacing D-53's site-wide key), Surprise me (replacing D-104's numbers) and likes. Blocks longer than a few seconds must be written to the visitor's object and deleted when they end (Privacy: "up to a day"). Owner's rule: no global limits (they're a denial-of-service lever); the contact form's 1,000-a-day ceiling becomes an alert to the owner instead of a refusal; floods from many addresses are left to Cloudflare's DDoS protection, plus a billing alert.
+- **Hoodwinks Surprise me button → after M6** (front-end polish), once the owner sends pictures. The button is a pair of closed flip-up goggles with "Surprise me"; on click the reel spins and the lids open as it lands. To decide: the owner's photos (with a half-open frame) or a drawing, which buttons, what reduced-motion and no-JavaScript visitors see.
+- Bot-defence and telemetry design session (M6/M7, with D-98).
+- Optional read-only MCP server (after M7), takedown helper, copyright registration package, CC BY-SA option for Wikimedia (needs a careful migration), self-hosted serif font (owner undecided), desktop HEIC decoding.
+
 ## M5 Presentation & rights (kickoff drafted 2026-12-01, night; building the settled parts while the owner is away)
 
 **Scope (§12):** MED-06 watermark and regeneration, RGT-01–07 (licences, credit, machine-readable rights, "Using my photos", AI crawlers, no right-click blocking), PUB-11 slideshow, PUB-12 static pages, PUB-13 embeds, PUB-14 sharing and search engines (with D-93), MED-11 hotlink protection, §5.7 contact form. Settings page (ADM-15) comes with it: the watermark, licence, pen name and contact switch all live there.
