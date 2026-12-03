@@ -16,9 +16,9 @@ export const GET: APIRoute = async ({ params, url }) => {
   if (!SHUFFLE_CODE.test(code)) return new Response(null, { status: 404, headers });
   const { success } = await env.SEARCH_LIMITER.limit({ key: 'shuffle' });
   if (!success) {
-    return new Response('Too many surprises right now. Please try again in a minute.', {
+    return new Response('Too many surprises right now. Please try again later.', {
       status: 429,
-      headers: { ...headers, 'retry-after': '60' },
+      headers, // no Retry-After (D-103)
     });
   }
   const scope = contextFromUrl(url);

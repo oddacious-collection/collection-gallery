@@ -64,8 +64,9 @@ if (q) {
   const { success } = await env.SEARCH_LIMITER.limit({ key: 'search' });
   if (!success) {
     limited = true;
+    // No Retry-After and no time in the text: limits are never described
+    // to whoever hits them (D-103).
     Astro.response.status = 429;
-    Astro.response.headers.set('Retry-After', '60');
   } else if (view === 'feed') {
     feed = await listContextItems(env.DB, context, offset, size);
     results = { cards: [], total: feed.total };
@@ -101,7 +102,7 @@ Astro.response.headers.set('Cache-Control', 'no-store');
 
   {limited && (
     <p class="notice" role="status">
-      Too many searches right now. Please try again in a minute.
+      Too many searches right now. Please try again later.
     </p>
   )}
   {results && (

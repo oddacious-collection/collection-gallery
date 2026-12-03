@@ -12,9 +12,9 @@ import { contextFromUrl, scopeQuery } from '../../lib/context.ts';
 export const GET: APIRoute = async ({ url }) => {
   const { success } = await env.SEARCH_LIMITER.limit({ key: 'shuffle' });
   if (!success) {
-    return new Response('Too many surprises right now. Please try again in a minute.', {
+    return new Response('Too many surprises right now. Please try again later.', {
       status: 429,
-      headers: { 'retry-after': '60', 'cache-control': 'no-store' },
+      headers: { 'cache-control': 'no-store' }, // no Retry-After (D-103)
     });
   }
   const scope = scopeQuery(contextFromUrl(url));
