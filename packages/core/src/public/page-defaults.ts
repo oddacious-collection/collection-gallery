@@ -64,7 +64,7 @@ Backups of the site, which include messages, are kept for up to 12 months.
 
 ## Who else handles it
 
-The site runs on Cloudflare, which handles every request, including your IP address, to deliver and protect the site. Backups are stored with Backblaze. The contact page uses Cloudflare Turnstile to check for spam. Each follows its own privacy policy.
+The site uses service providers to host it, protect it, and store backups.
 
 ## Do Not Track
 
