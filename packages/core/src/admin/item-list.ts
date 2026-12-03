@@ -9,7 +9,7 @@
  *
  * Only the admin Worker may import this module.
  */
-import { sql, type SQL } from 'drizzle-orm';
+import { getTableColumns, sql, type SQL } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { z } from 'zod';
 import { ITEM_STATUSES, items } from '../db/schema.ts';
@@ -25,6 +25,7 @@ export const ADMIN_LIST_SORTS = [
   'title',
   'price',
   'bought',
+  'value',
 ] as const;
 export const ADMIN_LIST_MISSING = ['alt', 'photo', 'category'] as const;
 export const ADMIN_LIST_PAGE = 100;
@@ -45,6 +46,8 @@ export const AdminListQuery = z.object({
   missing: z.enum(ADMIN_LIST_MISSING).optional(),
   priceMin: money.optional(),
   priceMax: money.optional(),
+  valueMin: money.optional(),
+  valueMax: money.optional(),
   boughtFrom: day.optional(),
   boughtTo: day.optional(),
   postedFrom: looseDate.optional(),
@@ -66,6 +69,8 @@ const PARAMS = {
   missing: 'missing',
   priceMin: 'price_min',
   priceMax: 'price_max',
+  valueMin: 'value_min',
+  valueMax: 'value_max',
   boughtFrom: 'bought_from',
   boughtTo: 'bought_to',
   postedFrom: 'posted_from',
@@ -119,6 +124,8 @@ export function hasAdminFilters(q: AdminListQuery): boolean {
     q.missing !== undefined ||
     q.priceMin !== undefined ||
     q.priceMax !== undefined ||
+    q.valueMin !== undefined ||
+    q.valueMax !== undefined ||
     q.boughtFrom !== undefined ||
     q.boughtTo !== undefined ||
     q.postedFrom !== undefined ||
@@ -137,6 +144,14 @@ function periodEnd(v: string): string {
   }
   return `${v}T23:59:59.999Z`;
 }
+
+/**
+ * The current estimate (ADM-13): the latest valuation by date, then by when
+ * it was entered. A correlated lookup per item, on the valuations index.
+ */
+const ESTIMATE_SQL = `(SELECT v.value_cents FROM valuations v WHERE v.item_id = items.id
+  ORDER BY v.date DESC, v.created_at DESC, v.id DESC LIMIT 1)`;
+const estimate = sql.raw(ESTIMATE_SQL);
 
 const contains = (column: SQL, needle: string) =>
   sql`instr(lower(${column}), lower(${needle})) > 0`;
@@ -188,6 +203,12 @@ function conditions(q: AdminListQuery): SQL[] {
   if (q.priceMax !== undefined) {
     where.push(sql`items.purchase_price_cents <= ${Math.round(q.priceMax * 100)}`);
   }
+  if (q.valueMin !== undefined) {
+    where.push(sql`${estimate} >= ${Math.round(q.valueMin * 100)}`);
+  }
+  if (q.valueMax !== undefined) {
+    where.push(sql`${estimate} <= ${Math.round(q.valueMax * 100)}`);
+  }
   if (q.boughtFrom) where.push(sql`items.purchase_date >= ${q.boughtFrom}`);
   if (q.boughtTo) where.push(sql`items.purchase_date <= ${q.boughtTo}`);
   if (q.postedFrom) where.push(sql`items.posted_at >= ${q.postedFrom}`);
@@ -210,9 +231,11 @@ const SORT_SQL: Record<AdminListQuery['sort'], string> = {
   title: 'lower(items.title)',
   price: 'items.purchase_price_cents',
   bought: 'items.purchase_date',
+  value: ESTIMATE_SQL,
 };
 
-export type AdminListRow = typeof items.$inferSelect;
+/** An item, plus its current estimate in cents (null without valuations). */
+export type AdminListRow = typeof items.$inferSelect & { estimateCents: number | null };
 
 /** One page of the filtered, sorted list, and how many items match in all. */
 export async function searchAdminItems(
@@ -228,7 +251,13 @@ export async function searchAdminItems(
   const order = sql`${column} IS NULL, ${column} ${dir}, items.id ${dir}`;
   const offset = (q.page - 1) * pageSize;
   const [rows, counted] = await Promise.all([
-    db.select().from(items).where(where).orderBy(order).limit(pageSize).offset(offset),
+    db
+      .select({ ...getTableColumns(items), estimateCents: sql<number | null>`${estimate}` })
+      .from(items)
+      .where(where)
+      .orderBy(order)
+      .limit(pageSize)
+      .offset(offset),
     db.get<{ n: number }>(sql`SELECT count(*) AS n FROM items WHERE ${where}`),
   ]);
   return { rows, total: counted?.n ?? 0 };

@@ -9,6 +9,7 @@ import {
   countInbox,
   listItemMedia,
   listCategoryTree,
+  listRecords,
   listTags,
   publishBlockers,
   sortTagNames,
@@ -18,6 +19,7 @@ import {
 } from '@cg/core/admin';
 import Admin from '../../../layouts/Admin.astro';
 import CategoryChecks from '../../../components/CategoryChecks.astro';
+import CollectorRecords from '../../../components/CollectorRecords.astro';
 import { LICENSE_LABEL, STATUS_LABEL, centsToInput, shortDateTime } from '../../../lib/format.ts';
 import { embedSnippet } from '../../../lib/embed.ts';
 import { watermarkDefaults } from '../../../lib/watermark.ts';
@@ -32,15 +34,17 @@ try {
   }
   throw err;
 }
-const [tree, blockers, photos, inboxCount, fieldsView, allTags, categoryTags] = await Promise.all([
-  listCategoryTree(env.DB),
-  publishBlockers(env.DB, id),
-  listItemMedia(env.DB, id),
-  countInbox(env.DB),
-  itemFieldsView(env.DB, id),
-  listTags(env.DB),
-  suggestedTagsForItem(env.DB, id),
-]);
+const [tree, blockers, photos, inboxCount, fieldsView, allTags, categoryTags, records] =
+  await Promise.all([
+    listCategoryTree(env.DB),
+    publishBlockers(env.DB, id),
+    listItemMedia(env.DB, id),
+    countInbox(env.DB),
+    itemFieldsView(env.DB, id),
+    listTags(env.DB),
+    suggestedTagsForItem(env.DB, id),
+    listRecords(env.DB, id),
+  ]);
 // The watermark text for this item's new photos and video posters (D-100).
 const watermark = (await watermarkFor(env.DB, id, watermarkDefaults())) ?? '';
 // Existing tag names, for suggestions and "Did you mean…?" (scripts/item-tags.ts).
@@ -297,6 +301,8 @@ const REASON: Record<string, string> = {
       </button>
     </div>
   </form>
+
+  <CollectorRecords itemId={id} records={records} trashed={trashed} />
 
   <form
     class="card"
@@ -812,4 +818,5 @@ two lines.</pre>
   import '../../../scripts/video/captions.ts';
   import '../../../scripts/new-category.ts';
   import '../../../scripts/item-tags.ts';
+  import '../../../scripts/documents.ts';
 </script>

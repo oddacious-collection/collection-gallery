@@ -144,8 +144,12 @@ export function withSecurityHeaders(response: Response, opts: HeaderOptions): Re
   const out = new Response(response.body, response);
   for (const name of STRIPPED_HEADERS) out.headers.delete(name);
   out.headers.delete('set-cookie');
+  const attachment = /^\s*attachment/i.test(out.headers.get('content-disposition') ?? '');
   for (const [name, value] of Object.entries(securityHeaders(opts))) {
-    out.headers.set(name, value);
+    // A download (ABU-04: documents, originals, exports) is also sandboxed, so
+    // even if a browser ever rendered one it could run nothing.
+    const sandboxed = attachment && name.startsWith('Content-Security-Policy');
+    out.headers.set(name, sandboxed ? `${value}; sandbox` : value);
   }
   return out;
 }

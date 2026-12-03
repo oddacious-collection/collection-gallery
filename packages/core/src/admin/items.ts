@@ -14,6 +14,7 @@ import {
   ITEM_KINDS,
   ITEM_STATUSES,
   LICENSES,
+  PROVENANCE_TYPES,
   WATERMARK_OVERRIDES,
   categories,
   fieldDefinitions,
@@ -23,9 +24,11 @@ import {
   itemTags,
   items,
   media,
+  provenanceEvents,
   slugRedirects,
   tagRedirects,
   tags,
+  valuations,
 } from '../db/schema.ts';
 import { ulid } from '../ids.ts';
 import { sortTagNames } from '../tag-order.ts';
@@ -100,15 +103,40 @@ async function slugTaken(db: Db, candidate: string, exceptItemId?: string): Prom
 /** An item's custom field values by field id, each in position order (D-78). */
 export type FieldValues = Record<string, string[]>;
 
+/** A valuation as kept in revision snapshots (ADM-13). */
+export const ValuationSnapshot = z.object({
+  id: z.string(),
+  date: z.string(),
+  valueCents: z.number(),
+  currency: z.string(),
+  source: z.string(),
+  note: z.string(),
+  createdAt: z.string(),
+});
+export type ValuationSnapshot = z.infer<typeof ValuationSnapshot>;
+
+/** A provenance event as kept in revision snapshots (ADM-13). */
+export const ProvenanceSnapshot = z.object({
+  id: z.string(),
+  date: z.string(),
+  type: z.enum(PROVENANCE_TYPES),
+  counterparty: z.string(),
+  description: z.string(),
+  createdAt: z.string(),
+});
+export type ProvenanceSnapshot = z.infer<typeof ProvenanceSnapshot>;
+
 interface Relations {
   categoryIds: string[];
   tagIds: string[];
   mediaIds: string[];
   fieldValues: FieldValues;
+  valuations: ValuationSnapshot[];
+  provenance: ProvenanceSnapshot[];
 }
 
 async function readRelations(db: Db, itemId: string): Promise<Relations> {
-  const [cats, tagRows, mediaRows, values] = await db.batch([
+  const [cats, tagRows, mediaRows, values, valuationRows, provenanceRows] = await db.batch([
     db
       .select({ id: itemCategories.categoryId })
       .from(itemCategories)
@@ -124,6 +152,31 @@ async function readRelations(db: Db, itemId: string): Promise<Relations> {
       .from(itemFieldValues)
       .where(eq(itemFieldValues.itemId, itemId))
       .orderBy(itemFieldValues.fieldId, itemFieldValues.position),
+    db
+      .select({
+        id: valuations.id,
+        date: valuations.date,
+        valueCents: valuations.valueCents,
+        currency: valuations.currency,
+        source: valuations.source,
+        note: valuations.note,
+        createdAt: valuations.createdAt,
+      })
+      .from(valuations)
+      .where(eq(valuations.itemId, itemId))
+      .orderBy(valuations.date, valuations.createdAt, valuations.id),
+    db
+      .select({
+        id: provenanceEvents.id,
+        date: provenanceEvents.date,
+        type: provenanceEvents.type,
+        counterparty: provenanceEvents.counterparty,
+        description: provenanceEvents.description,
+        createdAt: provenanceEvents.createdAt,
+      })
+      .from(provenanceEvents)
+      .where(eq(provenanceEvents.itemId, itemId))
+      .orderBy(provenanceEvents.date, provenanceEvents.createdAt, provenanceEvents.id),
   ]);
   const fieldValues: FieldValues = {};
   for (const r of values) (fieldValues[r.fieldId] ??= []).push(r.value);
@@ -132,6 +185,8 @@ async function readRelations(db: Db, itemId: string): Promise<Relations> {
     tagIds: tagRows.map((r) => r.id).sort(),
     mediaIds: mediaRows.map((r) => r.id),
     fieldValues,
+    valuations: valuationRows,
+    provenance: provenanceRows,
   };
 }
 
@@ -139,8 +194,9 @@ async function readRelations(db: Db, itemId: string): Promise<Relations> {
 
 /**
  * Revision snapshot format (version 1). Stored as JSON in item_revisions.
- * `notes` (D-87) and `fieldValues` (D-78) were added in M3: older snapshots
- * lack them, and restoring one of those leaves both as they are now.
+ * `notes` (D-87) and `fieldValues` (D-78) were added in M3, `valuations` and
+ * `provenance` (ADM-13) in M6: older snapshots lack them, and restoring one
+ * of those leaves them as they are now.
  */
 export const RevisionSnapshot = z.object({
   v: z.literal(1),
@@ -166,6 +222,8 @@ export const RevisionSnapshot = z.object({
   tagIds: z.array(z.string()),
   mediaIds: z.array(z.string()),
   fieldValues: z.record(z.string(), z.array(z.string())).optional(),
+  valuations: z.array(ValuationSnapshot).optional(),
+  provenance: z.array(ProvenanceSnapshot).optional(),
 });
 export type RevisionSnapshot = z.infer<typeof RevisionSnapshot>;
 
@@ -194,6 +252,8 @@ function snapshotOf(row: ItemRow, rel: Relations): RevisionSnapshot {
     tagIds: rel.tagIds,
     mediaIds: rel.mediaIds,
     fieldValues: rel.fieldValues,
+    valuations: rel.valuations,
+    provenance: rel.provenance,
   };
 }
 
@@ -247,6 +307,53 @@ export async function itemFieldsChange(
     ops: (fieldValues) => [
       db.update(items).set({ updatedAt: at }).where(eq(items.id, itemId)),
       revisionOp(db, { ...item, updatedAt: at }, { ...rel, fieldValues }, at),
+    ],
+  };
+}
+
+/**
+ * For changes to an item's collector records (admin/records.ts, ADM-13): the
+ * item row and its current valuations and provenance, plus the ops that bump
+ * its `updated_at` and snapshot it with the new ones, so a deleted entry
+ * stays in the history and can be put back (INV-2). Throws not_found for an
+ * unknown item and conflict for one in the trash.
+ */
+export async function itemRecordsChange(
+  db: Db,
+  itemId: string,
+  at: string,
+): Promise<{
+  item: ItemRow;
+  valuations: ValuationSnapshot[];
+  provenance: ProvenanceSnapshot[];
+  ops: (next: { valuations?: ValuationSnapshot[]; provenance?: ProvenanceSnapshot[] }) => Op[];
+}> {
+  const item = await getRow(db, itemId);
+  if (item.deletedAt !== null) throw new DomainError('conflict', { reasons: ['in_trash'] });
+  const rel = await readRelations(db, itemId);
+  const byDate = <T extends { date: string; createdAt: string; id: string }>(list: T[]) =>
+    [...list].sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) ||
+        a.createdAt.localeCompare(b.createdAt) ||
+        a.id.localeCompare(b.id),
+    );
+  return {
+    item,
+    valuations: rel.valuations,
+    provenance: rel.provenance,
+    ops: (next) => [
+      db.update(items).set({ updatedAt: at }).where(eq(items.id, itemId)),
+      revisionOp(
+        db,
+        { ...item, updatedAt: at },
+        {
+          ...rel,
+          valuations: byDate(next.valuations ?? rel.valuations),
+          provenance: byDate(next.provenance ?? rel.provenance),
+        },
+        at,
+      ),
     ],
   };
 }
@@ -398,7 +505,14 @@ export async function createItem(
     updatedAt: at,
     deletedAt: null,
   };
-  const empty: Relations = { categoryIds: [], tagIds: [], mediaIds: [], fieldValues: {} };
+  const empty: Relations = {
+    categoryIds: [],
+    tagIds: [],
+    mediaIds: [],
+    fieldValues: {},
+    valuations: [],
+    provenance: [],
+  };
   await run(db, [
     db.insert(items).values(row),
     revisionOp(db, row, empty, at),
@@ -700,6 +814,48 @@ export async function restoreRevision(
       db.delete(itemFieldValues).where(eq(itemFieldValues.itemId, itemId)),
       ...rows.map((r) => db.insert(itemFieldValues).values(r)),
     ]);
+  }
+
+  // Valuations and provenance (ADM-13, M6): put back the snapshot's entries
+  // and remove later ones. Entries are updated in place rather than deleted
+  // and re-inserted, so documents linked to a provenance event stay linked.
+  if (current.deletedAt === null) {
+    const rel = await readRelations(db, itemId);
+    const ops: Op[] = [];
+    if (snap.valuations !== undefined) {
+      const keep = new Set(snap.valuations.map((v) => v.id));
+      for (const v of rel.valuations) {
+        if (!keep.has(v.id)) ops.push(db.delete(valuations).where(eq(valuations.id, v.id)));
+      }
+      for (const v of snap.valuations) {
+        ops.push(
+          db
+            .insert(valuations)
+            .values({ ...v, itemId })
+            .onConflictDoUpdate({ target: valuations.id, set: { ...omit(v, 'id'), itemId } }),
+        );
+      }
+    }
+    if (snap.provenance !== undefined) {
+      const keep = new Set(snap.provenance.map((p) => p.id));
+      for (const p of rel.provenance) {
+        if (!keep.has(p.id)) {
+          ops.push(db.delete(provenanceEvents).where(eq(provenanceEvents.id, p.id)));
+        }
+      }
+      for (const p of snap.provenance) {
+        ops.push(
+          db
+            .insert(provenanceEvents)
+            .values({ ...p, itemId })
+            .onConflictDoUpdate({
+              target: provenanceEvents.id,
+              set: { ...omit(p, 'id'), itemId },
+            }),
+        );
+      }
+    }
+    await run(db, ops);
   }
 
   const slugFree = !(await slugTaken(db, snap.item.slug, itemId));

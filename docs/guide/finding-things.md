@@ -11,10 +11,10 @@ Open **Search, filter and sort** above the list.
 - **Tag**.
 - **Missing**: items with a photo that has no **alt text**, items with **no photo**, or items with **no category**.
 - **Open to parting with**.
-- **Price** and **bought** ranges (your private purchase records).
+- **Price** and **bought** ranges (your private purchase records), and a **current estimate** range (the latest valuation, see [Items](items.md)).
 - **Posted** range: a year (2024) or a year and month (2024-03).
 - **Field**: any of your fields, either containing some text or just having a value.
-- **Sort by** last changed, created, posted, title, purchase price or purchase date, either way round. Items without a value sort last.
+- **Sort by** last changed, created, posted, title, purchase price, purchase date or current estimate, either way round. Items without a value sort last.
 
 Press **Show**. The address of the page keeps your filters, so you can bookmark a filtered list. **Clear filters** starts again.
 

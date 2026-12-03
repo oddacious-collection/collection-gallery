@@ -35,13 +35,23 @@ These are never shown publicly:
 - **Open to parting with**: see [Wishlist and parting](wishlist.md).
 - **Notes**: anything you want to remember. Notes are searchable in the admin and kept in the item's history.
 
+## Collector records
+
+The **Collector records** card, under Details, keeps the paperwork side of an item. None of it is ever shown publicly.
+
+- **Valuations**: a date, a value in US dollars, where it came from (an appraiser, an auction record, a price guide) and a note. Keep adding them over the years: the **latest by date** is the item's **current estimate**, shown in the item list (where you can also filter and sort by it).
+- **Provenance**: the item's story as a timeline: acquired, gifted, appraised, restored, exhibited or other, with a date, who it was from, to or by, and a description. Old records are often vague, so the date can be just a year (1987) or a year and month (1987-05).
+- **Documents**: receipts, certificates, letters. PDF, JPEG, PNG or WebP files up to 25 MB each, attached to the item in general or to one provenance event. PDFs are kept exactly as they are. Pictures lose their hidden details (such as where and when a photo was taken) before they are stored; a photo taken sideways keeps only the note that turns it the right way up. Documents are only ever downloaded, never opened in the page.
+
+Each entry has **Edit** and **Delete**. A deleted valuation or provenance event stays in the item's history, and restoring an earlier version brings it back. A document goes to the trash for 30 days instead (**In the trash**, under the documents), then is deleted for good. Every change is recorded in the audit log.
+
 ## Fields
 
 The **Fields** card shows the fields that this item's categories use. See [Fields](fields.md).
 
 ## History
 
-Every save is kept. **History** (at the bottom of an item's page) lists each change: what changed, when. You can **restore** an older version; that brings back its text, categories, tags and fields, but never changes whether the item is public. Restoring is itself saved in the history, so you can always go back.
+Every save is kept. **History** (at the bottom of an item's page) lists each change: what changed, when. You can **restore** an older version; that brings back its text, categories, tags, fields, valuations and provenance, but never changes whether the item is public. Restoring is itself saved in the history, so you can always go back.
 
 ## The trash
 

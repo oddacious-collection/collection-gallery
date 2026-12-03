@@ -12,6 +12,12 @@ export function centsToInput(cents: number | null | undefined): string {
   return (cents / 100).toFixed(2);
 }
 
+/** 123456 → "$1,234.56" (prices are USD, D-57). */
+export function usd(cents: number | null | undefined): string {
+  if (cents === null || cents === undefined) return '';
+  return (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+}
+
 export const STATUS_LABEL = { draft: 'Draft', public: 'Public', private: 'Private' } as const;
 
 export const LICENSE_LABEL: Record<string, string> = {

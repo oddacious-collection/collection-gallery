@@ -1,9 +1,15 @@
 ---
 import { env } from 'cloudflare:workers';
-import { DomainError, getItem, listCategoryTree, listRevisions } from '@cg/core/admin';
+import {
+  DomainError,
+  PROVENANCE_LABEL,
+  getItem,
+  listCategoryTree,
+  listRevisions,
+} from '@cg/core/admin';
 import type { RevisionSnapshot } from '@cg/core/admin';
 import Admin from '../../../layouts/Admin.astro';
-import { shortDateTime } from '../../../lib/format.ts';
+import { shortDateTime, usd } from '../../../lib/format.ts';
 
 const id = String(Astro.params['id']);
 let item;
@@ -71,7 +77,39 @@ function changes(prev: RevisionSnapshot | undefined, cur: RevisionSnapshot): str
   ) {
     out.push('Custom fields changed');
   }
+  // Collector records are in snapshots from M6 on (ADM-13).
+  out.push(
+    ...recordChanges(
+      prev.valuations,
+      cur.valuations,
+      (v) => `valuation ${v.date} ${usd(v.valueCents)}`,
+    ),
+    ...recordChanges(
+      prev.provenance,
+      cur.provenance,
+      (p) => `provenance ${p.date} ${PROVENANCE_LABEL[p.type].toLowerCase()}`,
+    ),
+  );
   return out.length > 0 ? out : ['No visible change'];
+}
+
+/** "Added …", "Deleted …", "Changed …" for one list of records, by id. */
+function recordChanges<T extends { id: string }>(
+  prev: T[] | undefined,
+  cur: T[] | undefined,
+  name: (r: T) => string,
+): string[] {
+  // Snapshots from before M6 have no list; there were no records to show then.
+  const before = new Map((prev ?? []).map((r) => [r.id, r]));
+  const after = new Map((cur ?? []).map((r) => [r.id, r]));
+  const out: string[] = [];
+  for (const [id, r] of after) {
+    const old = before.get(id);
+    if (!old) out.push(`Added ${name(r)}`);
+    else if (JSON.stringify(old) !== JSON.stringify(r)) out.push(`Changed ${name(r)}`);
+  }
+  for (const [id, r] of before) if (!after.has(id)) out.push(`Deleted ${name(r)}`);
+  return out;
 }
 // Oldest first for diffing, shown newest first.
 const ordered = [...revisions].reverse();
@@ -86,8 +124,9 @@ const rows = ordered
   </p>
   <h1>Revision history</h1>
   <p class="hint">
-    Every save is kept. Restoring brings back the text, details, categories and tags from that
-    point; it never changes whether the item is public.
+    Every save is kept. Restoring brings back the text, details, categories, tags, valuations and
+    provenance from that point; it never changes whether the item is public. Documents have their
+    own trash, on the item's page.
   </p>
   <ul class="item-list">
     {rows.map((r, i) => (

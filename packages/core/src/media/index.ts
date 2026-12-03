@@ -30,6 +30,19 @@ export {
   webpHasOnlyRightsMetadata,
   type WebpInfo,
 } from './webp.ts';
+export {
+  DOCUMENT_MAX_BYTES,
+  DOCUMENT_TYPES,
+  DocumentError,
+  documentTypeOf,
+  orientationExif,
+  prepareDocument,
+  readOrientation,
+  stripJpegForDocument,
+  stripPngMetadata,
+  stripWebpMetadata,
+  type DocumentType,
+} from './document.ts';
 export { ACCEPTED_IMAGE_INPUTS, SNIFF_BYTES, sniffInput, type InputKind } from './sniff.ts';
 export {
   DERIVATIVE_EDGES,

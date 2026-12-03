@@ -1031,3 +1031,43 @@ a.button-link:hover {
 .security-events li p {
   margin: 0.15rem 0;
 }
+
+/* Collector records (ADM-13): valuations, provenance, documents. */
+.records h3 {
+  margin: 1.25rem 0 0.25rem;
+}
+
+.record-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.record-list li {
+  border-top: 1px solid var(--line);
+  padding: 0.5rem 0;
+  overflow-wrap: anywhere;
+}
+
+.record-list li p {
+  margin: 0.15rem 0;
+}
+
+.record-note {
+  white-space: pre-line;
+}
+
+.record-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem 1rem;
+}
+
+.record-tools details {
+  flex: 1 1 16rem;
+}
+
+.record-add {
+  margin-top: 0.5rem;
+}

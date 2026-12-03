@@ -18,7 +18,7 @@ import {
   searchAdminItems,
 } from '@cg/core/admin';
 import Admin from '../../layouts/Admin.astro';
-import { LICENSE_LABEL, STATUS_LABEL, shortDateTime } from '../../lib/format.ts';
+import { LICENSE_LABEL, STATUS_LABEL, shortDateTime, usd } from '../../lib/format.ts';
 
 // Filters, sorts and search live in the address (ADM-10, D-85).
 const query = parseAdminListQuery(Astro.url.searchParams);
@@ -170,6 +170,28 @@ const labels: Record<View, string> = {
       </div>
       <div class="row">
         <div>
+          <label for="f-vmin">Current estimate from (USD)</label>
+          <input
+            id="f-vmin"
+            name="value_min"
+            type="text"
+            inputmode="decimal"
+            value={query.valueMin ?? ''}
+          />
+        </div>
+        <div>
+          <label for="f-vmax">Current estimate to (USD)</label>
+          <input
+            id="f-vmax"
+            name="value_max"
+            type="text"
+            inputmode="decimal"
+            value={query.valueMax ?? ''}
+          />
+        </div>
+      </div>
+      <div class="row">
+        <div>
           <label for="f-bfrom">Bought from</label>
           <input id="f-bfrom" name="bought_from" type="date" value={query.boughtFrom ?? ''} />
         </div>
@@ -248,6 +270,9 @@ const labels: Record<View, string> = {
             </option>
             <option value="bought" selected={query.sort === 'bought'}>
               Purchase date
+            </option>
+            <option value="value" selected={query.sort === 'value'}>
+              Current estimate
             </option>
           </select>
         </div>
@@ -410,6 +435,11 @@ const labels: Record<View, string> = {
               <span class={`badge ${item.status}`}>{STATUS_LABEL[item.status]}</span>
             )}
             {item.openToParting && <span class="badge">Parting</span>}
+            {item.estimateCents !== null && (
+              <span class="hint" title="Current estimate (latest valuation)">
+                ≈ {usd(item.estimateCents)}
+              </span>
+            )}
             <span class="hint">{shortDateTime(item.updatedAt)}</span>
             {view === 'trash' ? (
               <>
