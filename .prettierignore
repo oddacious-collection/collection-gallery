@@ -10,3 +10,4 @@ test-results/
 apps/*/public/_headers
 docs/REQUIREMENTS.md
 CLAUDE.md
+.claude/
