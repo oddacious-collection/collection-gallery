@@ -369,7 +369,7 @@ describe('media serving (MED-10)', () => {
     expect(full?.headers.get('content-type')).toBe('image/webp');
     expect(full?.headers.get('accept-ranges')).toBe('bytes');
     // Long in the visitor's browser only; the edge keeps it ≤ 60 s (M7 step 5).
-    expect(full?.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
+    expect(full?.headers.get('cache-control')).toBe('private, max-age=86400, immutable');
     const body = new Uint8Array(await (full as Response).arrayBuffer());
 
     const part = await get(key, { range: 'bytes=0-9' });
@@ -435,7 +435,7 @@ describe('media serving (MED-10)', () => {
     await env.MEDIA_PUBLIC.delete(key);
     const hit = await serve();
     expect(hit?.status).toBe(200);
-    expect(hit?.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
+    expect(hit?.headers.get('cache-control')).toBe('private, max-age=86400, immutable');
     expect(hit?.headers.get('content-type')).toBe('image/webp');
     expect(new Uint8Array(await (hit as Response).arrayBuffer())).toEqual(body);
     const part = await serve({ range: 'bytes=0-9' });

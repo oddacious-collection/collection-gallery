@@ -31,7 +31,7 @@ test.describe('the media host serves files only, and only it does', () => {
     expect(h['access-control-allow-origin']).toBe(PUBLIC);
     expect(h['access-control-allow-credentials']).toBeUndefined();
     expect(h['cross-origin-resource-policy']).toBe('same-site');
-    expect(h['cache-control']).toBe('private, max-age=31536000, immutable');
+    expect(h['cache-control']).toBe('private, max-age=86400, immutable');
     expectNoCookies(res);
     // The same fixed answer whoever asks (no echo of another origin).
     const other = await request.get(`${MEDIA}/media/${KEY}`, {

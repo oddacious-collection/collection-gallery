@@ -19,14 +19,16 @@ import { publiclyVisible } from './items.ts';
 import { cachedFile, storeFile, type EdgeCache } from './edge-cache.ts';
 
 /**
- * A visitor's own browser may keep a file for a year (MED-10's long-lived
- * caching): keys are never reused (MED-13), so a file never changes. Only
- * the visitor's browser (`private`): shared caches and Cloudflare's edge
- * keep it at most 60 s (D-45), so hiding an item takes effect for everyone
- * else within the AC's 60 s. Someone who already saw a photo may keep it,
- * as they could by saving it.
+ * A visitor's own browser may keep a file for a day (MED-10's long-lived
+ * caching, D-119 (7)): keys are never reused (MED-13), so a file never
+ * changes. Only the visitor's browser (`private`): shared caches and
+ * Cloudflare's edge keep it at most 60 s (D-45), so hiding an item takes
+ * effect for everyone else within the AC's 60 s. Someone who already saw a
+ * photo may still see it from their own browser for up to a day; after that
+ * the browser asks again and gets the 404. The owner chose a day over a
+ * year (2026-12-04): it caps how long a hidden photo lingers there.
  */
-export const MEDIA_CACHE_CONTROL = 'private, max-age=31536000, immutable';
+export const MEDIA_CACHE_CONTROL = 'private, max-age=86400, immutable';
 
 /** Files larger than this are never put in the edge cache (they are read whole into memory first). */
 export const EDGE_MEDIA_MAX_BYTES = 8 * 1024 * 1024;
