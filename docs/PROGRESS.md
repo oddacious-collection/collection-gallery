@@ -1,6 +1,6 @@
 # Progress
 
-## Status: M7 in progress (go-ahead 2026-12-03). Step 0 (PR #57) is being merged by another session; step 2 (the request log) is being built on its own branch. M6's last exit-test step (Dashboard) is on 2026-12-04. M2–M5 signed off.
+## Status: M7 in progress (go-ahead 2026-12-03). Step 0 (PR #57) is being merged by another session. Step 2 (the request log and first detections) is built and on staging, with security.txt; it goes to GitHub as one PR once #57 is merged. Step 3 waits for O-14 and O-15. M6's last exit-test step (Dashboard) is on 2026-12-04. M2–M5 signed off.
 
 ## How we work (agreed 2026-12-02)
 
@@ -38,7 +38,27 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 
 **Privacy page:** the default text now says the site records each visitor's IP address, browser details and the pages they ask for (it used to say only contact-form senders and blocked visitors). Still D-109's legal minimum: no retention periods, no numbers.
 
-**Checks:** lint, typecheck, unit tests (19 new: what a row keeps, the allowance and summary rows, both pipelines, each detection on made-up traffic, rerunning a window, the digest and its failure, the purge, nothing in the content database), build, bundle check, e2e in WebKit, `leak:local` and `check:no-ip` (the public pipeline changed for every request).
+**Checks:** lint, typecheck, unit tests (19 new: what a row keeps, the allowance and summary rows, both pipelines, each detection on made-up traffic, rerunning a window, the digest and its failure, the purge, nothing in the content database), build, bundle check, e2e in WebKit, `leak:local` and `check:no-ip` (the public pipeline changed for every request). Locally the built Workers logged 1,504 public and 32 refused admin requests during e2e.
+
+**On staging (2026-12-03, deployed from this computer per D-76, commit a443486):** `cg-seclog-staging` created and migrated; all four Workers deployed; smoke test passed; the smoke test's requests are in the log (pages, not-found, a refused method); `check:no-ip --staging` clean (41 tables). No admin rows yet: Access turned the smoke test's unsigned admin requests away before the Worker, as it should. The hourly checks run at :47.
+
+**Also done (step 7 item, no owner input needed): `/.well-known/security.txt`** (SEC-15): contact = the site's contact page (no email address published), expiry 2027-12-01, renewal in Recurring maintenance; a unit test fails 30 days before it lapses. A `mailto:security@…` contact can be added later if you want one (an Email Routing address to your mailbox).
+
+### Next: your tasks for step 3 (production behind Access)
+
+Nothing of production exists yet; I stop here because the next steps create production resources. Steps 4 (media host) and 5 (edge caching) are code I can build and test locally meanwhile.
+
+**O-14: two Access applications, before any production hostname is attached (D-22).** Zero Trust → Access → Applications → **Add an application** → **Self-hosted**:
+
+1. **`cg-admin`**: Application domain `admin.oddacioustreasures.com`. Session duration **24 hours**. Login methods: **GitHub** and **Google** only; Instant Auth off. Policies: remove any default policy; add one **Allow** policy, Include → **Emails** → your admin sign-in address. Save. Then open it again and copy the **Application Audience (AUD) Tag** (send it to me; it isn't secret, but it isn't committed either, D-37).
+2. **`cg-prelaunch`** (temporary, deleted on launch day): three application domains: `oddacioustreasures.com`, `www.oddacioustreasures.com`, `media.oddacioustreasures.com`. Same session, login methods and single Allow policy. No Service Auth policy yet (I'll ask for one for the production checks when we get there).
+
+Check: opening each of the four addresses in a private window should show Cloudflare's sign-in page (or a DNS error, since nothing is attached yet), never a site.
+
+**O-15: deploy tokens (D-115).** Dashboard → Manage Account → **Account API Tokens** → **Create Token** → Custom:
+
+1. **`ci-staging-deploy-v2`**: Workers Scripts **Edit** limited to the four `cg-*-staging` Workers; D1 **Edit**. **Tell me whether D1 lets you choose specific databases** (it should then be `cg-staging` and `cg-seclog-staging`). Expiry a year out. Put it in GitHub → Settings → Environments → `staging` → secret `CLOUDFLARE_API_TOKEN` (replacing the old one), then delete the old `ci-staging-deploy` token.
+2. **Production:** if the token page only lets you pick Workers that already exist, don't make it yet: tell me, and I'll propose how to create the production Workers first without making them reachable.
 
 **Scope (§12):** ASVS L2 review, full ZAP scan, performance and accessibility audits, restore drill, production setup, DNS hardening, HSTS preload, launch checklist (`docs/runbooks/launch.md`). **Carried in:** D-98's 90-day every-request log with the first detections (D-106 (2)); the DKIM/DMARC decision on visitor answers (M6); the domain move and edge caching (D-45); media on its own host with CORS for captions (D-66 (7)); production mail (a second mail Worker, `reply@`), a separate database (D-107 (7)); separate production credentials (D-39); moving the real collection from staging to production (D-69); at launch: Disallow AI Training (O-06), Search Console and Bing (O-07), Turnstile's production hostname, the external embed check (M5), a third-party notices file (D-95). **Found while preparing this:** `/.well-known/security.txt` (SEC-15) was never built; the threat model was last updated at the M1 kickoff; the ASVS checklist is still the M0 chapter-level skeleton; restoring a whole media bucket is a manual loop over ~4,200 files and the "public files lost" runbook predates the M5 re-make job.
 
