@@ -72,6 +72,8 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 
 **Checks:** lint, typecheck, unit tests (new: restore with interruption, corruption, refused bytes, conflicts and Backblaze retries; the rebuild's marker, environment binding and trash; captions remade with a video; the report's sections, sentinels, read-only, every table classified, CSV), build, bundle check, e2e in WebKit (new: the restore script end to end against local R2; the rebuild job in three browsers with the real built script and CSP; the new admin addresses refuse unsigned requests). A real local rebuild re-made all 13 seeded photos and videos. `leak:local` not needed (D-111): nothing the public site reads or shows changed.
 
+**On staging (2026-12-03, deployed from this computer per D-76, commit 7abaa64):** admin and backup Workers deployed (public and mail unchanged), no migration, smoke test passed. The new pages are there for you to try: Tools → What will move, and Tools → Watermark → Rebuild every public file (running it re-makes all ~840 photos and videos in your browser; not needed until the move).
+
 **Not yet run for real:** a restore from Backblaze. There is no Backblaze key on this computer (the read-only key lives only in GitHub secrets). Your task below.
 
 **Your decisions at the pre-move review:** mark the spreadsheet; and confirm that **revision history** (`item_revisions`) and the **admin audit log** (`audit_log`) move with the content. D-113 (13) didn't name them; my recommendation is yes for both (history is part of "nothing is lost"; the audit log says who changed what), and that's how they are classified now.
