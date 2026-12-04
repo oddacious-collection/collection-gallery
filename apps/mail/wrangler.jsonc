@@ -44,7 +44,7 @@
       "preview_urls": false,
       "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
       "limits": { "cpu_ms": 5000 },
-      // ADMIN_ORIGIN is set at deploy (scripts/deploy-staging.ts); NOTIFY_TO is a secret.
+      // ADMIN_ORIGIN is set at deploy (scripts/deploy.ts); NOTIFY_TO is a secret.
       "vars": {
         "ENVIRONMENT": "staging",
         "REPLY_ADDRESS": "reply-staging@oddacioustreasures.com",
@@ -56,6 +56,35 @@
           "binding": "DB",
           "database_name": "cg-staging",
           "database_id": "f335c98e-69dd-4582-9559-dcb53587dfa4",
+          "migrations_dir": "../../packages/core/migrations",
+        },
+      ],
+      "send_email": [
+        { "name": "EMAIL", "allowed_sender_addresses": ["oddacious@oddacioustreasures.com"] },
+      ],
+    },
+
+    // Production (M7 step 3, D-107 (7)): email only, no web address. Email
+    // Routing sends reply@ (with +token) here; NOTIFY_TO is a Worker secret.
+    "production": {
+      "name": "cg-mail-production",
+      "workers_dev": false,
+      "preview_urls": false,
+      "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+      "limits": { "cpu_ms": 5000 },
+      "vars": {
+        "ENVIRONMENT": "production",
+        "REPLY_ADDRESS": "reply@oddacioustreasures.com",
+        "NOTIFY_FROM": "oddacious@oddacioustreasures.com",
+        // The link in the owner's notification.
+        "ADMIN_ORIGIN": "https://admin.oddacioustreasures.com",
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "cg-production",
+          // PLACEHOLDER until the owner creates cg-production (step 3 runbook).
+          "database_id": "00000000-0000-0000-0000-0000000000f1",
           "migrations_dir": "../../packages/core/migrations",
         },
       ],

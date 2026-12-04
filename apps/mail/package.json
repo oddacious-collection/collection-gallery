@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p . --noEmit",
-    "deploy:staging": "node ../../scripts/deploy-staging.ts mail"
+    "deploy:staging": "node ../../scripts/deploy.ts staging mail",
+    "deploy:production": "node ../../scripts/deploy.ts production mail"
   },
   "dependencies": {
     "@cg/core": "*"

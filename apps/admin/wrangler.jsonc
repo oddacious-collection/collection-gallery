@@ -154,5 +154,77 @@
         { "name": "EMAIL", "allowed_sender_addresses": ["oddacious@oddacioustreasures.com"] },
       ],
     },
+
+    // Production (M7 step 3). Reached only on admin.<domain>, a custom domain
+    // attached by hand after the Access application `cg-admin` covers it
+    // (D-22); never on workers.dev or preview URLs (D-30). The Access team and
+    // the application's AUD tag identify the account, so they are GitHub
+    // `production` environment secrets injected at deploy (D-37).
+    "production": {
+      "name": "cg-admin-production",
+      "workers_dev": false,
+      "preview_urls": false,
+      "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+      "triggers": { "crons": ["17 4 * * *", "47 * * * *"] },
+      "vars": {
+        "ENVIRONMENT": "production",
+        "ADMIN_ORIGIN": "https://admin.oddacioustreasures.com",
+        "PUBLIC_ORIGIN": "https://oddacioustreasures.com",
+        "OWNER_NAME": "Oddacious",
+        "SITE_DOMAIN": "oddacioustreasures.com",
+        "LOOKUP_CONTACT": "oddacious@oddacioustreasures.com",
+        // Replies from the site (D-107 (7)): Email Routing sends reply@ (with
+        // +token) to cg-mail-production (O-13 for production).
+        "REPLY_FROM": "oddacious@oddacioustreasures.com",
+        "ALERT_FROM": "oddacious@oddacioustreasures.com",
+        "REPLY_ADDRESS": "reply@oddacioustreasures.com",
+        "ACCESS_TEAM_DOMAIN": "SET_AT_DEPLOY",
+        "ACCESS_AUD": "SET_AT_DEPLOY",
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "cg-production",
+          // PLACEHOLDER until the owner creates cg-production (step 3 runbook).
+          "database_id": "00000000-0000-0000-0000-0000000000f1",
+          "migrations_dir": "../../packages/core/migrations",
+        },
+        {
+          "binding": "SECLOG",
+          "database_name": "cg-seclog-production",
+          // PLACEHOLDER until the owner creates cg-seclog-production.
+          "database_id": "00000000-0000-0000-0000-0000000000f2",
+          "migrations_dir": "../../packages/core/migrations-seclog",
+        },
+      ],
+      "r2_buckets": [
+        { "binding": "MEDIA_PUBLIC", "bucket_name": "cg-media-public-production" },
+        { "binding": "MEDIA_PRIVATE", "bucket_name": "cg-media-private-production" },
+      ],
+      "ratelimits": [
+        {
+          "name": "LOG_LIMITER",
+          "namespace_id": "1025",
+          "simple": { "limit": 600, "period": 60 },
+        },
+        {
+          "name": "LOG_SUMMARY_LIMITER",
+          "namespace_id": "1026",
+          "simple": { "limit": 1, "period": 60 },
+        },
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "VISITOR_LIMITER",
+            "class_name": "VisitorLimiter",
+            "script_name": "cg-public-production",
+          },
+        ],
+      },
+      "send_email": [
+        { "name": "EMAIL", "allowed_sender_addresses": ["oddacious@oddacioustreasures.com"] },
+      ],
+    },
   },
 }

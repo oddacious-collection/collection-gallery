@@ -47,4 +47,5 @@ Run from the repo root (Node 26, `npm ci` first).
 | `npm run db:migrate:local` / `db:migrate:staging` | Apply D1 migrations locally / to staging |
 | `npm run deploy:staging` | Deploy both built Workers to staging (CI does this on `main`) |
 | `npm run smoke:staging` | Post-deploy checks against real staging (needs `STAGING_*` and `CF_ACCESS_*` env) |
+| `npm run db:migrate:production` / `deploy:production` / `smoke:production` | Production, run by CI after approval (D-126): migrations behind the OPS-03 backup gate, the four Workers, checks on every host (`-- --access`: Access and TLS only, before anything is deployed) |
 | `npm run backup:verify` | Implemented in M1 (BAK-08) |

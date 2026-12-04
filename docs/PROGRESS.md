@@ -1,6 +1,6 @@
 # Progress
 
-## Status: M7 in progress (go-ahead 2026-12-03). Step 0 (PR #57) is being merged by another session. Steps 2 (the request log and first detections, with security.txt), 4 (media on its own host) and 5 (edge caching) are built and on staging; they go to GitHub as one PR once #57 is merged. Steps 4 and 5 are fully tested only on production, after `cg-prelaunch`. Step 3 can start: the production token is in place (O-15 done 2026-12-03; four unreachable placeholder Workers). Step 6's move tooling is built, on staging, and its media restore drill passed. Step 7's ASVS 5.0 review and threat model are done (four small fixes, seven findings for the owner, D-121), and the third-party notices guard (D-123) and the "Sender not verified" label on answers (D-124) are built; none of it is deployed yet. M6's last exit-test step (Dashboard) is on 2026-12-04. M2–M5 signed off.
+## Status: M7 in progress (go-ahead 2026-12-03). Step 0 (PR #57) is being merged by another session. Steps 2 (the request log and first detections, with security.txt), 4 (media on its own host) and 5 (edge caching) are built and on staging; they go to GitHub as one PR once #57 is merged. Steps 4 and 5 are fully tested only on production, after `cg-prelaunch`. Step 3 (production behind Access) is built as far as it can go without your account (D-126): your setup steps are in `docs/runbooks/production-setup.md`; nothing of production is created or deployed yet. Step 6's move tooling is built, on staging, and its media restore drill passed. Step 7's ASVS 5.0 review and threat model are done (four small fixes, seven findings for the owner, D-121), and the third-party notices guard (D-123) and the "Sender not verified" label on answers (D-124) are built; none of it is deployed yet. M6's last exit-test step (Dashboard) is on 2026-12-04. M2–M5 signed off.
 
 ## How we work (agreed 2026-12-02)
 
@@ -158,9 +158,39 @@ D-125 records the accepted behaviour, so the spec says what really happens.
 
 **Checks (2026-12-03, after both changes):** lint, typecheck, unit tests, build, `check:bundle`, e2e in WebKit (public, admin, media host), `leak:local` both phases. Results are in the commit message.
 
-### Next: your tasks for step 3 (production behind Access)
+### Step 3: production behind Access (built 2026-12-03, D-126; waiting on your setup steps)
 
-Nothing of production exists yet; I stop here because the next steps create production resources. Steps 4 (media host) and 5 (edge caching) are built meanwhile (above).
+**Done tonight (no account access, nothing created, nothing deployed):**
+
+- **Production config** for all four Workers (`env.production` in each `wrangler.jsonc`): names `cg-<app>-production`, no `workers.dev` and no preview URLs, its own databases (`cg-production`, `cg-seclog-production`), R2 buckets (`cg-media-public-production`, `cg-media-private-production`), Backblaze buckets (`oddacioustreasures-com-db-backups`, `-media-backups`), rate-limit counters, `reply@`, the media host and 60-second edge caching. The two database IDs are placeholders until you create the databases; every production deploy refuses to run until they're real (checked: all four refuse).
+- **`www` sends visitors to the bare domain** (same page, same query), answered by our own public Worker so it carries the security headers (HSTS among them) and lands in the request log; three new unit tests. A Cloudflare redirect rule would have worked too, but without our headers, logging or a test.
+- **One deploy script for both environments** (`scripts/deploy.ts`, replacing `deploy-staging.ts`). For production it also refuses placeholder database IDs and any routes in the config (hostnames are attached by hand, after Access). Checked: a production build is refused for staging, and with made-up IDs on a scratch copy all four production Workers pass a dry run.
+- **Production migrations wait for a backup (OPS-03).** Before a migration reaches a production database that holds data, `backup:verify` must pass for production and a Time Travel restore point is taken and printed in the CI log. A new, empty database skips this (nothing to protect).
+- **CI job "Deploy to production"**: after staging took the same commit, it waits for your approval (GitHub `production` environment) and is off until you set `PRODUCTION_ENABLED=true`. It builds, migrates, deploys the four Workers (public first) and runs the production smoke test.
+- **Production smoke test** (`npm run smoke:production`, TST-04 on every host). It checks that all four hostnames answer with Access before anything is deployed. On each one it checks that TLS 1.3 is offered, TLS 1.0 and 1.1 are refused, and `http://` goes to `https://`. After a deploy it also checks pages, static files and media-host headers, the `www` redirect, CORS without credentials, the identical 404s, and that the admin refuses the service token and a forged sign-in. I proved the TLS check against two local test servers: one refusing old TLS (detected) and one allowing it (caught). `-- --access` run tonight: all four hostnames don't resolve yet, as expected (nothing attached).
+- **Weekly production backup check** (`backup-verify.yml`), from a GitHub environment without an approval step that holds only the read-only Backblaze key. `b2-setup-keys.ps1 -Environment production` makes the production keys.
+- Runbook **[`production-setup.md`](runbooks/production-setup.md)** (your steps, parts A–H), `tokens.md` rows for every production credential, §15 O-14 to O-16.
+
+**Vendor facts checked 2026-12-03 (Cloudflare docs and wrangler's source):** a Workers custom domain may sit on the bare domain, and Cloudflare creates its DNS record and certificate. The docs only say it refuses an existing CNAME; they don't say what happens to an existing A/AAAA, so the runbook checks for none first. A deploy whose config has no routes leaves hand-attached domains alone, and a real deploy actively switches `workers.dev` and preview URLs off when the config says false. `d1 time-travel info --json` prints `{ "bookmark": … }`. The zone's **default minimum TLS is 1.0**, and Workers custom domains follow the zone's TLS settings, so F-6 is a real change. Access's "eager redirect cookie" (default on for multi-host apps since 2026-08) signs you in on all three `cg-prelaunch` hosts at once; the cookie disappears with `cg-prelaunch` on launch day.
+
+**Not built yet (later steps, as planned):** the sentinel-free production leak crawl (D-116; needed before the collection moves in, step 6) and the move itself (step 6).
+
+**Your steps, in order: [`docs/runbooks/production-setup.md`](runbooks/production-setup.md).** Short version:
+
+- **A.** Create the two databases and two buckets: four `wrangler` commands, or tell me "go" and I run them. Then I commit the database IDs.
+- **B.** Two Backblaze buckets, a GitHub environment `production-backups`, then `b2-setup-keys.ps1 -Environment production`.
+- **C.** TLS: Always Use HTTPS on, Minimum TLS 1.2, TLS 1.3 on.
+- **D.** Check the Access applications and DNS, then attach the four hostnames to the placeholder Workers. I then check from outside that each one shows Access's sign-in page.
+- **E.** A `ci-production` service token on `cg-prelaunch` only, in GitHub.
+- **F.** The admin's Access values in GitHub (or tell me to set them from `.env.production.local` without showing them).
+- **G.** Worker secrets and the Turnstile hostname.
+- **H.** After #57 and the M7 PR are merged: `PRODUCTION_ENABLED`, approve the first deploy, the `reply@` routing rule, then `PRODUCTION_BACKUPS_ENABLED`.
+
+**Cost:** $0 (inside the free allowances and Workers Paid). **Moving parts added:** one CI job, one GitHub environment (`production-backups`), one service token. **What could break:** a hostname attached before its Access application covers it (the runbook checks first; the outside check runs before anything is deployed); a migration on real data (gated by a verified backup and a restore point).
+
+### Step 3 groundwork done earlier: O-14 and O-15 (production behind Access)
+
+Both done on 2026-12-03 (kept here for the record); the remaining steps are in the runbook above.
 
 **O-14: two Access applications, before any production hostname is attached (D-22).** _2026-12-03: `cg-admin` created by the owner (policy `owner-only`, reusable); its AUD tag received and kept out of the repo (`.env.production.local`, later the GitHub `production` environment). `cg-prelaunch` created the same day (apex, `www`, `media`; policy `owner-only`); the three hosts don't resolve yet (no DNS records), so the check that each shows Access's sign-in runs in step 3, from outside, before anything is deployed to them. **O-14 done.**_ Zero Trust → Access → Applications → **Add an application** → **Self-hosted**:
 
@@ -310,9 +340,9 @@ Checked against current official documentation (dates are each page's last updat
 - **2026-12-04:** the M6 Dashboard check (exit-test step 2).
 - **O-14 (step 3): Access applications for the production hostnames, before I attach them.** Zero Trust → Access → Applications → Add an application → Self-hosted: (a) `cg-admin`, hostname `admin.oddacioustreasures.com`, session 24 h, login methods GitHub and Google, Instant Auth off, one Allow policy with your `ADMIN_EMAIL` only (as `docs/runbooks/access-setup.md`); (b) `cg-prelaunch`, hostnames `oddacioustreasures.com`, `www.oddacioustreasures.com`, `media.oddacioustreasures.com`, same policy (deleted on launch day). Send me each application's AUD tag (or I read it from the login redirect, as before). I'll give click-by-click steps when we get there.
 - **O-15 (step 3): deploy tokens.** Cloudflare → Manage Account → **Account API Tokens** → Create: one for staging scoped to the `cg-*-staging` Workers (Editor) plus D1, one for production scoped to the `cg-*-production` Workers plus D1; **note whether D1 lets you pick specific databases** (question 3). Put them in GitHub as secrets of the `staging` and a new `production` environment; the `production` environment gets **Required reviewers: you**. Then delete the old account-wide staging token.
-- **O-05 for production (step 3):** two Backblaze buckets `oddacioustreasures-com-db-backups` and `oddacioustreasures-com-media-backups` (Object Lock on), keys via `scripts/b2-setup-keys.ps1` as for staging, the break-glass key stored offline.
-- **O-12 for production (step 3):** add `oddacioustreasures.com` to the Turnstile widget's hostnames; set `TURNSTILE_SECRET` and `CONTACT_TO` on `cg-public-production`.
-- **O-13 for production (step 3):** Email Routing → custom address `reply` → Send to a Worker → `cg-mail-production`; secret `NOTIFY_TO` (your mailbox, **not** a site address) on it.
+- **O-05 for production (step 3, now O-16 part B):** two Backblaze buckets `oddacioustreasures-com-db-backups` and `oddacioustreasures-com-media-backups` (Object Lock on), keys via `scripts/b2-setup-keys.ps1` as for staging, the break-glass key stored offline.
+- **O-12 for production (step 3, now O-16 part G):** add `oddacioustreasures.com` to the Turnstile widget's hostnames; set `TURNSTILE_SECRET` and `CONTACT_TO` on `cg-public-production`.
+- **O-13 for production (step 3, now O-16 part H):** Email Routing → custom address `reply` → Send to a Worker → `cg-mail-production`; secret `NOTIFY_TO` (your mailbox, **not** a site address) on it.
 - **Step 8:** a 15-minute VoiceOver check on your iPhone (list provided).
 - **Launch (step 9):** O-06 (AI policies: Training = Disallow, Search and Agent = Allow), billing notifications if your plan offers them, registrar lock confirmed, delete `cg-prelaunch`, then O-07 (Google Search Console and Bing Webmaster Tools, submit the sitemap; Safe Browsing alerts), the external embed check, and two weeks later the HSTS preload submission (hstspreload.org).
 - **Exit:** the exit test and sign-off.

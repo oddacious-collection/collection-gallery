@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p . --noEmit",
-    "deploy:staging": "node ../../scripts/deploy-staging.ts backup"
+    "deploy:staging": "node ../../scripts/deploy.ts staging backup",
+    "deploy:production": "node ../../scripts/deploy.ts production backup"
   },
   "dependencies": {
     "@cg/core": "*"

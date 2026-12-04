@@ -268,6 +268,21 @@ export function createPublicPipeline<Env extends object>(
       isLocalHostname(new URL(request.url).hostname);
     const url = new URL(request.url);
     const path = url.pathname;
+    // `www.<domain>` only sends visitors to the site itself (§3.1, D-126):
+    // the same address on the public origin, with the usual headers (HSTS
+    // among them). The target is fixed, so it can't become an open redirect.
+    if (!devServer && url.hostname === `www.${new URL(config.PUBLIC_ORIGIN).hostname}`) {
+      const read = request.method === 'GET' || request.method === 'HEAD';
+      return finish(
+        withSecurityHeaders(
+          new Response(null, {
+            status: read ? 301 : 308,
+            headers: { Location: `${config.PUBLIC_ORIGIN}${path}${url.search}` },
+          }),
+          { host: 'public', environment: config.ENVIRONMENT },
+        ),
+      );
+    }
     // Media on its own host (M7 step 4, D-66 (7)); the dev server serves one
     // host, as staging does (D-25).
     const mediaOrigin = devServer ? undefined : config.MEDIA_ORIGIN;
