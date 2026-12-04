@@ -239,7 +239,7 @@ AC (ADM-02/04): toggling an item to private, or trashing it, removes it from **e
 |---|---|
 | RGT-01 | Site-wide default license: **All rights reserved** (setting; was CC BY-NC 4.0, amended by D-99), with sharing granted up front on "Using my photos". |
 | RGT-02 | License resolution: item `license_override` > category `default_license` (inherited down the tree) > site default. If an item's categories disagree, the **most restrictive** wins (All Rights Reserved > BY-NC-ND > BY-NC-SA > BY-NC > BY). Seed the "Books" category (and any category whose items depict third-party artwork) with **All Rights Reserved**. |
-| RGT-03 | Item page shows the license badge + link and the credit line "Photo © {year} {{OWNER_NAME}}". The site footer shows "© {current year} {{OWNER_NAME}}. Photos licensed CC BY-NC 4.0 unless otherwise noted." |
+| RGT-03 | Item page shows the license badge + link and the credit line "Photo © {year} {{OWNER_NAME}}". The site footer shows "© {current year} {{OWNER_NAME}}. All rights reserved unless otherwise noted." (D-99). |
 | RGT-04 | Machine-readable: `rel="license"` links, plus schema.org `ImageObject` JSON-LD with `license`, `acquireLicensePage` (→ the permission form), `creditText`, `creator`, `copyrightNotice` (enables the Google Images "Licensable" badge). |
 | RGT-05 | "Using my photos" page (owner-editable). Default text: free for non-commercial use with credit in the format "Photo: {{OWNER_NAME}} / {{DOMAIN}}" under the license; for commercial or other use, ask; the owner reserves the right to decline; don't imply endorsement. Also note that CC 4.0 lets the licensor ask for their name to be removed from adaptations. |
 | RGT-06 | `robots.txt` disallows known AI training crawlers; enabling Cloudflare's AI-bot blocking is owner task O-06. |
@@ -528,12 +528,13 @@ If an assumption is false, propose an alternative that preserves the invariants 
 | O-03 | Set up the Cloudflare Access identity provider with passkey/MFA enforced (e.g. GitHub or Google account with passkey); confirm OTP login is disabled | M0 |
 | O-04 | Choose and register the domain (Cloudflare Registrar recommended; avoid `.top`, `.xyz`, `.zip`, `.mov`); enable registrar lock + DNSSEC. Staging can use a temporary `*.workers.dev` hostname behind Access until then | M0–M7 |
 | O-05 | Create a Backblaze B2 account (TOTP 2FA, D-47); create the staging buckets and keys; store the break-glass key offline | M1 |
-| O-06 | Enable Cloudflare AI-crawler blocking (M5); onboard the domain to Cloudflare **Email Sending** for backup alerts (M1, D-47 amended by D-58; Email Routing stays off) | M1/M5 |
+| O-06 | Onboard the domain to Cloudflare **Email Sending** for backup alerts (M1, D-58). At launch: AI crawler policies with Training = **Disallow** and Search/Agent = Allow, never Block (D-97; Cloudflare's setting renamed again, checked 2026-12-03) | M1/M7 |
 | O-07 | Set up Google Search Console + Safe Browsing alerts | M7 |
 | O-08 | Request the Instagram data export (JSON) early, since it can take time to prepare | Before M2 |
-| O-09 | Provide owner display name (a pen name; currently Insignificant Nobody, D-49), About text, watermark text and an avatar/hero image | M5 |
+| O-09 | Provide owner display name (a pen name; now Oddacious, D-94), About text, watermark text and an avatar/hero image | M5 |
 | O-10 | Optional: US Copyright Office group registration of published photographs | Any time |
 | O-12 | Contact form (D-101): create a Cloudflare **Turnstile** widget with "Add widget" (Managed mode, no pre-clearance; not "Set up with Spin", which also allows localhost) for the staging public hostname (and the production domain at M7); send Claude the site key; set the Worker secrets `TURNSTILE_SECRET` and `CONTACT_TO` (the owner's mailbox) for the public Worker | M5 |
+| O-13 | Email Routing for answers (D-96, D-107): enable Email Routing with one root SPF record, subaddressing on, a custom address per environment (`reply-staging@`, `reply@`) sent to that environment's mail Worker, and the `NOTIFY_TO` secret (the owner's own mailbox) on each mail Worker. Staging done 2026-12-03 | M6/M7 |
 
 ---
 
@@ -543,7 +544,7 @@ If an assumption is false, propose an alternative that preserves the invariants 
 - Direct-loaded item feed context = all public items, newest first.
 - Image derivative widths 400/800/1200/1600/2048, WebP; watermark only on ≥800 px.
 - Upload size caps: images 30 MB, video 100 MB (original).
-- Contact submissions auto-deleted after 180 days unless linked to a grant; rate limit 3/hour per visitor, 30/day global.
+- Contact submissions auto-deleted after 180 days unless linked to a grant (counted from the last message, D-107); limits per D-103 (per-visitor back-off; past 30 a day only the emails pause; 1,000 a day ceiling).
 - Slideshow interval default 6 s.
 - Default currency USD.
 - Default credit format: "Photo: {{OWNER_NAME}} / {{DOMAIN}}".
