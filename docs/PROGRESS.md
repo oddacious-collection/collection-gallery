@@ -1,6 +1,6 @@
 # Progress
 
-## Status: M7 kickoff written (2026-12-03), waiting for the owner's go-ahead. M6 built and tested on staging; its last exit-test step (Dashboard) is on 2026-12-04. M2–M5 signed off. GitHub is reachable again (2026-12-03): nothing pushed yet; step 0 of M7 pushes the 99 local commits and returns deploys to CI.
+## Status: M7 in progress (go-ahead 2026-12-03). Step 0 (PR #57) is being merged by another session; step 2 (the request log) is being built on its own branch. M6's last exit-test step (Dashboard) is on 2026-12-04. M2–M5 signed off.
 
 ## How we work (agreed 2026-12-02)
 
@@ -22,7 +22,9 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 - **Book lookup for older books → after launch, only if typing books in by hand proves tedious** (owner, 2026-12-03). ISBN lookup can't help before about 1970 (no ISBN), and Open Library's data for old books varies (one test credited a John Warren Wells book to Heinlein). Possible: search Open Library by title and author, or by Library of Congress number, showing a few candidates to pick from; same rule as now, only the site's own address is sent. Moderate work.
 - Optional read-only MCP server (after M7), takedown helper, copyright registration package, CC BY-SA option for Wikimedia (needs a careful migration), self-hosted serif font (owner undecided), desktop HEIC decoding.
 
-## M7 Hardening & launch (kickoff 2026-12-03; waiting for the owner's go-ahead)
+## M7 Hardening & launch (kickoff 2026-12-03; go-ahead 2026-12-03)
+
+**Approved 2026-12-03:** the owner started the build with all 14 questions answered by their recommendations (D-113; amendments in D-114 to D-117).
 
 **Scope (§12):** ASVS L2 review, full ZAP scan, performance and accessibility audits, restore drill, production setup, DNS hardening, HSTS preload, launch checklist (`docs/runbooks/launch.md`). **Carried in:** D-98's 90-day every-request log with the first detections (D-106 (2)); the DKIM/DMARC decision on visitor answers (M6); the domain move and edge caching (D-45); media on its own host with CORS for captions (D-66 (7)); production mail (a second mail Worker, `reply@`), a separate database (D-107 (7)); separate production credentials (D-39); moving the real collection from staging to production (D-69); at launch: Disallow AI Training (O-06), Search Console and Bing (O-07), Turnstile's production hostname, the external embed check (M5), a third-party notices file (D-95). **Found while preparing this:** `/.well-known/security.txt` (SEC-15) was never built; the threat model was last updated at the M1 kickoff; the ASVS checklist is still the M0 chapter-level skeleton; restoring a whole media bucket is a manual loop over ~4,200 files and the "public files lost" runbook predates the M5 re-make job.
 
