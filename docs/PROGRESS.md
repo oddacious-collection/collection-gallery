@@ -74,16 +74,9 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 
 **On staging (2026-12-03, deployed from this computer per D-76, commit 7abaa64):** admin and backup Workers deployed (public and mail unchanged), no migration, smoke test passed. The new pages are there for you to try: Tools → What will move, and Tools → Watermark → Rebuild every public file (running it re-makes all ~840 photos and videos in your browser; not needed until the move).
 
-**Not yet run for real:** a restore from Backblaze. There is no Backblaze key on this computer (the read-only key lives only in GitHub secrets). Your task below.
+**Real restore from Backblaze (2026-12-03, `restore:media --scratch`): passed.** All 843 backed-up private files (1,021 MB) restored into a throwaway bucket, every one checked against Backblaze's recorded SHA-1 (0 differ or missing), then the bucket was emptied and deleted (confirmed gone). About 4 minutes from this computer. The key is a read-only one for the staging media-backup bucket only (`cg-restore-local`, in `.env.staging.local`), expiring around 2027-01-02; nothing else needs it.
 
 **Your decision at the pre-move review:** mark the spreadsheet. **Decided 2026-12-03 (D-120):** revision history (`item_revisions`) and the admin audit log (`audit_log`) move with the content.
-
-**Your task: a read-only Backblaze key for this computer** (needed for `restore:media` and the media drill here; about 5 minutes):
-
-1. Backblaze → **Application Keys** → **Add a New Application Key**.
-2. Name `cg-restore-local`; **Allow access to bucket:** `oddacioustreasures-com-staging-media-backups` only; **Type of access:** Read Only; leave file-name prefix empty; set **Duration** to 30 days (2,592,000 s).
-3. Copy the keyID and applicationKey into a new local file next to your staging env file, as `B2_VERIFY_KEY_ID=…` and `B2_VERIFY_APP_KEY=…` (never in the repository).
-4. Tell me when it's there. I'll add a loader like `stg-env.sh` that reads them without printing, then run `npm run restore:media -- --scratch` (restores everything into a throwaway bucket, checks every file, deletes the bucket).
 
 ### Next: your tasks for step 3 (production behind Access)
 
