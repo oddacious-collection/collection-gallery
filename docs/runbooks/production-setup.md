@@ -202,9 +202,13 @@ secrets, never committed (D-37). **GitHub → Settings → Environments →
 | `ACCESS_TEAM_DOMAIN` | `https://<your team>.cloudflareaccess.com` (the same as staging's)         |
 | `ACCESS_AUD_ADMIN`   | the **Application Audience (AUD) Tag** of `cg-admin` (Access → `cg-admin`) |
 
-Both are in `C:\dev\collection-gallery\.env.production.local` already. **Or
-tell Claude to do it:** Claude reads them from that file and sets them with
-`gh secret set`, without ever showing them.
+The AUD tag is in a `.env.production.local` file (as of 2026-12-04 it sits in
+an older session's folder,
+`C:\dev\collection-gallery\.claude\worktrees\hopeful-jones-2a8d98\`, and holds
+only `ACCESS_AUD_ADMIN`; the team domain is staging's, in
+`C:\dev\collection-gallery\.env.staging.local`). **Or tell Claude to do it:**
+Claude reads both from those files and sets them with `gh secret set`, without
+ever showing them.
 
 ## Part G: Worker secrets (5 minutes)
 
