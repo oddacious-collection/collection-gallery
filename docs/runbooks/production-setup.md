@@ -226,8 +226,12 @@ Your admin sign-in address (the one `cg-admin`'s policy allows).
 npx.cmd wrangler secret put TURNSTILE_SECRET --name cg-public-production
 ```
 
-The **same** secret key as staging's widget (Turnstile → your widget →
-Settings → secret key).
+Production has **its own** Turnstile widget (D-126 (8)). Cloudflare shows a
+widget's secret key only once, when the widget is created, so: Turnstile →
+**Add widget** → name `Collection Gallery production`, hostname
+`oddacioustreasures.com` only, Managed mode, no pre-clearance → **Create**,
+then paste the **Secret Key** here. Send Claude the **Site Key** (it's
+public; it goes in `apps/public/wrangler.jsonc`).
 
 ```powershell
 npx.cmd wrangler secret put CONTACT_TO --name cg-public-production
@@ -244,10 +248,6 @@ domain, D-107 (6)).
 
 Optional: `ALERT_TO` on `cg-admin-production` if the security log's alerts
 should go somewhere other than `ADMIN_EMAIL`.
-
-Then **Turnstile → your widget → Settings → Hostname management → Add**:
-`oddacioustreasures.com` (O-12). The widget then works on staging and
-production.
 
 **Tell Claude:** "production secrets set".
 

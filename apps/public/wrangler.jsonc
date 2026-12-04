@@ -204,9 +204,10 @@
         "MEDIA_ORIGIN": "https://media.oddacioustreasures.com",
         "EDGE_CACHE_SECONDS": "60",
         "OWNER_NAME": "Oddacious",
-        // The same Turnstile widget as staging, with the production hostname
-        // added (O-12); TURNSTILE_SECRET and CONTACT_TO are Worker secrets.
-        "TURNSTILE_SITE_KEY": "0x4AAAAAAGdILHqNS7QJGxU6",
+        // Production's own Turnstile widget (hostname oddacioustreasures.com
+        // only; staging keeps its own, D-126 (8)); TURNSTILE_SECRET and
+        // CONTACT_TO are Worker secrets.
+        "TURNSTILE_SITE_KEY": "0x4AAAAAAGgVrtssZCMOC8zh",
         "CONTACT_FROM": "oddacious@oddacioustreasures.com",
       },
       "d1_databases": [
