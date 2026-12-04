@@ -60,6 +60,29 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 - **Video and captions from the media host won't load while `cg-prelaunch` covers it:** the player asks without cookies (by design, never credentials), so Access refuses it. Photos should load once you have opened the media host once yourself and signed in there (to be confirmed in step 3). So on production behind Access, videos are checked by opening their file address directly; the in-page player and captions are checked first thing after `cg-prelaunch` is removed. Locally the two-host e2e tests cover this path in real browsers.
 - **Step 3 needs, for this:** the production public Worker gets `MEDIA_ORIGIN = https://media.oddacioustreasures.com` and `EDGE_CACHE_SECONDS = 60`, and the media hostname is attached to the public Worker (custom domain) after `cg-prelaunch` covers it (it already does, O-14).
 
+### Step 6 tooling: restore, rebuild, "what will move" (built 2026-12-03, D-120; the move itself waits for production)
+
+**(a) Bulk media restore: `npm run restore:media`** (runbook `restore-media.md`). Copies the private files (photo and video masters, documents, caption files, inbox originals) from the Backblaze backup into an R2 bucket you name. Each file is checked against the fingerprint (SHA-1) Backblaze recorded when it was backed up, and R2 itself refuses a copy whose bytes differ. It only adds missing files, never overwrites or deletes, so it is safe to run again and an interrupted run carries on where it stopped. `--dry-run` only counts; `--scratch` is the media half of the restore drill (a throwaway bucket, checked, then deleted). It refuses public buckets and prints counts only, never file names. No new credential for R2 (it uses your `wrangler login`) and no new package.
+
+**(b) "Rebuild every public file"** (Admin → Tools → Watermark). Re-makes every photo and video's public files from the masters, in your browser, the trash included, and video captions with their video. **Carry on** resumes after a stop or a closed tab; **Start again from the beginning** asks first. On a new site this is how public files come back: they are never copied. One gap: photos still waiting in the inbox aren't rebuilt where they are, so assign or remove them before the move (the report lists them).
+
+**(c) "What will move"** (Admin → Tools → What will move, or Settings → the link under Watermark). Read-only and dated, with a spreadsheet download whose first column is **Keep or drop** for you to fill in. It lists collector records, grants (name only, never the email address), hand-made items, the trash, tags and categories no imported item uses, inbox photos, and a table-by-table list of what moves and what stays behind. The privacy test's planted rows never appear.
+
+**Staging today (read-only run, 2026-12-03, counts only):** 2 collector records, 1 grant, 5 hand-made items, 1 thing in the trash, 14 tags and 34 categories no imported item uses, no inbox photos (the one inbox photo is a planted test row). Every table classified.
+
+**Checks:** lint, typecheck, unit tests (new: restore with interruption, corruption, refused bytes, conflicts and Backblaze retries; the rebuild's marker, environment binding and trash; captions remade with a video; the report's sections, sentinels, read-only, every table classified, CSV), build, bundle check, e2e in WebKit (new: the restore script end to end against local R2; the rebuild job in three browsers with the real built script and CSP; the new admin addresses refuse unsigned requests). A real local rebuild re-made all 13 seeded photos and videos. `leak:local` not needed (D-111): nothing the public site reads or shows changed.
+
+**Not yet run for real:** a restore from Backblaze. There is no Backblaze key on this computer (the read-only key lives only in GitHub secrets). Your task below.
+
+**Your decisions at the pre-move review:** mark the spreadsheet; and confirm that **revision history** (`item_revisions`) and the **admin audit log** (`audit_log`) move with the content. D-113 (13) didn't name them; my recommendation is yes for both (history is part of "nothing is lost"; the audit log says who changed what), and that's how they are classified now.
+
+**Your task: a read-only Backblaze key for this computer** (needed for `restore:media` and the media drill here; about 5 minutes):
+
+1. Backblaze → **Application Keys** → **Add a New Application Key**.
+2. Name `cg-restore-local`; **Allow access to bucket:** `oddacioustreasures-com-staging-media-backups` only; **Type of access:** Read Only; leave file-name prefix empty; set **Duration** to 30 days (2,592,000 s).
+3. Copy the keyID and applicationKey into a new local file next to your staging env file, as `B2_VERIFY_KEY_ID=…` and `B2_VERIFY_APP_KEY=…` (never in the repository).
+4. Tell me when it's there. I'll add a loader like `stg-env.sh` that reads them without printing, then run `npm run restore:media -- --scratch` (restores everything into a throwaway bucket, checks every file, deletes the bucket).
+
 ### Next: your tasks for step 3 (production behind Access)
 
 Nothing of production exists yet; I stop here because the next steps create production resources. Steps 4 (media host) and 5 (edge caching) are built meanwhile (above).

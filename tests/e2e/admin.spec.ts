@@ -15,7 +15,16 @@ import { ADMIN, expectSecurityHeaders } from './helpers.ts';
 const b64url = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const FORGED = `${b64url({ alg: 'none', typ: 'JWT' })}.${b64url({ email: 'owner@example.com', exp: 9999999999 })}.`;
 
-const routes = ['/', '/robots.txt', '/no-such-page', '/_astro/', '/.well-known/x'];
+const routes = [
+  '/',
+  '/robots.txt',
+  '/no-such-page',
+  '/_astro/',
+  '/.well-known/x',
+  '/tools/move-report',
+  '/api/move-report',
+  '/api/watermark/rebuild',
+];
 
 test.describe('admin rejects unauthenticated requests (TST-03)', () => {
   for (const path of routes) {

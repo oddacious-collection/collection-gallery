@@ -1,0 +1,127 @@
+---
+/**
+ * "What will move" (M7 step 6, pre-move review; D-113 (13)): what to check
+ * before the collection moves to production, with dates, so the owner can
+ * mark each row keep or drop in the downloaded spreadsheet. Reads only.
+ */
+import { env } from 'cloudflare:workers';
+import { SECTION_TITLE, moveReport, type MoveSection } from '@cg/core/admin';
+import Admin from '../../layouts/Admin.astro';
+import { shortDateTime } from '../../lib/format.ts';
+
+const report = await moveReport(env.DB);
+const sections = Object.keys(SECTION_TITLE) as MoveSection[];
+const bySection = (s: MoveSection) => report.rows.filter((r) => r.section === s);
+const moving = report.tables.filter((t) => t.rule === 'moves');
+const staying = report.tables.filter((t) => t.rule === 'stays');
+const unknown = report.tables.filter((t) => t.rule === 'unknown');
+const n = (v: number) => v.toLocaleString('en-US');
+---
+
+<Admin title="What will move · Admin">
+  <p>
+    <a href="/settings">← Settings</a>
+  </p>
+  <h1>What will move</h1>
+  <p>
+    Made {shortDateTime(report.madeAt)}. Only your content moves to the new site; test messages,
+    analytics, likes and the security log stay behind. Below is what may hold test data from trying
+    things out. Nothing here is changed or deleted.
+  </p>
+  <p>
+    <a class="button-link" href="/api/move-report" download>
+      Download as a spreadsheet
+    </a>
+  </p>
+  <p class="hint">
+    Write <strong>keep</strong> or <strong>drop</strong> in the first column of each row and send
+    the file back. Dropped rows are left out of the move; nothing is deleted here.
+  </p>
+  {unknown.length > 0 && (
+    <p class="warning">
+      {unknown.length} table{unknown.length === 1 ? ' is' : 's are'} new since this list was written
+      ({unknown.map((t) => t.table).join(', ')}): decide whether{' '}
+      {unknown.length === 1 ? 'it moves' : 'they move'} before the move.
+    </p>
+  )}
+
+  {sections.map((s) => {
+    const rows = bySection(s);
+    return (
+      <section class="card" aria-labelledby={`mv-${s}`}>
+        <h2 id={`mv-${s}`}>
+          {SECTION_TITLE[s]} ({rows.length})
+        </h2>
+        {rows.length === 0 ? (
+          <p class="hint">None.</p>
+        ) : (
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">What</th>
+                  <th scope="col">Name</th>
+                  <th scope="col">Item</th>
+                  <th scope="col">Date</th>
+                  <th scope="col">Added</th>
+                  <th scope="col">Detail</th>
+                  <th scope="col">Why it is listed</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr>
+                    <td>{r.kind}</td>
+                    <th scope="row">{r.name}</th>
+                    <td>{r.itemId ? <a href={`/items/${r.itemId}`}>{r.item}</a> : ''}</td>
+                    <td>{r.date}</td>
+                    <td>{r.created.slice(0, 10)}</td>
+                    <td>{r.detail}</td>
+                    <td>{r.why}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    );
+  })}
+
+  <section class="card" aria-labelledby="mv-tables">
+    <h2 id="mv-tables">Table by table</h2>
+    <p class="hint">
+      Moves: copied from the backup, less any rows you drop. Your photo and video originals and
+      documents are restored from the backup; public files are made again on the new site (Tools →
+      Watermark → Rebuild every public file). The privacy test's planted rows never move.
+    </p>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">Table</th>
+            <th scope="col">What it holds</th>
+            <th scope="col" class="num">
+              Rows now
+            </th>
+            <th scope="col">At the move</th>
+          </tr>
+        </thead>
+        <tbody>
+          {[...moving, ...staying, ...unknown].map((t) => (
+            <tr>
+              <th scope="row">
+                <code>{t.table}</code>
+              </th>
+              <td>{t.why}</td>
+              <td class="num">{n(t.rows)}</td>
+              <td>
+                {t.rule === 'moves' ? 'moves' : t.rule === 'stays' ? 'stays behind' : 'decide'}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</Admin>

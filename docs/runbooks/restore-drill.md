@@ -39,6 +39,17 @@ node scripts/restore-drill.ts --export C:\temp\drill\staging.json.gz
 
 Delete `C:\temp\drill` afterwards (it holds a copy of the staging data).
 
+**Media half, into a scratch bucket (M7 step 6, D-120):** restores every
+backed-up private file into a new `cg-restore-scratch-<time>` R2 bucket,
+checks each one, then empties and deletes the bucket. Needs a read-only
+Backblaze key on your machine (see restore-media.md). On staging today that
+is about 850 files, 1 GB: inside Backblaze's free daily downloads and R2's
+free operations.
+
+```powershell
+npm run restore:media -- --scratch
+```
+
 ## If it fails
 
 - `schema versions differ`: the export was made before a new migration.

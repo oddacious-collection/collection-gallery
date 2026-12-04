@@ -13,7 +13,7 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { z } from 'zod';
-import { items, media, mediaUploads, mediaVariants } from '../db/schema.ts';
+import { items, media, mediaUploads, mediaVariants, settings } from '../db/schema.ts';
 import { RANDOM_KEY_PATTERN, randomKey } from '../ids.ts';
 import { WATERMARK_TEXT_MAX, watermarkEligible } from '../media/watermark.ts';
 import { uploadPlan, type PlannedPart } from '../media/plan.ts';
@@ -149,12 +149,12 @@ export async function remakeInfo(
       kind: media.kind,
       durationS: media.durationS,
       posterTimeS: media.posterTimeS,
-      deletedAt: media.deletedAt,
     })
     .from(media)
     .where(eq(media.id, mediaId))
     .limit(1);
-  if (!row || row.deletedAt !== null) throw new DomainError('not_found');
+  // Photos in the trash too: they can still be restored (the rebuild of every public file).
+  if (!row) throw new DomainError('not_found');
   const kind = row.kind === 'video' ? 'video' : 'image';
   const duration = row.durationS ?? null;
   return {
@@ -206,12 +206,11 @@ export async function beginRemake(
       kind: media.kind,
       width: media.width,
       height: media.height,
-      deletedAt: media.deletedAt,
     })
     .from(media)
     .where(eq(media.id, mediaId))
     .limit(1);
-  if (!row || row.deletedAt !== null) throw new DomainError('not_found');
+  if (!row) throw new DomainError('not_found');
   if (row.kind !== 'image') throw new DomainError('invalid', { reason: 'not_a_photo' });
   const plan = uploadPlan(row.width, row.height).filter((p) => p.role !== 'original');
   const parts = plan.map((p) => ({ ...p, key: randomKey() }));
@@ -314,4 +313,103 @@ export async function isRemakeUpload(d1: D1Database, uploadId: string): Promise<
     .where(eq(mediaUploads.id, uploadId))
     .limit(1);
   return Boolean(row?.replaces);
+}
+
+// ------------------------------------------------------------------ rebuild every public file
+
+/**
+ * Where a rebuild's start is kept: a settings row holding `{since, environment}`.
+ * The environment is part of it because settings move with the collection
+ * (D-113 (13)): a rebuild started on staging must not count on production,
+ * whose public files are made afresh there.
+ */
+export const REBUILD_SETTING_KEY = 'rebuild_public_files';
+
+export interface RebuildStatus {
+  /** When the current rebuild started on this environment; null if none has. */
+  since: string | null;
+  /** Photos and videos not made again since then (all of them if none started). */
+  photos: string[];
+  videos: string[];
+  /** Photos and videos in all (trash included: they can still be restored). */
+  total: number;
+  /** Photos waiting in the inbox: not rebuilt there (assigned, they join the rebuild). */
+  inbox: number;
+}
+
+async function rebuildSince(d1: D1Database, environment: string): Promise<string | null> {
+  const [row] = await drizzle(d1)
+    .select({ value: settings.value })
+    .from(settings)
+    .where(eq(settings.key, REBUILD_SETTING_KEY))
+    .limit(1);
+  if (!row) return null;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(row.value);
+  } catch {
+    return null;
+  }
+  const parsed = z.object({ since: z.iso.datetime(), environment: z.string() }).safeParse(raw);
+  return parsed.success && parsed.data.environment === environment ? parsed.data.since : null;
+}
+
+/**
+ * The rebuild of every public file (M7 step 6; D-100's re-make for all, not
+ * only out-of-date ones): every photo and video, trash included, is made
+ * again from its master. Done means re-made (any re-make, D-100's included)
+ * since the rebuild started, so stopping and starting again carries on. The
+ * privacy suite's planted records are left out (no real files).
+ */
+export async function rebuildStatus(d1: D1Database, environment: string): Promise<RebuildStatus> {
+  const since = await rebuildSince(d1, environment);
+  const rows = await drizzle(d1).all<{ id: string; kind: string; done: number }>(sql`
+    SELECT m.id AS id, m.kind AS kind,
+      ${
+        since === null
+          ? sql`0`
+          : sql`EXISTS (SELECT 1 FROM audit_log a
+        WHERE a.target_type = 'media' AND a.target_id = m.id
+          AND a.action = 'media.remake' AND a.at >= ${since})`
+      } AS done
+    FROM media m
+    WHERE m.id NOT LIKE '01SENT%'
+    ORDER BY m.id`);
+  const left = rows.filter((r) => !r.done);
+  const [inbox] = await drizzle(d1).all<{ n: number }>(
+    sql`SELECT count(*) AS n FROM inbox_photos WHERE id NOT LIKE '01SENT%'`,
+  );
+  return {
+    since,
+    photos: left.filter((r) => r.kind === 'image').map((r) => r.id),
+    videos: left.filter((r) => r.kind === 'video').map((r) => r.id),
+    total: rows.length,
+    inbox: inbox?.n ?? 0,
+  };
+}
+
+/**
+ * Starts the rebuild (or, with `restart`, starts it again from now). Without
+ * `restart`, a rebuild already started on this environment carries on.
+ */
+export async function startRebuild(
+  d1: D1Database,
+  environment: string,
+  restart: boolean,
+  actor: string,
+  now: Date = new Date(),
+): Promise<RebuildStatus> {
+  if (restart || (await rebuildSince(d1, environment)) === null) {
+    const at = now.toISOString();
+    const db = drizzle(d1);
+    const value = JSON.stringify({ since: at, environment });
+    await run(db, [
+      db
+        .insert(settings)
+        .values({ key: REBUILD_SETTING_KEY, value, updatedAt: at })
+        .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: at } }),
+      audit(db, 'settings', actor, 'media.rebuild_start', REBUILD_SETTING_KEY, { restart }, at),
+    ]);
+  }
+  return rebuildStatus(d1, environment);
 }

@@ -32,6 +32,7 @@ export * from './category-tags.ts';
 export * from './settings.ts';
 export * from './pages.ts';
 export * from './watermark.ts';
+export * from './move-report.ts';
 export * from './messages.ts';
 export * from './security.ts';
 export * from './analytics.ts';

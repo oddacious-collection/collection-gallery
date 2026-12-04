@@ -60,6 +60,43 @@ async function deleteQuietly(bucket: R2Bucket, keys: string[], which: string): P
   }
 }
 
+/**
+ * For re-making a video's public files from the masters (D-100; the rebuild
+ * of every public file, M7 step 6): the public captions are made again from
+ * the private file as uploaded, and stored under a new key. Returns that
+ * file and the old public ones (to delete once the records are swapped), or
+ * null if the video has no captions. A missing private file is an error:
+ * the video's re-make stops before anything is swapped.
+ */
+export async function remakeCaptionsFile(
+  db: Db,
+  buckets: MediaBuckets,
+  mediaId: string,
+): Promise<{ key: string; bytes: number; old: string[] } | null> {
+  const [row] = await db
+    .select({ captionsKey: media.captionsKey, durationS: media.durationS })
+    .from(media)
+    .where(eq(media.id, mediaId))
+    .limit(1);
+  if (!row?.captionsKey) return null;
+  const source = await buckets.MEDIA_PRIVATE.get(row.captionsKey);
+  if (!source) throw new DomainError('conflict', { reasons: ['captions_missing'] });
+  let vtt: string;
+  try {
+    ({ vtt } = parseCaptions(new Uint8Array(await source.arrayBuffer()), row.durationS ?? 0));
+  } catch (err) {
+    if (err instanceof CaptionsError)
+      throw new DomainError('invalid', { reason: `captions_${err.reason}` });
+    throw err;
+  }
+  const bytes = new TextEncoder().encode(vtt);
+  const key = randomKey();
+  await buckets.MEDIA_PUBLIC.put(key, bytes, {
+    httpMetadata: { contentType: 'text/vtt; charset=utf-8' },
+  });
+  return { key, bytes: bytes.length, old: await captionVariantKeys(db, mediaId) };
+}
+
 /** Adds or replaces a video's captions. Returns the number of captions published. */
 export async function setVideoCaptions(
   d1: D1Database,

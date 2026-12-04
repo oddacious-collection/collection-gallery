@@ -36,7 +36,8 @@
     "backup:verify": "node scripts/backup-verify.ts",
     "restore:drill": "node scripts/restore-drill.ts",
     "db:export": "node scripts/export-db.ts",
-    "db:restore": "node scripts/restore-db.ts"
+    "db:restore": "node scripts/restore-db.ts",
+    "restore:media": "node scripts/restore-media.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",

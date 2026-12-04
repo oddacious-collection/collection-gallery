@@ -7,3 +7,4 @@ export * from './b2.ts';
 export * from './export.ts';
 export * from './run.ts';
 export * from './restore.ts';
+export * from './media-restore.ts';

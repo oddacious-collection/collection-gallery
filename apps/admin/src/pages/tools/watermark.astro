@@ -1,17 +1,27 @@
 ---
 /**
- * Re-making public files with the current watermark (MED-06, D-100). Runs in
- * this browser: for each photo that's out of date, the private master is
- * downloaded, the public sizes are made again with the watermark, uploaded,
- * and swapped in. The old files keep serving until each swap. Safe to stop
- * and start again: it only ever works on what's still out of date.
+ * Re-making public files from the masters (MED-06, D-100). Runs in this
+ * browser: for each photo or video, the private master is downloaded, the
+ * public sizes are made again (with the current watermark), uploaded, and
+ * swapped in. The old files keep serving until each swap.
+ *
+ * - "Out of date": only the ones whose watermark differs from Settings.
+ * - "Rebuild every public file" (M7 step 6): all of them, trash included,
+ *   for after the collection moves or if the public files were lost. Public
+ *   files are never copied or restored: they are made again here.
+ *
+ * Safe to stop and start again: each carries on with what is still left.
  */
 import { env } from 'cloudflare:workers';
-import { watermarkStatus } from '@cg/core/admin';
+import { rebuildStatus, watermarkStatus } from '@cg/core/admin';
 import Admin from '../../layouts/Admin.astro';
+import { shortDateTime } from '../../lib/format.ts';
 import { watermarkDefaults } from '../../lib/watermark.ts';
 
 const status = await watermarkStatus(env.DB, watermarkDefaults());
+const rebuild = await rebuildStatus(env.DB, env.ENVIRONMENT);
+const left = rebuild.photos.length + rebuild.videos.length;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 ---
 
 <Admin title="Watermark · Admin">
@@ -19,50 +29,92 @@ const status = await watermarkStatus(env.DB, watermarkDefaults());
     <a href="/settings">← Settings</a>
   </p>
   <h1>Watermark</h1>
-  <section class="card" aria-labelledby="wm-status-h" data-watermark-job>
-    <h2 id="wm-status-h">Out of date</h2>
-    <p>
-      {status.text ? (
-        <>
-          Watermark: <strong>{status.text}</strong>
-        </>
-      ) : (
-        'The watermark is switched off in Settings.'
+  <div data-watermark-job>
+    <section class="card" aria-labelledby="wm-status-h">
+      <h2 id="wm-status-h">Out of date</h2>
+      <p>
+        {status.text ? (
+          <>
+            Watermark: <strong>{status.text}</strong>
+          </>
+        ) : (
+          'The watermark is switched off in Settings.'
+        )}
+      </p>
+      <p data-wm-counts>
+        {status.photos.length} photo{status.photos.length === 1 ? '' : 's'} and{' '}
+        {status.videos.length} video{status.videos.length === 1 ? '' : 's'} to re-make (of{' '}
+        {status.checked} checked).
+      </p>
+      <div class="actions">
+        <button
+          type="button"
+          class="primary"
+          data-wm-start
+          disabled={status.photos.length + status.videos.length === 0}
+          data-photos={JSON.stringify(status.photos)}
+          data-videos={JSON.stringify(status.videos)}
+        >
+          Re-make them
+        </button>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="rb-h">
+      <h2 id="rb-h">Rebuild every public file</h2>
+      <p>
+        Makes the public files of every photo and video again from the originals, not only
+        out-of-date ones ({rebuild.total} in all, the trash included). For after the collection
+        moves to a new site, or if the public files were lost.
+      </p>
+      <p data-rb-counts>
+        {rebuild.since === null
+          ? 'Not started.'
+          : left === 0
+            ? `Done: every public file was made again after ${shortDateTime(rebuild.since)}.`
+            : `Started ${shortDateTime(rebuild.since)}: ${plural(rebuild.photos.length, 'photo')} and ${plural(rebuild.videos.length, 'video')} left.`}
+      </p>
+      {rebuild.inbox > 0 && (
+        <p class="hint">
+          {plural(rebuild.inbox, 'photo')} in the inbox {rebuild.inbox === 1 ? "isn't" : "aren't"}{' '}
+          rebuilt there. Assign each to an item (a draft is fine), then run this again: assigned
+          photos are included.
+        </p>
       )}
-    </p>
-    <p data-wm-counts>
-      {status.photos.length} photo{status.photos.length === 1 ? '' : 's'} and {status.videos.length}{' '}
-      video{status.videos.length === 1 ? '' : 's'} to re-make (of {status.checked} checked).
-    </p>
-    <p class="hint">
-      Use a computer and keep this tab open; the screen stays awake. Each photo takes a few seconds;
-      a video about as long as it plays, or longer. Stopping is safe: starting again carries on with
-      whatever is still out of date. Your originals are never changed.
-    </p>
-    <div class="actions">
-      <button
-        type="button"
-        class="primary"
-        data-wm-start
-        disabled={status.photos.length + status.videos.length === 0}
-        data-photos={JSON.stringify(status.photos)}
-        data-videos={JSON.stringify(status.videos)}
-      >
-        Re-make them
-      </button>
-      <button type="button" data-wm-stop hidden>
-        Stop after this one
-      </button>
-    </div>
-    <progress
-      data-wm-progress
-      max={status.photos.length + status.videos.length}
-      value="0"
-      hidden
-    ></progress>
-    <p data-wm-message role="status" aria-live="polite"></p>
-    <ul class="hint" data-wm-errors></ul>
-  </section>
+      <div class="actions">
+        <button
+          type="button"
+          class="primary"
+          data-rb-start
+          disabled={rebuild.total === 0 || (rebuild.since !== null && left === 0)}
+        >
+          {rebuild.since !== null && left > 0 ? 'Carry on' : 'Rebuild every public file'}
+        </button>
+        {rebuild.since !== null && (
+          <button type="button" data-rb-restart>
+            Start again from the beginning
+          </button>
+        )}
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="wm-progress-h">
+      <h2 id="wm-progress-h">Progress</h2>
+      <p class="hint">
+        Use a computer and keep this tab open; the screen stays awake. Each photo takes a few
+        seconds; a video about as long as it plays, or longer. Stopping is safe: starting again
+        carries on with whatever is still left. Your originals are never changed.
+      </p>
+      <div class="actions">
+        <button type="button" data-wm-stop hidden>
+          Stop after this one
+        </button>
+      </div>
+      <progress data-wm-progress max="1" value="0" hidden></progress>
+      <p data-wm-message role="status" aria-live="polite"></p>
+      <ul class="hint" data-wm-errors></ul>
+    </section>
+  </div>
 </Admin>
 
 <script>
