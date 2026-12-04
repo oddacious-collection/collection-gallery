@@ -34,6 +34,8 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 
 The account and repository answer again (`gh` signed in, Dependabot opened PRs #53–#56). Nothing has been pushed yet. Locally, `m6-limiter` holds **99 commits** not on GitHub: everything from M2 step 8 (PR #52) through M6. I checked those commits before any push: none of the staging values in `.env.staging.local` (hostnames, account ID, Access tags, service token), your email address or any token-shaped string appears in them (the one Gmail-looking address is a made-up one in a test).
 
+**Owner accepted 2026-12-03 (D-112):** paced GitHub activity, a report-only heartbeat, lighter Actions use, and a question to GitHub Support about the suspension. **Owner task:** open a new support ticket from the signed-in account (the old one was filed under an email address and doesn't show), asking why the account was suspended and whether a separate job-only account is within the terms; mention the old ticket ID.
+
 **Plan:** push `m6-limiter`, open **one** PR into `main` that supersedes #52 (close #52 with a note), let CI run everything it couldn't run locally (CodeQL, gitleaks, the ZAP baseline, three-browser e2e on Linux), fix whatever it finds, squash-merge, and check the post-merge staging deploy. Then Dependabot's PRs one by one (#30, #53–#56). Deploys return to CI (D-76 ends). Expect a first CI run on 99 commits to find something (CodeQL in particular); fixes go in the same PR.
 
 ### Plan (in order; each step ends with the checks D-111 asks for)
