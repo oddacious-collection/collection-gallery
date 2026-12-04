@@ -14,6 +14,8 @@
  *  - it is at most INBOUND_MAX_BYTES, and the conversation has had fewer
  *    than INBOUND_PER_DAY answers in the last day and INBOUND_PER_CONVERSATION
  *    in all.
+ * An answer Cloudflare can't vouch for (DMARC or the visitor's own DKIM,
+ * `senderVerified`) is filed but marked "Sender not verified" (D-124).
  * Only plain text is kept (HTML turned into text, attachments dropped and
  * counted, length capped). Nothing is ever forwarded or sent to the visitor.
  *
@@ -42,6 +44,9 @@ export const REPLY_TOKEN_MAX_AGE_DAYS = 90;
 export const KEEP_MAX_CHARS = 20_000;
 /** Text or HTML is cut to this before any cleaning, so the work is bounded. */
 export const PARSE_MAX_CHARS = 200_000;
+/** In the owner's notification of an answer that isn't verified (D-124). */
+export const UNVERIFIED_NOTE =
+  "Sender not verified: this email didn't pass the checks that show it came from the visitor's email provider. It may be forged. Check with them another way before acting on anything it asks.";
 /** The only thing a refused sender is told. */
 export const REFUSAL = 'This address does not accept this message.';
 
@@ -74,10 +79,57 @@ export interface IncomingEmail {
 }
 
 export type InboundOutcome =
-  { filed: true; requestId: string; notified: boolean } | { filed: false; why: string };
+  | { filed: true; requestId: string; notified: boolean; verified: boolean }
+  | { filed: false; why: string };
 
 function domainOf(address: string): string {
   return address.slice(address.lastIndexOf('@') + 1).toLowerCase();
+}
+
+/** The name Cloudflare's Email Routing gives its own Authentication-Results. */
+export const CLOUDFLARE_AUTHSERV_ID = 'mx.cloudflare.net';
+
+/**
+ * Whether Cloudflare vouches that an answer came from its From address's
+ * domain (D-124): its DMARC check passed, or a DKIM signature by that domain
+ * (or a subdomain of it) passed. Answers that fail are still filed, labelled
+ * "Sender not verified" for the owner.
+ *
+ * Only the FIRST Authentication-Results field counts, and only if it is
+ * Cloudflare's: Email Routing puts its own on top, and anyone can add more
+ * below it (Cloudflare's email-handler docs, read 2026-12-03). The headers
+ * must be in document order, as postal-mime gives them; never the Workers
+ * `headers.get()`, which joins every copy into one string.
+ */
+export function senderVerified(
+  headers: ReadonlyArray<{ key: string; value: string }>,
+  fromDomain: string,
+): boolean {
+  const field = headers.find((h) => h.key === 'authentication-results')?.value;
+  if (!field) return false;
+  // Comments "(...)" carry nothing we need and may hold ';' or '='.
+  let text = field.slice(0, 4000);
+  for (let i = 0; i < 5; i++) text = text.replace(/\([^()]*\)/g, ' ');
+  const [id = '', ...results] = text.split(';');
+  if ((id.trim().split(/\s+/)[0] ?? '').toLowerCase() !== CLOUDFLARE_AUTHSERV_ID) return false;
+  const from = fromDomain.toLowerCase();
+  const ours = (d: string) => d === from || d.endsWith(`.${from}`);
+  for (const r of results) {
+    const m = /^\s*(dkim|dmarc)\s*=\s*([a-z]+)\b(.*)$/is.exec(r);
+    if (!m || (m[2] ?? '').toLowerCase() !== 'pass') continue;
+    const props = m[3] ?? '';
+    if ((m[1] ?? '').toLowerCase() === 'dmarc') {
+      // DMARC is judged on the From domain itself; if named, it must be ours.
+      const named = /\bheader\.from\s*=\s*"?([^\s;"]+)/i.exec(props)?.[1];
+      if (!named || named.toLowerCase() === from) return true;
+    } else {
+      const d = /\bheader\.d\s*=\s*"?([^\s;"]+)/i.exec(props)?.[1];
+      const i = /\bheader\.i\s*=\s*"?[^\s;"@]*@([^\s;"]+)/i.exec(props)?.[1];
+      const signer = (d ?? i ?? '').toLowerCase();
+      if (signer && ours(signer)) return true;
+    }
+  }
+  return false;
 }
 
 const VERDICTS = new Set([
@@ -293,6 +345,7 @@ export async function receiveReply(
     return refuse('unreadable');
   }
   if ((email.from?.address ?? '').trim().toLowerCase() !== visitor) return refuse('From');
+  const verified = senderVerified(email.headers, visitorDomain);
 
   const text = email.text?.trim()
     ? email.text.slice(0, PARSE_MAX_CHARS)
@@ -312,6 +365,7 @@ export async function receiveReply(
       body,
       messageId: safeMessageId(email.messageId),
       droppedAttachments: dropped,
+      senderVerified: verified,
     }),
     db
       .update(permissionRequests)
@@ -329,6 +383,7 @@ export async function receiveReply(
     ...(dropped > 0
       ? [`(${dropped} attachment${dropped === 1 ? ' was' : 's were'} not kept.)`, '']
       : []),
+    ...(verified ? [] : [UNVERIFIED_NOTE, '']),
     '---',
     `Read and reply in the admin: ${config.ADMIN_ORIGIN.replace(/\/$/, '')}/messages/${conv.requestId}`,
   ];
@@ -336,19 +391,19 @@ export async function receiveReply(
   // here and be refused (seen on staging, 2026-12-03): don't send it; the
   // Worker logs `notify_to_is_site_domain` so the setting gets fixed.
   if (notifyLoops(config)) {
-    return { filed: true, requestId: conv.requestId, notified: false };
+    return { filed: true, requestId: conv.requestId, notified: false, verified };
   }
   let notified = true;
   try {
     await mailer.send({
       from: { email: config.NOTIFY_FROM, name: siteName },
       to: config.NOTIFY_TO,
-      subject: headerSafe(`Reply from ${defang(conv.name)}`, 200),
+      subject: headerSafe(`${verified ? '' : 'Unverified: '}Reply from ${defang(conv.name)}`, 200),
       text: lines.join('\n'),
     });
   } catch {
     // Filed even if the notification fails: it waits in the admin.
     notified = false;
   }
-  return { filed: true, requestId: conv.requestId, notified };
+  return { filed: true, requestId: conv.requestId, notified, verified };
 }

@@ -9,10 +9,11 @@ import { thirdPartyNotices } from '../../scripts/lib/third-party-notices.ts';
 const isDevServer = process.argv.slice(2).includes('dev');
 
 export default defineConfig({
-  // D-95: the build writes third-party-notices.txt from what it ships.
+  // D-123: the build writes third-party-notices.txt from what it ships.
   integrations: [
     thirdPartyNotices({
       site: 'the admin',
+      mode: 'notices',
       root: fileURLToPath(new URL('../../', import.meta.url)),
     }),
   ],

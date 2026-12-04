@@ -61,6 +61,8 @@ test.describe('admin rejects unauthenticated requests (TST-03)', () => {
     }
     expect(text).toContain('SIL OPEN FONT LICENSE');
     expect(text).toContain('Mozilla Public License');
+    // Nothing from the machine that built it (a licence may mention node_modules in prose).
+    expect(text).not.toMatch(/[A-Z]:[\\/]|\/home\/|\/Users\/|[\\/]node_modules[\\/]/);
     const res = await request.get(`${ADMIN}/third-party-notices.txt`);
     expect(res.status()).toBe(403);
   });

@@ -32,12 +32,14 @@ import {
   INBOUND_PER_DAY,
   REFUSAL,
   REPLY_TOKEN_MAX_AGE_DAYS,
+  UNVERIFIED_NOTE,
   authVerdicts,
   cleanText,
   notifyLoops,
   refusedShape,
   htmlToText,
   receiveReply,
+  senderVerified,
   type IncomingEmail,
   type MailConfig,
 } from '../src/mail/inbound.ts';
@@ -98,6 +100,11 @@ async function replied(requestId: string, body = 'In a field in Kansas.') {
   return { sent, token: /^reply\+([0-9a-f]{32})@example\.org$/.exec(replyTo)?.[1] ?? '' };
 }
 
+const CF_PASS =
+  'mx.cloudflare.net; dkim=pass header.d=example.com header.s=s1 header.b=abc; spf=none; dmarc=pass header.from=example.com';
+const CF_FAIL =
+  'mx.cloudflare.net; dkim=pass header.d=forger.example header.s=s1; spf=fail smtp.mailfrom=example.com; dmarc=fail header.from=example.com';
+
 function email(opts: {
   to: string;
   from?: string;
@@ -106,9 +113,12 @@ function email(opts: {
   html?: string;
   attachment?: boolean;
   size?: number;
+  /** Authentication-Results fields, top first; default: Cloudflare's, all passing. */
+  auth?: string[];
 }): IncomingEmail & { rejected: string | null } {
   const from = opts.from ?? 'Pat Visitor <pat@example.com>';
   const head = [
+    ...(opts.auth ?? [CF_PASS]).map((a) => `Authentication-Results: ${a}`),
     `From: ${from}`,
     `To: ${opts.to}`,
     'Subject: Re: your message to Test Gallery',
@@ -450,6 +460,86 @@ describe('replies from the site (D-96)', () => {
     expect(await count('permission_requests', 'id = ?', active)).toBe(1);
     const list = await listMessages(env.DB);
     expect(list[0]?.id).toBe(active);
+  });
+});
+
+describe('is the sender verified? (D-124)', () => {
+  const h = (...values: string[]) =>
+    values.map((value) => ({ key: 'authentication-results', value }));
+
+  it("trusts Cloudflare's DMARC pass, or a DKIM pass by the visitor's own domain", () => {
+    expect(senderVerified(h(CF_PASS), 'example.com')).toBe(true);
+    expect(senderVerified(h('mx.cloudflare.net; dmarc=pass'), 'example.com')).toBe(true);
+    expect(
+      senderVerified(
+        h('mx.cloudflare.net; dkim=pass header.d=example.com; dmarc=none'),
+        'example.com',
+      ),
+    ).toBe(true);
+    // A subdomain of the visitor's domain signing (a provider's mail host) counts.
+    expect(
+      senderVerified(h('mx.cloudflare.net 1; dkim=pass header.i=@mail.example.com'), 'example.com'),
+    ).toBe(true);
+    // Case doesn't matter; comments (with ; and =) don't confuse it.
+    expect(
+      senderVerified(
+        h('MX.Cloudflare.NET (x; dmarc=fail); DKIM=Pass (good; d=x) header.d=EXAMPLE.com'),
+        'example.com',
+      ),
+    ).toBe(true);
+  });
+
+  it('refuses to vouch for anything else', () => {
+    expect(senderVerified([], 'example.com')).toBe(false);
+    expect(senderVerified(h(CF_FAIL), 'example.com')).toBe(false);
+    // Someone else's signature, or a parent like "com", isn't the visitor's.
+    for (const d of ['forger.example', 'com', 'notexample.com', 'example.com.evil.example']) {
+      expect(senderVerified(h(`mx.cloudflare.net; dkim=pass header.d=${d}`), 'example.com')).toBe(
+        false,
+      );
+    }
+    expect(senderVerified(h('mx.cloudflare.net; dkim=pass'), 'example.com')).toBe(false);
+    expect(
+      senderVerified(h('mx.cloudflare.net; dmarc=pass header.from=forger.example'), 'example.com'),
+    ).toBe(false);
+    // Not Cloudflare's header.
+    expect(senderVerified(h('mx.forger.example; dmarc=pass'), 'example.com')).toBe(false);
+    expect(senderVerified(h('mx.cloudflare.net.evil; dmarc=pass'), 'example.com')).toBe(false);
+  });
+
+  it("reads only the first field: a forged pass below Cloudflare's fail doesn't count", () => {
+    expect(senderVerified(h(CF_FAIL, CF_PASS), 'example.com')).toBe(false);
+    expect(
+      senderVerified(
+        [{ key: 'received', value: 'from x' }, ...h(CF_PASS, 'mx.cloudflare.net; dmarc=fail')],
+        'example.com',
+      ),
+    ).toBe(true);
+  });
+
+  it('files an unverified answer, labelled for the owner', async () => {
+    const id = await message();
+    const { token } = await replied(id);
+    const notify = fakeMailer();
+    const forged = email({ to: `reply+${token}@example.org`, auth: [CF_FAIL, CF_PASS] });
+    const outcome = await receiveReply(forged, env.DB, notify.mailer, MAIL);
+    expect(outcome).toMatchObject({ filed: true, verified: false });
+    expect(forged.rejected).toBeNull();
+    expect(notify.sent[0]?.subject).toBe('Unverified: Reply from Pat Visitor');
+    expect(notify.sent[0]?.text).toContain(UNVERIFIED_NOTE);
+
+    const genuine = email({ to: `reply+${token}@example.org` });
+    const ok = await receiveReply(genuine, env.DB, notify.mailer, MAIL);
+    expect(ok).toMatchObject({ filed: true, verified: true });
+    expect(notify.sent[1]?.subject).toBe('Reply from Pat Visitor');
+    expect(notify.sent[1]?.text).not.toContain('not verified');
+
+    const conv = await getConversation(env.DB, id);
+    expect(conv.entries.map((e) => [e.direction, e.senderVerified])).toEqual([
+      ['out', null],
+      ['in', false],
+      ['in', true],
+    ]);
   });
 });
 

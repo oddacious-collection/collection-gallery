@@ -712,6 +712,12 @@ export const messageReplies = sqliteTable(
     messageId: text('message_id').notNull().default(''),
     /** Incoming: how many attachments were dropped. */
     droppedAttachments: integer('dropped_attachments').notNull().default(0),
+    /**
+     * Incoming: whether Cloudflare vouched for the sender (D-124: DMARC pass,
+     * or DKIM by the visitor's domain). Null when never checked (outgoing,
+     * or answers filed before the check existed).
+     */
+    senderVerified: integer('sender_verified', { mode: 'boolean' }),
   },
   (t) => [
     index('message_replies_request_idx').on(t.requestId, t.at),

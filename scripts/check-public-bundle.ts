@@ -84,24 +84,32 @@ for (const app of ['public', 'admin', 'mail', 'backup']) {
   }
 }
 
-// 5. Third-party notices (D-95): written by the build from what it ships
-//    (scripts/lib/third-party-notices.ts), so a missing file means the
-//    integration was dropped from an Astro config.
-for (const [app, mustList] of [
-  ['public', ['astro']],
-  ['admin', ['astro', 'mediabunny', 'Inter (font)']],
+// 5. Third-party notices (D-123, scripts/lib/third-party-notices.ts). The
+//    admin's build writes its notices; the public build writes none and fails
+//    if visitors' browsers would get outside code. Either guard disappears
+//    silently if the integration is dropped from a config, so check both.
+for (const [app, mode] of [
+  ['public', 'none-in-browser'],
+  ['admin', 'notices'],
 ] as const) {
-  const file = path.join(root, `apps/${app}/dist/client/third-party-notices.txt`);
-  if (!existsSync(file)) {
-    failures.push(`apps/${app}: no third-party-notices.txt in the build (D-95)`);
-    continue;
+  const config = readFileSync(path.join(root, `apps/${app}/astro.config.mjs`), 'utf8');
+  if (!new RegExp(`thirdPartyNotices\\(\\{[^}]*mode: '${mode}'`).test(config)) {
+    failures.push(`apps/${app}/astro.config.mjs: thirdPartyNotices({ mode: '${mode}' }) missing`);
   }
-  const text = readFileSync(file, 'utf8');
-  for (const name of mustList) {
+}
+const adminNotices = path.join(root, 'apps/admin/dist/client/third-party-notices.txt');
+if (!existsSync(adminNotices)) {
+  failures.push('apps/admin: no third-party-notices.txt in the build (D-123)');
+} else {
+  const text = readFileSync(adminNotices, 'utf8');
+  for (const name of ['astro', 'mediabunny', 'Inter (font)']) {
     if (!text.includes(`\n- ${name} `)) {
-      failures.push(`apps/${app}: third-party-notices.txt doesn't list ${name}`);
+      failures.push(`apps/admin: third-party-notices.txt doesn't list ${name}`);
     }
   }
+}
+if (existsSync(path.join(root, 'apps/public/dist/client/third-party-notices.txt'))) {
+  failures.push('apps/public: a third-party-notices.txt is in the public build (D-123)');
 }
 
 if (failures.length > 0) {

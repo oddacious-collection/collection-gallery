@@ -48,7 +48,19 @@ const config = await replyConfig();
               {e.direction === 'out' ? 'You' : m.name} · {shortDateTime(e.at)}
               {e.droppedAttachments > 0 &&
                 ` · ${e.droppedAttachments} attachment${e.droppedAttachments === 1 ? '' : 's'} not kept`}
+              {e.direction === 'in' && e.senderVerified === false && (
+                <>
+                  {' '}
+                  <span class="badge private">Sender not verified</span>
+                </>
+              )}
             </p>
+            {e.direction === 'in' && e.senderVerified === false && (
+              <p class="hint">
+                This email didn't pass the checks that show it came from {m.name}'s email provider.
+                It may be forged: check with them another way before acting on anything it asks.
+              </p>
+            )}
             <p class="message-text">{e.body}</p>
           </li>
         ))}
