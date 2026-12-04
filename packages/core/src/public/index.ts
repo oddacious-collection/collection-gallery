@@ -20,6 +20,8 @@ import { settings } from '../db/schema.ts';
 import { recordRequest } from './analytics.ts';
 import { visitorFromRequest } from './contact.ts';
 import { logRequest, takeRule, type RequestLogBindings } from '../seclog.ts';
+import { cachedPage, defaultCache, edgeCacheFor, pageCacheable, storePage } from './edge-cache.ts';
+import { mediaNotFound } from './media.ts';
 
 // ---------------------------------------------------------------- data access
 
@@ -62,7 +64,24 @@ export {
   type PublicImageSource,
   type PublicItemDetail,
 } from './catalog.ts';
-export { MEDIA_CACHE_CONTROL, parseRange, servePublicMedia } from './media.ts';
+export {
+  EDGE_MEDIA_MAX_BYTES,
+  MEDIA_CACHE_CONTROL,
+  mediaNotFound,
+  parseRange,
+  servePublicMedia,
+} from './media.ts';
+export {
+  EDGE_CC_HEADER,
+  EDGE_STORED_HEADER,
+  cachedPage,
+  defaultCache,
+  edgeCacheFor,
+  pageCacheable,
+  storable,
+  storePage,
+  type EdgeCache,
+} from './edge-cache.ts';
 export { hotlinkAllowed, hotlinkRefused } from './hotlink.ts';
 export {
   ContactForm,
@@ -210,6 +229,11 @@ export interface PublicPipelineOptions<Env = unknown> {
    * logged.
    */
   requestLog?: (env: Env) => RequestLogBindings | undefined;
+  /**
+   * The edge cache to use when EDGE_CACHE_SECONDS turns caching on (M7 step
+   * 5). Left out: the data centre's own (`caches.default`). Tests pass theirs.
+   */
+  cache?: () => Cache | null;
 }
 
 export function createPublicPipeline<Env extends object>(
@@ -242,15 +266,22 @@ export function createPublicPipeline<Env extends object>(
       options.devServer === true &&
       config.ENVIRONMENT === 'local' &&
       isLocalHostname(new URL(request.url).hostname);
+    const url = new URL(request.url);
+    const path = url.pathname;
+    // Media on its own host (M7 step 4, D-66 (7)); the dev server serves one
+    // host, as staging does (D-25).
+    const mediaOrigin = devServer ? undefined : config.MEDIA_ORIGIN;
+    const onMediaHost = mediaOrigin !== undefined && url.origin === mediaOrigin;
     const headerOpts = {
       host: 'public',
       environment: config.ENVIRONMENT,
       ...(devServer ? { devServer: true } : {}),
+      // The media host: CORS for the public site only; pages: the media host in the CSP.
+      ...(onMediaHost ? { corsOrigin: config.PUBLIC_ORIGIN } : mediaOrigin ? { mediaOrigin } : {}),
     } as const;
 
-    const path = new URL(request.url).pathname;
     const contact = path === CONTACT_PATH;
-    const postable = contact || path === BEACON_PATH || path === LIKE_PATH;
+    const postable = !onMediaHost && (contact || path === BEACON_PATH || path === LIKE_PATH);
     if (!ALLOWED_METHODS.has(request.method) && !(postable && request.method === 'POST')) {
       return finish(
         withSecurityHeaders(errorResponse(405, { Allow: 'GET, HEAD' }), headerOpts),
@@ -259,9 +290,28 @@ export function createPublicPipeline<Env extends object>(
     }
     // PUB-13: only embed pages may be framed by other websites.
     const embeddable = path.startsWith('/embed/');
+    // Once media has its own host, it serves files only, and the public
+    // host serves none (ABU-03): the same 404 as a file that isn't public.
+    const media = path.startsWith('/media/');
+    const wrongHost = onMediaHost ? !media : mediaOrigin !== undefined && media;
+    // Pages from the edge cache (M7 step 5; media files: media.ts).
+    const edge =
+      !wrongHost && !media && pageCacheable(path)
+        ? edgeCacheFor(
+            config.EDGE_CACHE_SECONDS,
+            (p) => ctx.waitUntil(p),
+            options.cache ? options.cache() : defaultCache(),
+          )
+        : null;
     try {
+      const hit = edge ? await cachedPage(edge, request) : null;
       // The app's note of which rule refused the request, if any (seclog.ts).
-      const { rule, response } = takeRule(await app(request, env, ctx));
+      const { rule, response } = wrongHost
+        ? { rule: '', response: mediaNotFound() }
+        : hit
+          ? { rule: '', response: hit }
+          : takeRule(await app(request, env, ctx));
+      if (edge && !hit) storePage(edge, request, response, rule);
       if (options.analytics) {
         const { db, limiter } = options.analytics(env);
         const allowed = async () =>

@@ -6,7 +6,7 @@
  */
 import { createServer, type Server } from 'node:http';
 import { expect, test } from './test.ts';
-import { PUBLIC } from './helpers.ts';
+import { MEDIA, PUBLIC } from './helpers.ts';
 
 // The other website: a real little server on another port, so the browser
 // sees a genuinely different origin (a faked page has no address, and
@@ -53,13 +53,14 @@ test('another website can frame the embeds, but not show our files directly', as
 }) => {
   // A photo file of the item, as its own page links it.
   const html = await (await request.get(`${PUBLIC}/embed/item/${ITEM}`)).text();
-  const mediaPath = /src="(\/media\/[a-z0-9]+)"/.exec(html)?.[1];
+  // Photos come from the media host (M7 step 4).
+  const mediaPath = new RegExp(`src="${MEDIA}(/media/[a-z0-9]+)"`).exec(html)?.[1];
   expect(mediaPath).toBeTruthy();
 
   otherPage = `<!doctype html><html lang="en"><head><title>Another site</title></head><body>
         <iframe id="item" src="${PUBLIC}/embed/item/${ITEM}" title="item" width="420" height="520"></iframe>
         <iframe id="cat" src="${PUBLIC}/embed/category/meteorites" title="category" width="420" height="420"></iframe>
-        <img id="hotlink" src="${PUBLIC}${mediaPath}" alt="hotlinked">
+        <img id="hotlink" src="${MEDIA}${mediaPath}" alt="hotlinked">
       </body></html>`;
   await page.goto(`${OTHER}/`);
 

@@ -5,7 +5,7 @@
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './test.ts';
-import { PUBLIC, expectNoCookies, expectSecurityHeaders } from './helpers.ts';
+import { PUBLIC, expectNoCookies, expectSecurityHeaders, firstParty } from './helpers.ts';
 
 test.describe('public site', () => {
   test('home page renders', async ({ page }) => {
@@ -29,7 +29,7 @@ test.describe('public site', () => {
   }) => {
     const foreign: string[] = [];
     page.on('request', (req) => {
-      if (!req.url().startsWith(`${PUBLIC}/`)) foreign.push(req.url());
+      if (!firstParty(req.url())) foreign.push(req.url());
     });
     const cspErrors: string[] = [];
     page.on('console', (msg) => {
@@ -94,7 +94,8 @@ test.describe('public headers on every route type (TST-04)', () => {
     expect(href).toMatch(/^\/_astro\//);
     const res = await request.get(`${PUBLIC}${href}`);
     expect(res.status()).toBe(200);
-    expectSecurityHeaders(res, 'public');
+    // Static files carry the `_headers` set, which has no media host (no page loads media from them).
+    expectSecurityHeaders(res, 'public', {});
     expect(res.headers()['cache-control']).toContain('immutable');
   });
 

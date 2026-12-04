@@ -368,7 +368,8 @@ describe('media serving (MED-10)', () => {
     expect(full?.status).toBe(200);
     expect(full?.headers.get('content-type')).toBe('image/webp');
     expect(full?.headers.get('accept-ranges')).toBe('bytes');
-    expect(full?.headers.get('cache-control')).toBe('public, max-age=60');
+    // Long in the visitor's browser only; the edge keeps it ≤ 60 s (M7 step 5).
+    expect(full?.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
     const body = new Uint8Array(await (full as Response).arrayBuffer());
 
     const part = await get(key, { range: 'bytes=0-9' });
@@ -410,6 +411,40 @@ describe('media serving (MED-10)', () => {
     expect((await get(extraKey))?.status).toBe(200);
     await removeMedia(env.DB, extra, ACTOR);
     expect(await get(extraKey)).toBeNull();
+  });
+
+  it('takes the bytes from the edge cache, but checks visibility on every request (M7 step 5)', async () => {
+    const cache = await caches.open(`media-edge-${uid()}`);
+    const pending: Promise<unknown>[] = [];
+    const edge = { cache, ttl: 60, waitUntil: (p: Promise<unknown>) => void pending.push(p) };
+    const cat = await category('Media edge');
+    const it = await item('Cached file', [cat.id]);
+    const key = (await keysOf(it.mediaId)).variants[0]?.key ?? '';
+    const serve = (headers: Record<string, string> = {}) =>
+      servePublicMedia(
+        env.DB,
+        env.MEDIA_PUBLIC,
+        key,
+        new Request(`https://media.x/media/${key}`, { headers }),
+        edge,
+      );
+    const first = await serve();
+    const body = new Uint8Array(await (first as Response).arrayBuffer());
+    await Promise.all(pending);
+    // The file leaves the bucket: what follows can only come from the cache.
+    await env.MEDIA_PUBLIC.delete(key);
+    const hit = await serve();
+    expect(hit?.status).toBe(200);
+    expect(hit?.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
+    expect(hit?.headers.get('content-type')).toBe('image/webp');
+    expect(new Uint8Array(await (hit as Response).arrayBuffer())).toEqual(body);
+    const part = await serve({ range: 'bytes=0-9' });
+    expect(part?.status).toBe(206);
+    expect(new Uint8Array(await (part as Response).arrayBuffer())).toEqual(body.subarray(0, 10));
+    // Hidden: 404 at once, although the cache still holds the bytes.
+    await setItemStatus(env.DB, it.id, 'private', ACTOR);
+    expect(await serve()).toBeNull();
+    expect(await cache.match(`https://media.x/media/${key}`)).toBeDefined();
   });
 
   it('parses ranges strictly', () => {

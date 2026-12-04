@@ -9,7 +9,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { type APIRequestContext, type Page } from '@playwright/test';
 import { VISITOR_LIMITS, nextAllowedAt } from '../../packages/core/src/visitor-limit.ts';
 import { expect, test } from './test.ts';
-import { PUBLIC, expectNoCookies, expectSecurityHeaders } from './helpers.ts';
+import { MEDIA, PUBLIC, expectNoCookies, expectSecurityHeaders, firstParty } from './helpers.ts';
 import {
   HIDDEN_SLUGS,
   PUBLIC_SLUGS,
@@ -64,7 +64,7 @@ async function watchPage(page: Page) {
     // blob: URLs of the site's own origin are made by the browser itself
     // (WebKit draws its video controls' icons that way); no network request.
     const url = req.url();
-    if (!url.startsWith(`${PUBLIC}/`) && !url.startsWith(`blob:${PUBLIC}/`)) {
+    if (!firstParty(url) && !url.startsWith(`blob:${PUBLIC}/`)) {
       problems.push(`third-party: ${url}`);
     }
   });
@@ -184,12 +184,12 @@ test.describe('not found (PUB-15) and redirects', () => {
 test.describe('photos (MED-10)', () => {
   test('public sizes are served with type, nosniff and ranges', async ({ request }) => {
     const key = manifest.mediaKeys['seymchan-pallasite-slice']?.variants[0] ?? '';
-    const res = await request.get(`${PUBLIC}/media/${key}`);
+    const res = await request.get(`${MEDIA}/media/${key}`);
     expect(res.status()).toBe(200);
     expect(res.headers()['content-type']).toMatch(/^image\/(webp|jpeg)$/);
     expect(res.headers()['x-content-type-options']).toBe('nosniff');
     expectNoCookies(res);
-    const part = await request.get(`${PUBLIC}/media/${key}`, { headers: { range: 'bytes=0-3' } });
+    const part = await request.get(`${MEDIA}/media/${key}`, { headers: { range: 'bytes=0-3' } });
     expect(part.status()).toBe(206);
     expect((await part.body()).length).toBe(4);
   });
@@ -197,12 +197,12 @@ test.describe('photos (MED-10)', () => {
   test('photos of non-public items, and every master, are 404', async ({ request }) => {
     for (const slug of HIDDEN_SLUGS) {
       for (const key of manifest.mediaKeys[slug]?.variants ?? []) {
-        expect((await request.get(`${PUBLIC}/media/${key}`)).status(), `${slug} ${key}`).toBe(404);
+        expect((await request.get(`${MEDIA}/media/${key}`)).status(), `${slug} ${key}`).toBe(404);
       }
     }
     for (const slug of [...PUBLIC_SLUGS, ...HIDDEN_SLUGS]) {
       const original = manifest.mediaKeys[slug]?.original ?? '';
-      expect((await request.get(`${PUBLIC}/media/${original}`)).status(), `${slug} master`).toBe(
+      expect((await request.get(`${MEDIA}/media/${original}`)).status(), `${slug} master`).toBe(
         404,
       );
     }
@@ -212,7 +212,7 @@ test.describe('photos (MED-10)', () => {
     const { variants, original } = manifest.inbox;
     expect(variants.length).toBeGreaterThan(0);
     for (const key of [...variants, original]) {
-      expect((await request.get(`${PUBLIC}/media/${key}`)).status(), key).toBe(404);
+      expect((await request.get(`${MEDIA}/media/${key}`)).status(), key).toBe(404);
     }
   });
 });
@@ -330,7 +330,8 @@ test.describe('item page and feed (PUB-04, PUB-05)', () => {
     expect(await og('title')).toBe('Seymchan pallasite slice');
     expect(await og('url')).toBe(`${PUBLIC}/item/seymchan-pallasite-slice`);
     const image = (await og('image')) ?? '';
-    expect(image.startsWith(`${PUBLIC}/media/`)).toBe(true);
+    // On the media host (M7 step 4); link previews fetch it from there.
+    expect(image.startsWith(`${MEDIA}/media/`)).toBe(true);
     const res = await request.get(image);
     expect(res.status()).toBe(200);
     expect(res.headers()['content-type']).toBe('image/jpeg');

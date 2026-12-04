@@ -1,13 +1,16 @@
 /** Image URLs and responsive attributes (MED-05, NFR-01). */
+import { env } from 'cloudflare:workers';
 import type { PublicImage } from '@cg/core/public';
 
 /**
- * Public photo files are served by this Worker under /media/ (D-25: staging
- * uses a path on the public host; a separate media host arrives with the
- * domain move in M7).
+ * Where public files live: on the media host when MEDIA_ORIGIN is set
+ * (production, M7 step 4, ABU-03), else under /media/ on this host (D-25:
+ * staging, and the local dev server). The pipeline has already checked the
+ * configuration before any page runs.
  */
 export function mediaUrl(key: string): string {
-  return `/media/${key}`;
+  const base = import.meta.env.DEV ? '' : (env.MEDIA_ORIGIN ?? '');
+  return `${base}/media/${key}`;
 }
 
 export function srcset(img: PublicImage): string {

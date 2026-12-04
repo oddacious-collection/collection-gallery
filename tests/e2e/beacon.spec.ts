@@ -5,7 +5,7 @@
  * unknown and malformed items, so it says nothing about what exists.
  */
 import { expect, test } from './test.ts';
-import { PUBLIC, expectNoCookies } from './helpers.ts';
+import { PUBLIC, expectNoCookies, firstParty } from './helpers.ts';
 import { HIDDEN_SLUGS, PUBLIC_SLUGS } from './seed-data.ts';
 
 test.describe('view and visit beacon (ANL-01, ANL-04)', () => {
@@ -16,7 +16,7 @@ test.describe('view and visit beacon (ANL-01, ANL-04)', () => {
     const elsewhere: string[] = [];
     page.on('request', (r) => {
       const u = new URL(r.url());
-      if (u.origin !== PUBLIC) elsewhere.push(r.url());
+      if (!firstParty(r.url())) elsewhere.push(r.url());
       else if (u.pathname === '/beacon') beacons.push(r.postData() ?? '');
     });
     const slug = PUBLIC_SLUGS[0] as string;

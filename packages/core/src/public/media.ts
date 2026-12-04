@@ -1,8 +1,9 @@
 /**
- * Serving public photo files (MED-10). Exported through `@cg/core/public`.
+ * Serving public photo, video and caption files (MED-10). Exported through
+ * `@cg/core/public`.
  *
- * A file is served only while ALL of these hold, checked on every request
- * (no edge caching in M1, D-45):
+ * A file is served only while ALL of these hold, checked on every request,
+ * including when the bytes come from the edge cache (M7 step 5):
  * - the key is a known public variant (media_variants), never a master;
  * - its photo isn't removed;
  * - its item is publicly visible.
@@ -15,9 +16,28 @@ import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { RANDOM_KEY_PATTERN } from '../ids.ts';
 import { publiclyVisible } from './items.ts';
+import { cachedFile, storeFile, type EdgeCache } from './edge-cache.ts';
 
-/** Browsers may keep a file this long; hiding an item takes effect after it (≤ 60 s, MED-10). */
-export const MEDIA_CACHE_CONTROL = 'public, max-age=60';
+/**
+ * A visitor's own browser may keep a file for a year (MED-10's long-lived
+ * caching): keys are never reused (MED-13), so a file never changes. Only
+ * the visitor's browser (`private`): shared caches and Cloudflare's edge
+ * keep it at most 60 s (D-45), so hiding an item takes effect for everyone
+ * else within the AC's 60 s. Someone who already saw a photo may keep it,
+ * as they could by saving it.
+ */
+export const MEDIA_CACHE_CONTROL = 'private, max-age=31536000, immutable';
+
+/** Files larger than this are never put in the edge cache (they are read whole into memory first). */
+export const EDGE_MEDIA_MAX_BYTES = 8 * 1024 * 1024;
+
+/** The answer for a file that isn't public (or doesn't exist): the same for every key. */
+export function mediaNotFound(): Response {
+  return new Response('Not found\n', {
+    status: 404,
+    headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+  });
+}
 
 export type ByteRange = { offset: number; length: number } | { suffix: number };
 
@@ -49,6 +69,8 @@ export async function servePublicMedia(
   bucket: R2Bucket,
   key: string,
   request: Request,
+  /** The edge cache (M7 step 5), when it is on. */
+  edge: EdgeCache | null = null,
 ): Promise<Response | null> {
   if (!RANDOM_KEY_PATTERN.test(key)) return null;
   const db = drizzle(d1);
@@ -60,6 +82,17 @@ export async function servePublicMedia(
     WHERE v.key = ${key} AND m.deleted_at IS NULL AND ${publiclyVisible}
     LIMIT 1`);
   if (!row) return null;
+
+  // Visible: the bytes may come from the edge cache, which answers the
+  // visitor's range and conditional headers itself.
+  if (edge) {
+    const hit = await cachedFile(edge, request);
+    if (hit) {
+      const out = new Response(hit.body, hit);
+      out.headers.set('Cache-Control', MEDIA_CACHE_CONTROL);
+      return out;
+    }
+  }
 
   const head = await bucket.head(key);
   if (!head) return null;
@@ -86,6 +119,11 @@ export async function servePublicMedia(
     if (isHead) return new Response(null, { status: 200, headers });
     const obj = await bucket.get(key);
     if (!obj) return null;
+    if (edge && head.size <= EDGE_MEDIA_MAX_BYTES) {
+      const [mine, stored] = obj.body.tee();
+      storeFile(edge, request, stored, headers);
+      return new Response(mine, { status: 200, headers });
+    }
     return new Response(obj.body, { status: 200, headers });
   }
   const offset = 'suffix' in range ? head.size - range.suffix : range.offset;

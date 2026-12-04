@@ -9,7 +9,7 @@
  */
 import { type Locator } from '@playwright/test';
 import { expect, test } from './test.ts';
-import { PUBLIC } from './helpers.ts';
+import { MEDIA, PUBLIC } from './helpers.ts';
 
 const GIBEON = '/item/gibeon-iron-meteorite?in=meteorites';
 
@@ -38,8 +38,8 @@ test.describe('video playback (WebKit)', () => {
 
     // Captions: the rebuilt public copy, without the owner's private NOTE.
     const track = await video.locator('track[kind="captions"]').getAttribute('src');
-    expect(track).toMatch(/^\/media\//);
-    const vtt = await (await page.request.get(`${PUBLIC}${track}`)).text();
+    expect(track?.startsWith(`${MEDIA}/media/`)).toBe(true);
+    const vtt = await (await page.request.get(track ?? '')).text();
     expect(vtt).toContain('Gibeon iron, etched');
     expect(vtt).not.toContain('SENTINEL');
     expect(vtt).not.toContain('NOTE');
@@ -108,7 +108,10 @@ test('without the player, a video opens full screen with the browser controls an
   await expect(page).toHaveTitle(/Gibeon iron meteorite, video 2 of 2/);
   const video = page.locator('figure video[controls]');
   await expect(video).toHaveAttribute('preload', 'none');
-  await expect(video.locator('source[type="video/mp4"]')).toHaveAttribute('src', /^\/media\//);
+  await expect(video.locator('source[type="video/mp4"]')).toHaveAttribute(
+    'src',
+    new RegExp(`^${MEDIA}/media/`),
+  );
   await expect(video.locator('track[kind="captions"]')).toHaveAttribute('label', 'English');
   // The carousel's poster links here (the no-JavaScript route).
   await page.goto(`${PUBLIC}/item/gibeon-iron-meteorite`);

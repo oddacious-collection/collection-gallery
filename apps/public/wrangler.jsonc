@@ -22,6 +22,12 @@
   "vars": {
     "ENVIRONMENT": "local",
     "PUBLIC_ORIGIN": "http://localhost:4321",
+    // Media on its own host, as production will be (M7 step 4): a second
+    // local port, same site, different origin. scripts/media-host.ts forwards
+    // it to this Worker (the e2e tests and the leak suite start it). The dev
+    // server ignores it and serves /media/ itself. Staging has no
+    // MEDIA_ORIGIN: it keeps media on its own host (D-25).
+    "MEDIA_ORIGIN": "http://localhost:4323",
     "OWNER_NAME": "Oddacious",
     // Contact form (§5.7). LOCAL ONLY: Cloudflare's published Turnstile test
     // keys, which always pass. Staging and production use the owner's widget:
