@@ -70,6 +70,12 @@ const nav = [
           </a>
         ))}
       </nav>
+      {/* Cloudflare Access's own sign-out: ends the session on every Access
+          application (ASVS 5.0 V7.4.4). Handled at Cloudflare's edge before
+          this Worker; there is no local equivalent. */}
+      <a class="signout" href="/cdn-cgi/access/logout">
+        Sign out
+      </a>
     </header>
     <main>
       <p id="api-message" class="message" role="status" aria-live="polite"></p>

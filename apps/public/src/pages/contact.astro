@@ -80,6 +80,8 @@ if (Astro.request.method === 'POST') {
         // always name example.com, so the check is skipped there.
         hostname,
         origin: url.origin,
+        // Production's notification has no Reply-To (D-113 (10)).
+        replyToSender: env.ENVIRONMENT !== 'production',
       },
     );
   }

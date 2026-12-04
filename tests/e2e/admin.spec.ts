@@ -5,7 +5,7 @@
  * security headers. (The valid-token path is covered by the core unit tests,
  * which sign tokens with a local key.)
  */
-import { readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from './test.ts';
 import { ADMIN, expectSecurityHeaders } from './helpers.ts';
@@ -45,6 +45,20 @@ test.describe('admin rejects unauthenticated requests (TST-03)', () => {
       const res = await request.get(`${ADMIN}/_astro/${name}`);
       expect(res.status(), name).toBe(403);
     }
+  });
+
+  test('every admin page offers Sign out (ASVS V7.4.4)', () => {
+    // The built admin can't be signed in to locally (D-52), so the shipped
+    // server code is checked instead: the one layout every page uses carries
+    // Access's own sign-out link.
+    const dir = path.join(import.meta.dirname, '../../apps/admin/dist/server');
+    const files = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((f) =>
+      f.endsWith('.mjs'),
+    );
+    const hits = files.filter((f) =>
+      readFileSync(path.join(dir, f), 'utf8').includes('href="/cdn-cgi/access/logout"'),
+    );
+    expect(hits.length).toBeGreaterThan(0);
   });
 
   test('a forged (unsigned) token → 403', async ({ request }) => {

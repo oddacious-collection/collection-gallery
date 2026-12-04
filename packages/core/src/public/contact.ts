@@ -365,6 +365,13 @@ export async function handleContact(
     hostname?: string | null;
     /** The site's origin, for links to the photos in the email. */
     origin?: string;
+    /**
+     * Put the visitor's address in the notification's Reply-To. Off unless
+     * asked for: production never does (D-113 (10)), so replying always goes
+     * through the site and the owner's own address can't slip out; staging
+     * keeps it.
+     */
+    replyToSender?: boolean;
   },
 ): Promise<ContactOutcome> {
   const now = opts.now ?? new Date();
@@ -500,13 +507,15 @@ export async function handleContact(
     '',
     '---',
     `Sent through the contact form on ${opts.siteName ?? 'the site'}. It is also in the admin, under Messages.`,
-    "Replying to this email goes to the sender and shows them your address; to answer from the site's address instead, reply from Messages in the admin.",
+    opts.replyToSender
+      ? "Replying to this email goes to the sender and shows them your address; to answer from the site's address instead, reply from Messages in the admin."
+      : "To answer, reply from Messages in the admin: the answer comes from the site's address. Replying to this email doesn't reach the sender.",
   ].filter((l, i, all) => l !== '' || (i > 0 && all[i - 1] !== ''));
   try {
     await env.EMAIL.send({
       from: { email: env.CONTACT_FROM, name: headerSafe(opts.siteName ?? 'Contact form', 80) },
       to: env.CONTACT_TO,
-      replyTo: headerSafe(f.email, 254),
+      ...(opts.replyToSender ? { replyTo: headerSafe(f.email, 254) } : {}),
       subject,
       text: lines.join('\n'),
     });

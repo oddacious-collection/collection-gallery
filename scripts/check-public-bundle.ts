@@ -5,6 +5,7 @@
  *    handling, no admin config, no private bucket, no admin write paths.
  * 2. The admin Worker bundle must not contain the dev-server Access bypass.
  * 3. No build may ship inline <script> or style="" (CSP has no 'unsafe-inline').
+ * 4. Every email binding is limited to one sender address.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -63,6 +64,23 @@ for (const app of ['public', 'admin']) {
       [/\sstyle\s*=/i, 'inline style attribute'],
     ],
   );
+}
+
+// 4. Every Worker's email binding may send only from its own site address
+//    (least privilege, ASVS V13.2.2): a bug or a compromised Worker can't send
+//    as anyone else on the domain.
+for (const app of ['public', 'admin', 'mail', 'backup']) {
+  const file = `apps/${app}/wrangler.jsonc`;
+  const text = readFileSync(path.join(root, file), 'utf8');
+  const blocks = [...text.matchAll(/"send_email"\s*:\s*\[\s*(\{[^{}]*\})\s*,?\s*\]/g)];
+  if (blocks.length !== (text.match(/"send_email"/g) ?? []).length) {
+    failures.push(`${file}: a send_email binding this check can't read (one object per list)`);
+  }
+  for (const m of blocks) {
+    if (!/"allowed_sender_addresses"\s*:\s*\[\s*"[^"]+@[^"]+"\s*,?\s*\]/.test(m[1] ?? '')) {
+      failures.push(`${file}: send_email binding without exactly one allowed sender`);
+    }
+  }
 }
 
 if (failures.length > 0) {

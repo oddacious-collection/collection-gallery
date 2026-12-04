@@ -99,7 +99,9 @@
     },
   ],
   // The owner's notification of a contact message (CON-05).
-  "send_email": [{ "name": "EMAIL" }],
+  "send_email": [
+    { "name": "EMAIL", "allowed_sender_addresses": ["oddacious@oddacioustreasures.com"] },
+  ],
 
   "env": {
     "staging": {
@@ -177,7 +179,9 @@
           "deleted_classes": ["ShuffleLimiter"],
         },
       ],
-      "send_email": [{ "name": "EMAIL" }],
+      "send_email": [
+        { "name": "EMAIL", "allowed_sender_addresses": ["oddacious@oddacioustreasures.com"] },
+      ],
     },
   },
 }

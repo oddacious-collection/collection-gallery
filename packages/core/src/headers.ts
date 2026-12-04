@@ -129,7 +129,10 @@ export function securityHeaders(opts: HeaderOptions): Record<string, string> {
       contentSecurityPolicy(opts),
     'Strict-Transport-Security': HSTS_VALUE,
     'X-Content-Type-Options': 'nosniff',
-    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    // The admin is a private application: other sites never learn its
+    // address (ASVS 5.0 V3.4.5). `same-origin`, not `no-referrer`, so the
+    // admin's own writes still carry the Origin header the CSRF check needs.
+    'Referrer-Policy': opts.host === 'admin' ? 'same-origin' : 'strict-origin-when-cross-origin',
     'Permissions-Policy': permissionsPolicy(opts.host),
     'Cross-Origin-Opener-Policy': 'same-origin',
     'Cross-Origin-Resource-Policy': 'same-origin',

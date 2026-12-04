@@ -35,7 +35,9 @@
   ],
   "r2_buckets": [{ "binding": "MEDIA_PRIVATE", "bucket_name": "cg-media-private-local" }],
   // Failure alerts (BAK-06) through Cloudflare Email Sending (D-58).
-  "send_email": [{ "name": "EMAIL" }],
+  "send_email": [
+    { "name": "EMAIL", "allowed_sender_addresses": ["backups@oddacioustreasures.com"] },
+  ],
 
   "env": {
     "staging": {
@@ -60,7 +62,9 @@
         },
       ],
       "r2_buckets": [{ "binding": "MEDIA_PRIVATE", "bucket_name": "cg-media-private-staging" }],
-      "send_email": [{ "name": "EMAIL" }],
+      "send_email": [
+        { "name": "EMAIL", "allowed_sender_addresses": ["backups@oddacioustreasures.com"] },
+      ],
     },
   },
 }

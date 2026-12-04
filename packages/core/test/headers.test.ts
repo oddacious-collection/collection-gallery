@@ -59,7 +59,9 @@ describe.each(cases)('security headers for $host/$environment', (opts) => {
   it('sets the other required headers', () => {
     expect(headers['Strict-Transport-Security']).toBe(HSTS_VALUE);
     expect(headers['X-Content-Type-Options']).toBe('nosniff');
-    expect(headers['Referrer-Policy']).toBe('strict-origin-when-cross-origin');
+    expect(headers['Referrer-Policy']).toBe(
+      opts.host === 'admin' ? 'same-origin' : 'strict-origin-when-cross-origin',
+    );
     expect(headers['Cross-Origin-Opener-Policy']).toBe('same-origin');
     expect(headers['Cross-Origin-Resource-Policy']).toBe('same-origin');
     expect(headers['X-Frame-Options']).toBe('DENY');
@@ -69,6 +71,15 @@ describe.each(cases)('security headers for $host/$environment', (opts) => {
 });
 
 describe('host differences', () => {
+  it('never tells other sites the admin address (ASVS V3.4.5)', () => {
+    expect(securityHeaders({ host: 'admin', environment: 'production' })['Referrer-Policy']).toBe(
+      'same-origin',
+    );
+    expect(securityHeaders({ host: 'public', environment: 'production' })['Referrer-Policy']).toBe(
+      'strict-origin-when-cross-origin',
+    );
+  });
+
   it('enables Trusted Types on admin only', () => {
     expect(contentSecurityPolicy({ host: 'admin', environment: 'production' })).toContain(
       "require-trusted-types-for 'script'",

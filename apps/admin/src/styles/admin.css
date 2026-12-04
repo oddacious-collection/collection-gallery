@@ -126,6 +126,15 @@ a {
   color: var(--fg);
 }
 
+.topbar .signout {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0 0.75rem;
+  color: #cbced3;
+}
+
 .topbar nav a[aria-current='page'] {
   color: var(--fg);
   border-radius: 0;
