@@ -185,15 +185,13 @@
         {
           "binding": "DB",
           "database_name": "cg-production",
-          // PLACEHOLDER until the owner creates cg-production (step 3 runbook).
-          "database_id": "00000000-0000-0000-0000-0000000000f1",
+          "database_id": "6aa1fa10-bd9f-4fd2-9a96-36a5a6854978",
           "migrations_dir": "../../packages/core/migrations",
         },
         {
           "binding": "SECLOG",
           "database_name": "cg-seclog-production",
-          // PLACEHOLDER until the owner creates cg-seclog-production.
-          "database_id": "00000000-0000-0000-0000-0000000000f2",
+          "database_id": "30cfe48f-a9b5-499c-a36b-21431f61289d",
           "migrations_dir": "../../packages/core/migrations-seclog",
         },
       ],

@@ -87,8 +87,7 @@
         {
           "binding": "DB",
           "database_name": "cg-production",
-          // PLACEHOLDER until the owner creates cg-production (step 3 runbook).
-          "database_id": "00000000-0000-0000-0000-0000000000f1",
+          "database_id": "6aa1fa10-bd9f-4fd2-9a96-36a5a6854978",
           "migrations_dir": "../../packages/core/migrations",
         },
       ],

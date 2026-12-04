@@ -5,8 +5,12 @@
   exists in Cloudflare (for production the placeholder cg-backup-production
   is enough) and you are logged in to wrangler and gh:
 
-      powershell -ExecutionPolicy Bypass -File scripts\b2-setup-keys.ps1
+      powershell -ExecutionPolicy Bypass -File scripts\b2-setup-keys.ps1 -Environment staging
       powershell -ExecutionPolicy Bypass -File scripts\b2-setup-keys.ps1 -Environment production
+
+  The environment must be named, and is confirmed by typing it again before
+  anything happens. (2026-12-04: an older copy of this script, which knew only
+  staging, silently ignored -Environment production and re-keyed staging.)
 
   It asks for a temporary Backblaze MASTER application key (hidden prompts),
   checks both buckets of that environment (Object Lock and encryption on),
@@ -24,7 +28,8 @@
   It also asks for the alert email address and stores it as a Worker secret.
   Nothing is written to disk or to this repository.
 #>
-param([ValidateSet('staging', 'production')][string]$Environment = 'staging')
+[CmdletBinding()]
+param([Parameter(Mandatory = $true)][ValidateSet('staging', 'production')][string]$Environment)
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -36,6 +41,7 @@ $MediaBucket = "$Prefix-media-backups"
 $Buckets = @($DbBucket, $MediaBucket)
 $Worker = "cg-backup-$Environment"
 Write-Host "Environment: $Environment (buckets $DbBucket and $MediaBucket, Worker $Worker)" -ForegroundColor Cyan
+if ((Read-Host -Prompt "Type $Environment to continue").Trim() -cne $Environment) { throw 'Stopped: nothing was changed.' }
 $WorkerConfig = 'apps\backup\wrangler.jsonc'
 
 function Read-Secret([string]$Prompt) {
@@ -66,7 +72,10 @@ function Set-GitHubSecret([string]$Name, [string]$Value) {
   }
 }
 
-if (-not (Test-Path $WorkerConfig)) { throw 'Run this from the repository folder (C:\dev\collection-gallery).' }
+if (-not (Test-Path $WorkerConfig)) { throw 'Run this from the repository folder (the one whose scripts folder holds this script).' }
+if (-not (Select-String -Path $WorkerConfig -SimpleMatch "`"name`": `"$Worker`"" -Quiet)) {
+  throw "$WorkerConfig has no $Environment environment for $Worker. Run this from a folder whose code has it (ask Claude which)."
+}
 
 Write-Host ''
 Write-Host 'Backblaze: Application Keys -> Generate New Master Application Key, then paste below.' -ForegroundColor Cyan

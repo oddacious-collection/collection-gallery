@@ -68,14 +68,22 @@ Same as staging (`backup-setup.md`), with production names.
    check finds its read-only key without waiting for your approval each
    week; it holds nothing that can change anything.
 
-3. In PowerShell, from the repository folder, with `wrangler` and `gh` signed
-   in:
+3. In PowerShell, with `wrangler` and `gh` signed in, **from the folder
+   whose code knows production**. Until the M7 work is merged, that is the
+   step 3 folder, not your usual `C:\dev\collection-gallery` (its older
+   script knows only staging and ignores `-Environment`: that's how
+   staging got re-keyed on 2026-12-04). Two commands, one after the other:
+
+   ```powershell
+   cd C:\dev\collection-gallery\.claude\worktrees\m7-step3-production-c8deda
+   ```
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts\b2-setup-keys.ps1 -Environment production
    ```
 
-   As for staging: it asks for a temporary Backblaze **master** key (Backblaze
+   It first shows the buckets and Worker it will use and asks you to type
+   `production`; anything else stops it with nothing changed. As for staging: it asks for a temporary Backblaze **master** key (Backblaze
    → Application Keys → Generate New Master Application Key), checks both
    buckets, sets the lifecycle rules, and creates three keys:
    - the **job** key (no delete), stored straight into the

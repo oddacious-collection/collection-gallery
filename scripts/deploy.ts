@@ -104,7 +104,7 @@ if (environment === 'production') {
   // real database IDs: a deploy never creates or guesses a database.
   for (const db of config.d1_databases ?? []) {
     if (typeof db.database_id !== 'string' || db.database_id.startsWith('00000000-')) {
-      fail('a production database ID is still the placeholder (step 3 runbook, part B)');
+      fail('a production database ID is still the placeholder (step 3 runbook, part A)');
     }
   }
 }
