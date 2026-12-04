@@ -146,5 +146,19 @@ describe('dashboard (ANL-05)', () => {
       expect(isSearchEngine(h)).toBe(true);
     }
     for (const h of ['notgoogle.example', 'example.com', '']) expect(isSearchEngine(h)).toBe(false);
+    // Parent domains count; brand domains need letters-only labels after them.
+    for (const h of [
+      'SEARCH.Brave.com',
+      'images.google.com.br',
+      'yandex.ru',
+      'm.search.yahoo.com',
+    ]) {
+      expect(isSearchEngine(h)).toBe(true);
+    }
+    for (const h of ['google', 'google.c0m', 'bing.com.evil.example', 'kagi.com.']) {
+      expect(isSearchEngine(h)).toBe(false);
+    }
+    // Long hostile hosts answer at once.
+    expect(isSearchEngine('a.'.repeat(50_000) + 'com')).toBe(false);
   });
 });

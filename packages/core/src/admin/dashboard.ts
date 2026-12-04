@@ -22,8 +22,23 @@ export interface DashboardRange {
 }
 
 /** Hosts whose visitors came from a search engine (D-93's "share from search"). */
-const SEARCH_HOSTS =
-  /(^|\.)(google\.[a-z.]+|bing\.com|duckduckgo\.com|search\.yahoo\.com|yahoo\.com|ecosia\.org|yandex\.[a-z.]+|baidu\.com|startpage\.com|qwant\.com|search\.brave\.com|kagi\.com|naver\.com|seznam\.cz)$/;
+const SEARCH_DOMAINS = new Set([
+  'bing.com',
+  'duckduckgo.com',
+  'search.yahoo.com',
+  'yahoo.com',
+  'ecosia.org',
+  'baidu.com',
+  'startpage.com',
+  'qwant.com',
+  'search.brave.com',
+  'kagi.com',
+  'naver.com',
+  'seznam.cz',
+]);
+/** Search engines with a domain per country (google.co.uk, yandex.ru …). */
+const SEARCH_BRANDS = new Set(['google', 'yandex']);
+const LETTERS = /^[a-z]+$/;
 
 /**
  * Referrer rows read for a range (M6 review): visitors choose the Referer,
@@ -33,8 +48,27 @@ const SEARCH_HOSTS =
  */
 const REFERRER_ROWS = 2_000;
 
+/**
+ * The host or one of its parent domains is a search engine. Works label by
+ * label (no regular expression over the whole visitor-chosen host, which
+ * CodeQL flagged as polynomial); hosts are short and capped upstream, and
+ * more than 20 labels is never a search engine.
+ */
 export function isSearchEngine(host: string): boolean {
-  return SEARCH_HOSTS.test(host.toLowerCase());
+  const labels = host.toLowerCase().split('.');
+  if (labels.length > 20) return false;
+  for (let i = 0; i < labels.length; i++) {
+    const rest = labels.slice(i);
+    if (SEARCH_DOMAINS.has(rest.join('.'))) return true;
+    if (
+      SEARCH_BRANDS.has(labels[i] ?? '') &&
+      rest.length > 1 &&
+      rest.slice(1).every((l) => LETTERS.test(l))
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 const IsoDate = z.iso.date();

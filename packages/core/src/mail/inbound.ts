@@ -185,25 +185,40 @@ function dropBlocks(html: string): string {
 }
 
 /**
+ * Removes tags until none is left (one pass can expose a new tag, e.g.
+ * `<scr<b>ipt>`: CodeQL's incomplete multi-character sanitization). Each pass
+ * is linear and passes are capped, so a hostile email can't make it quadratic;
+ * whatever might survive the cap is still only ever shown as text.
+ */
+function stripTags(text: string): string {
+  let out = text;
+  for (let pass = 0; pass < 10; pass++) {
+    const next = out.replace(/<[^<>]*>/g, '');
+    if (next === out) return out;
+    out = next;
+  }
+  return out;
+}
+
+/**
  * HTML email → readable text. The result is shown as text, never as HTML.
  * Every pattern here runs in time proportional to the input (no pattern can
  * rescan the rest of the text from each of many starting points), and the
  * caller caps the input first.
  */
 export function htmlToText(html: string): string {
-  return dropBlocks(html)
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|li|tr|h[1-6]|blockquote|table)\s*>/gi, '\n')
-    .replace(/<li\b[^<>]*>/gi, '• ')
-    .replace(/<[^<>]*>/g, '')
-    .replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,6});/gi, (m, e: string) => {
-      if (e[0] === '#') {
-        const n =
-          e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-        return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '';
-      }
-      return ENTITIES[e.toLowerCase()] ?? m;
-    });
+  return stripTags(
+    dropBlocks(html)
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|div|li|tr|h[1-6]|blockquote|table)\s*>/gi, '\n')
+      .replace(/<li\b[^<>]*>/gi, '• '),
+  ).replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,6});/gi, (m, e: string) => {
+    if (e[0] === '#') {
+      const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '';
+    }
+    return ENTITIES[e.toLowerCase()] ?? m;
+  });
 }
 
 /** Plain, tidy, capped text: no control characters but newlines and tabs. */

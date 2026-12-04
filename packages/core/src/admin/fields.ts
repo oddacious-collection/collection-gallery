@@ -121,7 +121,11 @@ function canonicalNumber(raw: string): string | null {
   const t = raw.replace(/[\s,]/g, '');
   const m = /^(-?)(\d{1,15})(?:\.(\d{1,10}))?$/.exec(t);
   if (!m) return null;
-  const int = (m[2] ?? '0').replace(/^0+(?=\d)/, '');
+  // Leading zeros, keeping one digit (a loop: CodeQL flagged /^0+(?=\d)/).
+  const digits = m[2] ?? '0';
+  let lead = 0;
+  while (lead < digits.length - 1 && digits[lead] === '0') lead++;
+  const int = digits.slice(lead);
   const frac = (m[3] ?? '').replace(/0+$/, '');
   const body = frac ? `${int}.${frac}` : int;
   return body === '0' ? '0' : `${m[1] ?? ''}${body}`;

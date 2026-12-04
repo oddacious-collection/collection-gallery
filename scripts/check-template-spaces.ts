@@ -40,8 +40,8 @@ for (const root of ROOTS) {
     for (let i = start + 1; i < lines.length; i++) {
       const prev = lines[i - 1] ?? '';
       const cur = lines[i] ?? '';
-      if (/<(script|style)[\s>]/.test(prev)) inScript = true;
-      if (/<\/(script|style)>/.test(prev)) inScript = false;
+      if (/<(script|style)[\s>]/i.test(prev)) inScript = true;
+      if (/<\/(script|style)\b/i.test(prev)) inScript = false;
       if (inScript) continue;
       const prevIsText =
         /[\p{L}\p{N},.:;!?)’'"–-]\s*$/u.test(prev) &&

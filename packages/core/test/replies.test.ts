@@ -304,6 +304,8 @@ describe('replies from the site (D-96)', () => {
     expect(conv.entries[1]?.body).toBe('Hello there & welcome\nLine two');
     expect(conv.entries[2]).toMatchObject({ body: 'See attached.', droppedAttachments: 1 });
     expect(htmlToText('a<br>b&#x41;&#66;&nbsp;c')).toBe('a\nbAB c');
+    // A tag hidden inside another is removed too (CodeQL multi-character).
+    expect(htmlToText('x<scr<b>ipt>y</scr</b>ipt>z')).toBe('xyz');
   });
 
   it('refuses everything else with the same words', async () => {
