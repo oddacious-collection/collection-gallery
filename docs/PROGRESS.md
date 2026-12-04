@@ -26,6 +26,20 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 
 **Approved 2026-12-03:** the owner started the build with all 14 questions answered by their recommendations (D-113; amendments in D-114 to D-117).
 
+### Step 2: the request log and first detections (built 2026-12-03, D-118)
+
+**What it does.** Every request the public and admin Workers answer is noted in a separate database, `cg-seclog-<env>`: when, the IP address and its /64, country and network, method, host, path (never the query), the answer and which rule refused it, the browser, the referring site's host, the admin sign-in, and Cloudflare's request and verified-bot labels. Browsers and networks are stored once each and referenced. Nothing waits on it: the answer goes first and the note is written after. A visitor's requests are noted one by one up to 120 a minute on the public site (600 in the admin); past that, one summary line a minute says how many more there were. Requests are deleted after 90 days, findings after 12 months. The backup Worker can't see this database, so it is never backed up or in the archive download.
+
+**Detections (alert only; nothing is blocked).** (a) The admin used from a country or network not seen in 90 days, or a request reaching the admin without a valid Access sign-in: emailed at once. (b) Scanning (30 not-found answers, or 3 attack-tool paths, in an hour). (c) Trying hidden or missing items (20 in an hour). (d) Bulk downloading (500 media files in an hour) and very heavy use (past the allowance, or 3,000 requests in an hour). (e) A day-long block on search, Surprise me or likes; the contact form at 800 messages in a day. (b)–(e) run hourly and go out in one daily email. All of them show on the Security page, where any address now opens its requests. The owner's guide (`docs/guide/security.md`) explains it in plain words.
+
+**Changed from the kickoff after rechecking the numbers.** Each index on the log costs one more written row per request (D1 bills index entries as writes), so the log has two indexes, not four: about 3 rows written per request. At the NFR-04 ceiling that is about 7.5 M rows written a month (50 M included) and about 2.5 GB stored over 90 days (5 GB included across all databases; then $0.75 per GB-month). The kickoff's "about 1 GB" left out the indexes. **The one cost lever left:** a patient visitor staying just under the allowance all month could cause about 15 M row writes, about $15 if nothing else used the allowance. That's why "very heavy use" is a finding: you hear about it within a day and can block that address with a Cloudflare rule. The billing notifications in step 9 are the second line.
+
+**Alerts** go from the site's address to your admin sign-in address. To send them somewhere else, set the `ALERT_TO` secret on `cg-admin-staging` (and on production later). **Expect one email the first time you open the admin after this deploy:** "Admin used from a new country and network". The log starts empty, so every place is new once. That email is also the check that the alert path works.
+
+**Privacy page:** the default text now says the site records each visitor's IP address, browser details and the pages they ask for (it used to say only contact-form senders and blocked visitors). Still D-109's legal minimum: no retention periods, no numbers.
+
+**Checks:** lint, typecheck, unit tests (19 new: what a row keeps, the allowance and summary rows, both pipelines, each detection on made-up traffic, rerunning a window, the digest and its failure, the purge, nothing in the content database), build, bundle check, e2e in WebKit, `leak:local` and `check:no-ip` (the public pipeline changed for every request).
+
 **Scope (§12):** ASVS L2 review, full ZAP scan, performance and accessibility audits, restore drill, production setup, DNS hardening, HSTS preload, launch checklist (`docs/runbooks/launch.md`). **Carried in:** D-98's 90-day every-request log with the first detections (D-106 (2)); the DKIM/DMARC decision on visitor answers (M6); the domain move and edge caching (D-45); media on its own host with CORS for captions (D-66 (7)); production mail (a second mail Worker, `reply@`), a separate database (D-107 (7)); separate production credentials (D-39); moving the real collection from staging to production (D-69); at launch: Disallow AI Training (O-06), Search Console and Bing (O-07), Turnstile's production hostname, the external embed check (M5), a third-party notices file (D-95). **Found while preparing this:** `/.well-known/security.txt` (SEC-15) was never built; the threat model was last updated at the M1 kickoff; the ASVS checklist is still the M0 chapter-level skeleton; restoring a whole media bucket is a manual loop over ~4,200 files and the "public files lost" runbook predates the M5 re-make job.
 
 **Exit criteria (§12):** all checklists complete; no open high or critical findings; owner sign-off.
@@ -1027,6 +1041,7 @@ Two independent reviews (application code; CI, supply chain and GitHub settings)
 - Quarterly: update the pinned ZAP image digest in `ci.yml` (Dependabot can't), and check the gitleaks version gitleaks-action downloads.
 - Before 2027-11-22: renew `ci-staging-deploy` and the `ci-staging` service token (`docs/security/tokens.md`).
 - During long breaks: `npx.cmd wrangler logout` on the owner's machine.
+- Before 2027-11-01: move `SECURITY_TXT_EXPIRES` (`packages/core/src/public/seo.ts`) a year on (SEC-15). A unit test fails 30 days before it lapses.
 - Quarterly (automatic): restore drill, 2 Jan/Apr/Jul/Oct (`restore-drill.yml`); weekly (automatic): `backup:verify`. GitHub emails on failure; record each drill in `docs/runbooks/restore-drill.md`.
 
 ### Incidents

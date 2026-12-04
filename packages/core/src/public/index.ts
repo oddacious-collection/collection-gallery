@@ -19,6 +19,7 @@ import { withSecurityHeaders } from '../headers.ts';
 import { settings } from '../db/schema.ts';
 import { recordRequest } from './analytics.ts';
 import { visitorFromRequest } from './contact.ts';
+import { logRequest, takeRule, type RequestLogBindings } from '../seclog.ts';
 
 // ---------------------------------------------------------------- data access
 
@@ -90,6 +91,8 @@ export {
   itemDescription,
   jsonLd,
   robotsTxt,
+  SECURITY_TXT_EXPIRES,
+  securityTxt,
   sitemapXml,
   summarize,
   type SitemapEntry,
@@ -138,6 +141,8 @@ export {
   type Where,
 } from './analytics.ts';
 export { likeCount, likeItem, likedToday } from './likes.ts';
+/** The app's note of which rule refused a request, for the security log (M7 step 2). */
+export { RULE_HEADER } from '../seclog.ts';
 export { visitorOf } from '../contact-backoff.ts';
 export { escapeHtml, markdownToText, renderInline, renderMarkdown, safeHref } from './markdown.ts';
 
@@ -199,6 +204,12 @@ export interface PublicPipelineOptions<Env = unknown> {
     /** A rate limit per visitor: over it, that request simply isn't counted. */
     limiter: { limit(options: { key: string }): Promise<{ success: boolean }> };
   };
+  /**
+   * The security log's every-request tier (D-98, M7 step 2): each answer is
+   * logged after it is ready. Left out (or without its bindings), nothing is
+   * logged.
+   */
+  requestLog?: (env: Env) => RequestLogBindings | undefined;
 }
 
 export function createPublicPipeline<Env extends object>(
@@ -206,13 +217,26 @@ export function createPublicPipeline<Env extends object>(
   options: PublicPipelineOptions<Env> = {},
 ): FetchHandler<Env> {
   return async (request, env, ctx) => {
+    /** Every answer passes through here, so every request is logged. */
+    const finish = (response: Response, rule = ''): Response => {
+      const bindings = options.requestLog?.(env);
+      if (bindings) {
+        ctx.waitUntil(
+          logRequest(bindings, request, { worker: 'public', status: response.status, rule }),
+        );
+      }
+      return response;
+    };
     let config: PublicConfig;
     try {
       config = loadConfig(PublicConfigSchema, env);
     } catch (err) {
       const fields = err instanceof ConfigError ? err.fields.join(',') : 'unknown';
       logEvent('error', 'config_invalid', { worker: 'public', fields });
-      return withSecurityHeaders(errorResponse(500), { host: 'public', environment: 'production' });
+      return finish(
+        withSecurityHeaders(errorResponse(500), { host: 'public', environment: 'production' }),
+        'config',
+      );
     }
     const devServer =
       options.devServer === true &&
@@ -228,12 +252,16 @@ export function createPublicPipeline<Env extends object>(
     const contact = path === CONTACT_PATH;
     const postable = contact || path === BEACON_PATH || path === LIKE_PATH;
     if (!ALLOWED_METHODS.has(request.method) && !(postable && request.method === 'POST')) {
-      return withSecurityHeaders(errorResponse(405, { Allow: 'GET, HEAD' }), headerOpts);
+      return finish(
+        withSecurityHeaders(errorResponse(405, { Allow: 'GET, HEAD' }), headerOpts),
+        'method',
+      );
     }
     // PUB-13: only embed pages may be framed by other websites.
     const embeddable = path.startsWith('/embed/');
     try {
-      const response = await app(request, env, ctx);
+      // The app's note of which rule refused the request, if any (seclog.ts).
+      const { rule, response } = takeRule(await app(request, env, ctx));
       if (options.analytics) {
         const { db, limiter } = options.analytics(env);
         const allowed = async () =>
@@ -246,17 +274,20 @@ export function createPublicPipeline<Env extends object>(
           ),
         );
       }
-      return withSecurityHeaders(
-        response,
-        embeddable
-          ? { ...headerOpts, embeddable }
-          : contact
-            ? { ...headerOpts, turnstile: true }
-            : headerOpts,
+      return finish(
+        withSecurityHeaders(
+          response,
+          embeddable
+            ? { ...headerOpts, embeddable }
+            : contact
+              ? { ...headerOpts, turnstile: true }
+              : headerOpts,
+        ),
+        rule,
       );
     } catch {
       logEvent('error', 'public_unhandled_error', { method: request.method });
-      return withSecurityHeaders(errorResponse(500), headerOpts);
+      return finish(withSecurityHeaders(errorResponse(500), headerOpts), 'error');
     }
   };
 }

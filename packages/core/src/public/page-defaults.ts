@@ -49,7 +49,7 @@ Under Creative Commons 4.0 licences, I can ask for my name to be removed from an
   },
   privacy: {
     title: 'Privacy',
-    body: `**What's collected:** if you use the contact form, your name, email address and message. For security, the site also records the IP address and browser details of contact-form senders and of anyone blocked for using the site too fast.
+    body: `**What's collected:** if you use the contact form, your name, email address and message. For security, the site also records each visitor's IP address and browser details, and the pages they ask for.
 
 **Who it's shared with:** service providers that host the site, protect it and store backups. No one else collects information about you through this site.
 

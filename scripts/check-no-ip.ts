@@ -2,7 +2,9 @@
  * The M6 exit criterion as a check (D-98, D-106 (7)): no raw IP address
  * anywhere in storage outside the security log. Scans every table of the
  * database, every text value, for anything shaped like an IPv4 or IPv6
- * address, except `security_events` (the one place IPs are kept, D-98).
+ * address, except the security log: `security_events` and, since M7 step 2,
+ * the request log's own database (`cg-seclog-<env>`, tables `log_*`), the
+ * only places IPs are kept (D-98).
  *
  *   node scripts/check-no-ip.ts            the local database (after e2e and
  *                                          leak:local, which send likes, views,
@@ -21,6 +23,12 @@ import { DatabaseSync } from 'node:sqlite';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const ALLOWED_TABLES = new Set(['security_events', 'sqlite_sequence', 'd1_migrations', '_cf_KV']);
+/**
+ * The request log's database is recognised by its table; all of it is the
+ * security log. (Staging is read through the content database's binding
+ * only, so the request log is never read there.)
+ */
+const SECLOG_MARKER = 'log_requests';
 
 const OCTET = '(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
 const IPV4 = new RegExp(`(?<![\\d.])(?:${OCTET}\\.){3}${OCTET}(?![\\d.])`);
@@ -48,6 +56,10 @@ function scanLocal(): number {
     const names = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{
       name: string;
     }>;
+    if (names.some((n) => n.name === SECLOG_MARKER) && !names.some((n) => n.name === 'items')) {
+      db.close();
+      continue;
+    }
     for (const { name } of names) {
       if (ALLOWED_TABLES.has(name)) continue;
       tables++;

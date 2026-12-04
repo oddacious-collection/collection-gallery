@@ -131,7 +131,9 @@ export function securityHeaders(opts: HeaderOptions): Record<string, string> {
 }
 
 /** Headers that must never leave a Worker. */
-const STRIPPED_HEADERS = ['x-powered-by', 'server-timing'];
+// `x-cg-rule` is the apps' internal note for the request log (seclog.ts,
+// RULE_HEADER): the pipelines take it off first; this is the backstop.
+const STRIPPED_HEADERS = ['x-powered-by', 'server-timing', 'x-cg-rule'];
 
 /**
  * Returns a copy of `response` with the security headers applied. Every

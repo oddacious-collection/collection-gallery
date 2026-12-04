@@ -19,7 +19,7 @@
   // PRV-04: keep only our own structured logs (no IPs or PII).
   "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
   // ADM-04: daily purge of items in the trash for more than 30 days.
-  "triggers": { "crons": ["17 4 * * *"] },
+  "triggers": { "crons": ["17 4 * * *", "47 * * * *"] },
   // Local values only. In deployed environments ADMIN_EMAIL is a Worker secret
   // set by the owner (`wrangler secret put ADMIN_EMAIL --env staging`).
   "vars": {
@@ -30,6 +30,9 @@
     "SITE_DOMAIN": "oddacioustreasures.com",
     "LOOKUP_CONTACT": "oddacious@oddacioustreasures.com",
     "REPLY_FROM": "oddacious@oddacioustreasures.com",
+    // Security-log alerts (M7 step 2) come from the site's own address and go
+    // to ALERT_TO (a secret) or, without it, to ADMIN_EMAIL.
+    "ALERT_FROM": "oddacious@oddacioustreasures.com",
     "REPLY_ADDRESS": "reply-local@oddacioustreasures.com",
     "ACCESS_TEAM_DOMAIN": "https://local-dev.cloudflareaccess.com",
     "ACCESS_AUD": "0000000000000000000000000000000000000000000000000000000000000000",
@@ -42,6 +45,14 @@
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "../../packages/core/migrations",
     },
+    // The security log (D-98, M7 step 2): read here (Security page,
+    // detections, purge) and written for admin requests.
+    {
+      "binding": "SECLOG",
+      "database_name": "cg-seclog-local",
+      "database_id": "00000000-0000-0000-0000-000000000001",
+      "migrations_dir": "../../packages/core/migrations-seclog",
+    },
   ],
   "r2_buckets": [
     { "binding": "MEDIA_PUBLIC", "bucket_name": "cg-media-public-local" },
@@ -50,6 +61,16 @@
   // D-105: Lift limit asks a visitor's limiter object (the PUBLIC Worker's
   // VisitorLimiter class) to forget one action. The admin's only path into the
   // public Worker; the public Worker has none into the admin.
+  // M7 step 2: the security log's allowance per visitor for admin requests
+  // (the owner's own pages load many thumbnails, hence more than public's).
+  "ratelimits": [
+    { "name": "LOG_LIMITER", "namespace_id": "1015", "simple": { "limit": 600, "period": 60 } },
+    {
+      "name": "LOG_SUMMARY_LIMITER",
+      "namespace_id": "1017",
+      "simple": { "limit": 1, "period": 60 },
+    },
+  ],
   "durable_objects": {
     "bindings": [
       {
@@ -74,7 +95,7 @@
       "workers_dev": true,
       "preview_urls": false,
       "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
-      "triggers": { "crons": ["17 4 * * *"] },
+      "triggers": { "crons": ["17 4 * * *", "47 * * * *"] },
       "vars": {
         "ENVIRONMENT": "staging",
         "ADMIN_ORIGIN": "SET_AT_DEPLOY",
@@ -85,6 +106,7 @@
         // Replies from the site (D-96). Email Routing sends reply-staging@
         // (with +token) to cg-mail-staging (owner task O-13, done 2026-12-03).
         "REPLY_FROM": "oddacious@oddacioustreasures.com",
+        "ALERT_FROM": "oddacious@oddacioustreasures.com",
         "REPLY_ADDRESS": "reply-staging@oddacioustreasures.com",
         "ACCESS_TEAM_DOMAIN": "SET_AT_DEPLOY",
         "ACCESS_AUD": "SET_AT_DEPLOY",
@@ -96,10 +118,28 @@
           "database_id": "f335c98e-69dd-4582-9559-dcb53587dfa4",
           "migrations_dir": "../../packages/core/migrations",
         },
+        {
+          "binding": "SECLOG",
+          "database_name": "cg-seclog-staging",
+          "database_id": "c4b267c3-0a2d-4071-a09b-3791d2090f09",
+          "migrations_dir": "../../packages/core/migrations-seclog",
+        },
       ],
       "r2_buckets": [
         { "binding": "MEDIA_PUBLIC", "bucket_name": "cg-media-public-staging" },
         { "binding": "MEDIA_PRIVATE", "bucket_name": "cg-media-private-staging" },
+      ],
+      "ratelimits": [
+        {
+          "name": "LOG_LIMITER",
+          "namespace_id": "1016",
+          "simple": { "limit": 600, "period": 60 },
+        },
+        {
+          "name": "LOG_SUMMARY_LIMITER",
+          "namespace_id": "1018",
+          "simple": { "limit": 1, "period": 60 },
+        },
       ],
       "durable_objects": {
         "bindings": [

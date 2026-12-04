@@ -4,11 +4,16 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig(async () => {
   const migrations = await readD1Migrations(path.join(import.meta.dirname, 'migrations'));
+  const seclogMigrations = await readD1Migrations(
+    path.join(import.meta.dirname, 'migrations-seclog'),
+  );
   return {
     plugins: [
       cloudflareTest({
         wrangler: { configPath: './test/wrangler.test.jsonc' },
-        miniflare: { bindings: { TEST_MIGRATIONS: migrations } },
+        miniflare: {
+          bindings: { TEST_MIGRATIONS: migrations, TEST_SECLOG_MIGRATIONS: seclogMigrations },
+        },
       }),
     ],
     resolve: {

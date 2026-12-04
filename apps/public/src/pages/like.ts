@@ -22,6 +22,7 @@ import {
   likedToday,
   visitorFromRequest,
   whereFrom,
+  RULE_HEADER,
 } from '@cg/core/public';
 import { visitorAllowed } from '../lib/visitor-limiter.ts';
 
@@ -47,7 +48,10 @@ export const POST: APIRoute = async ({ request }) => {
     return new Response(null, { status: 204, headers: noStore });
   if (!(await visitorAllowed(request, 'like'))) {
     // No Retry-After and no numbers (D-103).
-    return new Response('Please try again later.', { status: 429, headers: noStore });
+    return new Response('Please try again later.', {
+      status: 429,
+      headers: { ...noStore, [RULE_HEADER]: 'limit:like' },
+    });
   }
   if (isLikelyBot(request.headers.get('user-agent')))
     return new Response(null, { status: 204, headers: noStore });

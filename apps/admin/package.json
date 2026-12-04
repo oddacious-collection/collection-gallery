@@ -10,8 +10,8 @@
     "types": "wrangler types --include-runtime=false --strict-vars=false",
     "typecheck": "astro check",
     "deploy:staging": "node ../../scripts/deploy-staging.ts admin",
-    "db:migrate:local": "wrangler d1 migrations apply DB --local --config wrangler.jsonc --persist-to ../../.wrangler/state",
-    "db:migrate:staging": "wrangler d1 migrations apply DB --remote --config wrangler.jsonc --env staging"
+    "db:migrate:local": "wrangler d1 migrations apply DB --local --config wrangler.jsonc --persist-to ../../.wrangler/state && wrangler d1 migrations apply SECLOG --local --config wrangler.jsonc --persist-to ../../.wrangler/state",
+    "db:migrate:staging": "wrangler d1 migrations apply DB --remote --config wrangler.jsonc --env staging && wrangler d1 migrations apply SECLOG --remote --config wrangler.jsonc --env staging"
   },
   "dependencies": {
     "@astrojs/cloudflare": "14.4.8",

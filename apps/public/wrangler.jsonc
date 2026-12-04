@@ -38,6 +38,14 @@
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "../../packages/core/migrations",
     },
+    // The security log's every-request tier (D-98, M7 step 2): its own
+    // database, never backed up; written here, read only by the admin.
+    {
+      "binding": "SECLOG",
+      "database_name": "cg-seclog-local",
+      "database_id": "00000000-0000-0000-0000-000000000001",
+      "migrations_dir": "../../packages/core/migrations-seclog",
+    },
   ],
   "r2_buckets": [{ "binding": "MEDIA_PUBLIC", "bucket_name": "cg-media-public-local" }],
   // Search is limited per visitor by VISITOR_LIMITER (D-105; D-53's shared
@@ -59,6 +67,15 @@
     // M6 review: feature use and not-found addresses counted per visitor.
     // Over the limit, that page load simply isn't counted; nothing stored.
     { "name": "COUNT_LIMITER", "namespace_id": "1009", "simple": { "limit": 60, "period": 60 } },
+    // M7 step 2: the security log's allowance per visitor. Within it, each
+    // request gets its own row; past it, at most one summary row a minute
+    // (LOG_SUMMARY_LIMITER), so a flood can't become a flood of writes.
+    { "name": "LOG_LIMITER", "namespace_id": "1011", "simple": { "limit": 120, "period": 60 } },
+    {
+      "name": "LOG_SUMMARY_LIMITER",
+      "namespace_id": "1013",
+      "simple": { "limit": 1, "period": 60 },
+    },
   ],
   // D-105: escalating limits per visitor (search, Surprise me, likes), one
   // small Durable Object per visitor. A light visitor leaves nothing; a heavy
@@ -103,6 +120,12 @@
           "database_id": "f335c98e-69dd-4582-9559-dcb53587dfa4",
           "migrations_dir": "../../packages/core/migrations",
         },
+        {
+          "binding": "SECLOG",
+          "database_name": "cg-seclog-staging",
+          "database_id": "c4b267c3-0a2d-4071-a09b-3791d2090f09",
+          "migrations_dir": "../../packages/core/migrations-seclog",
+        },
       ],
       "r2_buckets": [{ "binding": "MEDIA_PUBLIC", "bucket_name": "cg-media-public-staging" }],
       "ratelimits": [
@@ -125,6 +148,16 @@
           "name": "COUNT_LIMITER",
           "namespace_id": "1010",
           "simple": { "limit": 60, "period": 60 },
+        },
+        {
+          "name": "LOG_LIMITER",
+          "namespace_id": "1012",
+          "simple": { "limit": 120, "period": 60 },
+        },
+        {
+          "name": "LOG_SUMMARY_LIMITER",
+          "namespace_id": "1014",
+          "simple": { "limit": 1, "period": 60 },
         },
       ],
       "durable_objects": {

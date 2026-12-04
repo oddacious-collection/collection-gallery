@@ -9,6 +9,7 @@
  * The check runs before the file is looked up and answers the same for every
  * key, so it says nothing about whether a file exists or is public (PUB-15).
  */
+import { RULE_HEADER } from '../seclog.ts';
 
 /** Link previews and search engines, by user agent (case-insensitive). */
 const ALLOWED_AGENTS =
@@ -30,6 +31,11 @@ export function hotlinkAllowed(request: Request, ownOrigins: readonly string[]):
 export function hotlinkRefused(): Response {
   return new Response('Forbidden\n', {
     status: 403,
-    headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+    headers: {
+      'content-type': 'text/plain; charset=utf-8',
+      'cache-control': 'no-store',
+      // For the security log only; the pipeline takes it off (seclog.ts).
+      [RULE_HEADER]: 'hotlink',
+    },
   });
 }
