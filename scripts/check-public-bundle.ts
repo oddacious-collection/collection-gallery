@@ -6,8 +6,9 @@
  * 2. The admin Worker bundle must not contain the dev-server Access bypass.
  * 3. No build may ship inline <script> or style="" (CSP has no 'unsafe-inline').
  * 4. Every email binding is limited to one sender address.
+ * 5. Both sites ship their third-party notices (D-95), made by the build.
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 const root = path.join(import.meta.dirname, '..');
@@ -79,6 +80,26 @@ for (const app of ['public', 'admin', 'mail', 'backup']) {
   for (const m of blocks) {
     if (!/"allowed_sender_addresses"\s*:\s*\[\s*"[^"]+@[^"]+"\s*,?\s*\]/.test(m[1] ?? '')) {
       failures.push(`${file}: send_email binding without exactly one allowed sender`);
+    }
+  }
+}
+
+// 5. Third-party notices (D-95): written by the build from what it ships
+//    (scripts/lib/third-party-notices.ts), so a missing file means the
+//    integration was dropped from an Astro config.
+for (const [app, mustList] of [
+  ['public', ['astro']],
+  ['admin', ['astro', 'mediabunny', 'Inter (font)']],
+] as const) {
+  const file = path.join(root, `apps/${app}/dist/client/third-party-notices.txt`);
+  if (!existsSync(file)) {
+    failures.push(`apps/${app}: no third-party-notices.txt in the build (D-95)`);
+    continue;
+  }
+  const text = readFileSync(file, 'utf8');
+  for (const name of mustList) {
+    if (!text.includes(`\n- ${name} `)) {
+      failures.push(`apps/${app}: third-party-notices.txt doesn't list ${name}`);
     }
   }
 }

@@ -88,6 +88,31 @@ test.describe('public headers on every route type (TST-04)', () => {
     expectSecurityHeaders(res, 'public');
   });
 
+  test('third-party notices (D-95): linked from the footer, plain text, made by the build', async ({
+    request,
+    page,
+  }) => {
+    await page.goto(`${PUBLIC}/`);
+    await expect(page.locator('footer a[href="/third-party-notices.txt"]')).toHaveText(
+      'Software notices',
+    );
+    const res = await request.get(`${PUBLIC}/third-party-notices.txt`);
+    expect(res.status()).toBe(200);
+    expect(res.headers()['content-type']).toMatch(/^text\/plain/);
+    expectSecurityHeaders(res, 'public', {});
+    const text = await res.text();
+    expect(text).toMatch(/^Third-party software notices: the public site\n/);
+    // Packages the public Worker really runs, each with its licence text.
+    for (const name of ['astro', 'drizzle-orm', 'zod']) expect(text).toContain(`\n- ${name} `);
+    expect(text).toContain('Permission is hereby granted');
+    // Admin-only code isn't in the public build, so it isn't listed either.
+    for (const name of ['mediabunny', 'jose', '@jsquash/webp']) {
+      expect(text).not.toContain(`\n- ${name} `);
+    }
+    // Nothing from the machine that built it.
+    expect(text).not.toMatch(/[A-Z]:[\\/]|\/home\/|\/Users\/|node_modules/);
+  });
+
   test('static asset (served from _headers, without the Worker)', async ({ request, page }) => {
     await page.goto(`${PUBLIC}/`);
     const href = await page.locator('link[rel="stylesheet"]').first().getAttribute('href');

@@ -47,6 +47,24 @@ test.describe('admin rejects unauthenticated requests (TST-03)', () => {
     }
   });
 
+  test('the admin ships its third-party notices (D-95), behind Access like everything else', async ({
+    request,
+  }) => {
+    const file = path.join(
+      import.meta.dirname,
+      '../../apps/admin/dist/client/third-party-notices.txt',
+    );
+    const text = readFileSync(file, 'utf8');
+    expect(text).toMatch(/^Third-party software notices: the admin\n/);
+    for (const name of ['astro', 'mediabunny', '@jsquash/webp', 'jose', 'Inter (font)']) {
+      expect(text).toContain(`\n- ${name} `);
+    }
+    expect(text).toContain('SIL OPEN FONT LICENSE');
+    expect(text).toContain('Mozilla Public License');
+    const res = await request.get(`${ADMIN}/third-party-notices.txt`);
+    expect(res.status()).toBe(403);
+  });
+
   test('every admin page offers Sign out (ASVS V7.4.4)', () => {
     // The built admin can't be signed in to locally (D-52), so the shipped
     // server code is checked instead: the one layout every page uses carries
