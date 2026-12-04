@@ -64,7 +64,7 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 
 **(a) Bulk media restore: `npm run restore:media`** (runbook `restore-media.md`). Copies the private files (photo and video masters, documents, caption files, inbox originals) from the Backblaze backup into an R2 bucket you name. Each file is checked against the fingerprint (SHA-1) Backblaze recorded when it was backed up, and R2 itself refuses a copy whose bytes differ. It only adds missing files, never overwrites or deletes, so it is safe to run again and an interrupted run carries on where it stopped. `--dry-run` only counts; `--scratch` is the media half of the restore drill (a throwaway bucket, checked, then deleted). It refuses public buckets and prints counts only, never file names. No new credential for R2 (it uses your `wrangler login`) and no new package.
 
-**(b) "Rebuild every public file"** (Admin → Tools → Watermark). Re-makes every photo and video's public files from the masters, in your browser, the trash included, and video captions with their video. **Carry on** resumes after a stop or a closed tab; **Start again from the beginning** asks first. On a new site this is how public files come back: they are never copied. One gap: photos still waiting in the inbox aren't rebuilt where they are, so assign or remove them before the move (the report lists them).
+**(b) "Rebuild every public file"** (Admin → Tools → Watermark). Re-makes every photo and video's public files from the masters, in your browser, the trash included, and video captions with their video. **Carry on** resumes after a stop or a closed tab; **Start again from the beginning** asks first. On a new site this is how public files come back: they are never copied. One gap: a photo still waiting in the inbox would arrive with its original but without its preview sizes (a broken thumbnail in the inbox); once assigned to an item, **Carry on** remakes it like any other photo. Simplest: empty the inbox before the move (the report lists what's there; staging has none today).
 
 **(c) "What will move"** (Admin → Tools → What will move, or Settings → the link under Watermark). Read-only and dated, with a spreadsheet download whose first column is **Keep or drop** for you to fill in. It lists collector records, grants (name only, never the email address), hand-made items, the trash, tags and categories no imported item uses, inbox photos, and a table-by-table list of what moves and what stays behind. The privacy test's planted rows never appear.
 
@@ -76,7 +76,7 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 
 **Not yet run for real:** a restore from Backblaze. There is no Backblaze key on this computer (the read-only key lives only in GitHub secrets). Your task below.
 
-**Your decisions at the pre-move review:** mark the spreadsheet; and confirm that **revision history** (`item_revisions`) and the **admin audit log** (`audit_log`) move with the content. D-113 (13) didn't name them; my recommendation is yes for both (history is part of "nothing is lost"; the audit log says who changed what), and that's how they are classified now.
+**Your decision at the pre-move review:** mark the spreadsheet. **Decided 2026-12-03 (D-120):** revision history (`item_revisions`) and the admin audit log (`audit_log`) move with the content.
 
 **Your task: a read-only Backblaze key for this computer** (needed for `restore:media` and the media drill here; about 5 minutes):
 
