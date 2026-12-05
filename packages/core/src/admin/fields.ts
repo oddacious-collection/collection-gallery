@@ -126,7 +126,11 @@ function canonicalNumber(raw: string): string | null {
   let lead = 0;
   while (lead < digits.length - 1 && digits[lead] === '0') lead++;
   const int = digits.slice(lead);
-  const frac = (m[3] ?? '').replace(/0+$/, '');
+  // Trailing zeros of the fraction, by loop too (CodeQL flagged /0+$/).
+  const fracDigits = m[3] ?? '';
+  let end = fracDigits.length;
+  while (end > 0 && fracDigits[end - 1] === '0') end--;
+  const frac = fracDigits.slice(0, end);
   const body = frac ? `${int}.${frac}` : int;
   return body === '0' ? '0' : `${m[1] ?? ''}${body}`;
 }
