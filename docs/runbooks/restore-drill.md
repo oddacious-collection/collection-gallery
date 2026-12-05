@@ -39,6 +39,17 @@ node scripts/restore-drill.ts --export C:\temp\drill\staging.json.gz
 
 Delete `C:\temp\drill` afterwards (it holds a copy of the staging data).
 
+**Media half, into a scratch bucket (M7 step 6, D-120):** restores every
+backed-up private file into a new `cg-restore-scratch-<time>` R2 bucket,
+checks each one, then empties and deletes the bucket. Needs a read-only
+Backblaze key on your machine (see restore-media.md). On staging today that
+is about 850 files, 1 GB: inside Backblaze's free daily downloads and R2's
+free operations.
+
+```powershell
+npm run restore:media -- --scratch
+```
+
 ## If it fails
 
 - `schema versions differ`: the export was made before a new migration.
@@ -66,3 +77,4 @@ restore-db.md ("Checks after any restore"). Photos: restore-media.md.
 | ---------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2026-11-25 | Pass (database half, trial run)                       | Found and fixed: D1's remote import doesn't keep deferred foreign keys across a file, so the restore SQL now loads parents first and fills forward links in afterwards.                           |
 | 2026-11-25 | **Pass** (full drill, GitHub Actions run 45711747467) | Newest export (24 tables, 266 rows) restored into a scratch D1 database; 23/23 tables identical, links intact, search index rebuilt; all 9 private files (35.7 MB) intact. M1 exit criterion met. |
+| 2026-12-03 | **Pass** (media half, `restore:media --scratch`)      | 843/843 private files (1,021 MB) restored from Backblaze into a scratch R2 bucket, every SHA-1 matched, bucket emptied and deleted. About 4 minutes from the owner's computer.                    |

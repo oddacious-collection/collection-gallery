@@ -35,5 +35,13 @@ export default defineConfig({
       reuseExistingServer: !isCI,
       timeout: 60_000,
     },
+    {
+      // The media host (M7 step 4): a second local origin for the public
+      // Worker, as production's `media.` host (scripts/media-host.ts).
+      command: 'node scripts/media-host.ts',
+      port: 4323,
+      reuseExistingServer: !isCI,
+      timeout: 10_000,
+    },
   ],
 });

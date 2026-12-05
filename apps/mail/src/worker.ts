@@ -38,8 +38,9 @@ export default {
       return;
     }
     if (notifyLoops(config)) logEvent('error', 'notify_to_is_site_domain', {});
-    // Verdict words only (no addresses or IPs), to decide whether answers
-    // should also need a DKIM pass (open question after O-13).
+    // Verdict words only (no addresses or IPs), kept to judge whether answers
+    // could later be refused instead of labelled (D-124). The filed answer's
+    // own check (`verified`) reads only Cloudflare's first header.
     const ar = message.headers.get('Authentication-Results');
     const auth = authVerdicts(ar ?? message.headers.get('ARC-Authentication-Results'));
     const authFields = {
@@ -54,7 +55,7 @@ export default {
         outcome.filed ? 'info' : 'warn',
         outcome.filed ? 'mail_filed' : 'mail_refused',
         outcome.filed
-          ? { notified: outcome.notified, ...authFields }
+          ? { notified: outcome.notified, verified: outcome.verified, ...authFields }
           : {
               why: outcome.why,
               ...authFields,

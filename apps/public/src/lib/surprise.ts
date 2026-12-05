@@ -11,6 +11,7 @@
  * it without a preflight this site never approves.
  */
 import type { APIContext } from 'astro';
+import { RULE_HEADER } from '@cg/core/public';
 
 export const SURPRISE_HEADER = 'x-cg-surprise';
 
@@ -29,7 +30,10 @@ export function surpriseGo(request: Request, location: string): Response {
 /** Limited: JSON for the script, the "try again later" page for everyone else. */
 export function surpriseLimited(context: APIContext): Response | Promise<Response> {
   if (fromScript(context.request)) {
-    return Response.json({ limited: true }, { status: 429, headers: NO_STORE });
+    return Response.json(
+      { limited: true },
+      { status: 429, headers: { ...NO_STORE, [RULE_HEADER]: 'limit:shuffle' } },
+    );
   }
   return context.rewrite('/try-again-later');
 }

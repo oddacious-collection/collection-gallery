@@ -62,6 +62,45 @@ describe('public pipeline', () => {
     expect(app).not.toHaveBeenCalled();
   });
 
+  describe('www redirect (§3.1, D-126)', () => {
+    const www = (url: string, init: RequestInit = {}) => {
+      const app = vi.fn(async () => new Response('page'));
+      const res = createPublicPipeline(app)(
+        new Request(url, init),
+        publicEnv({ ENVIRONMENT: 'production' }),
+        createExecutionContext(),
+      );
+      return { app, res };
+    };
+
+    it('sends www to the same address on the public origin, with the security headers', async () => {
+      const { app, res } = www('https://www.example.test/item/abc?x=1&y=2');
+      const r = await res;
+      expect(r.status).toBe(301);
+      expect(r.headers.get('location')).toBe(`${PUBLIC_ORIGIN}/item/abc?x=1&y=2`);
+      expect(r.headers.get('strict-transport-security')).toContain('max-age=63072000');
+      expect(r.headers.get('content-security-policy')).toContain("default-src 'none'");
+      expect(app).not.toHaveBeenCalled();
+    });
+
+    it('keeps the method for writes (308) and never leaves the site', async () => {
+      const post = await www('https://www.example.test/contact', { method: 'POST' }).res;
+      expect(post.status).toBe(308);
+      expect(post.headers.get('location')).toBe(`${PUBLIC_ORIGIN}/contact`);
+      // A path that looks like another host stays on ours.
+      const sneaky = await www('https://www.example.test//evil.example/x').res;
+      expect(new URL(sneaky.headers.get('location') ?? '').origin).toBe(PUBLIC_ORIGIN);
+    });
+
+    it('leaves every other host alone', async () => {
+      const { app, res } = www(`${PUBLIC_ORIGIN}/`);
+      expect((await res).status).toBe(200);
+      expect(app).toHaveBeenCalledOnce();
+      const other = www('https://wwwexample.test/');
+      expect((await other.res).status).toBe(200);
+    });
+  });
+
   describe('dev-server CSP relaxation', () => {
     const dev = (url: string, env: Record<string, unknown>) =>
       createPublicPipeline(async () => new Response('x'), { devServer: true })(

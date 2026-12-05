@@ -22,6 +22,12 @@
   "vars": {
     "ENVIRONMENT": "local",
     "PUBLIC_ORIGIN": "http://localhost:4321",
+    // Media on its own host, as production will be (M7 step 4): a second
+    // local port, same site, different origin. scripts/media-host.ts forwards
+    // it to this Worker (the e2e tests and the leak suite start it). The dev
+    // server ignores it and serves /media/ itself. Staging has no
+    // MEDIA_ORIGIN: it keeps media on its own host (D-25).
+    "MEDIA_ORIGIN": "http://localhost:4323",
     "OWNER_NAME": "Oddacious",
     // Contact form (§5.7). LOCAL ONLY: Cloudflare's published Turnstile test
     // keys, which always pass. Staging and production use the owner's widget:
@@ -37,6 +43,14 @@
       "database_name": "cg-local",
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "../../packages/core/migrations",
+    },
+    // The security log's every-request tier (D-98, M7 step 2): its own
+    // database, never backed up; written here, read only by the admin.
+    {
+      "binding": "SECLOG",
+      "database_name": "cg-seclog-local",
+      "database_id": "00000000-0000-0000-0000-000000000001",
+      "migrations_dir": "../../packages/core/migrations-seclog",
     },
   ],
   "r2_buckets": [{ "binding": "MEDIA_PUBLIC", "bucket_name": "cg-media-public-local" }],
@@ -59,6 +73,15 @@
     // M6 review: feature use and not-found addresses counted per visitor.
     // Over the limit, that page load simply isn't counted; nothing stored.
     { "name": "COUNT_LIMITER", "namespace_id": "1009", "simple": { "limit": 60, "period": 60 } },
+    // M7 step 2: the security log's allowance per visitor. Within it, each
+    // request gets its own row; past it, at most one summary row a minute
+    // (LOG_SUMMARY_LIMITER), so a flood can't become a flood of writes.
+    { "name": "LOG_LIMITER", "namespace_id": "1011", "simple": { "limit": 120, "period": 60 } },
+    {
+      "name": "LOG_SUMMARY_LIMITER",
+      "namespace_id": "1013",
+      "simple": { "limit": 1, "period": 60 },
+    },
   ],
   // D-105: escalating limits per visitor (search, Surprise me, likes), one
   // small Durable Object per visitor. A light visitor leaves nothing; a heavy
@@ -76,7 +99,9 @@
     },
   ],
   // The owner's notification of a contact message (CON-05).
-  "send_email": [{ "name": "EMAIL" }],
+  "send_email": [
+    { "name": "EMAIL", "allowed_sender_addresses": ["oddacious@oddacioustreasures.com"] },
+  ],
 
   "env": {
     "staging": {
@@ -103,6 +128,12 @@
           "database_id": "f335c98e-69dd-4582-9559-dcb53587dfa4",
           "migrations_dir": "../../packages/core/migrations",
         },
+        {
+          "binding": "SECLOG",
+          "database_name": "cg-seclog-staging",
+          "database_id": "c4b267c3-0a2d-4071-a09b-3791d2090f09",
+          "migrations_dir": "../../packages/core/migrations-seclog",
+        },
       ],
       "r2_buckets": [{ "binding": "MEDIA_PUBLIC", "bucket_name": "cg-media-public-staging" }],
       "ratelimits": [
@@ -126,6 +157,16 @@
           "namespace_id": "1010",
           "simple": { "limit": 60, "period": 60 },
         },
+        {
+          "name": "LOG_LIMITER",
+          "namespace_id": "1012",
+          "simple": { "limit": 120, "period": 60 },
+        },
+        {
+          "name": "LOG_SUMMARY_LIMITER",
+          "namespace_id": "1014",
+          "simple": { "limit": 1, "period": 60 },
+        },
       ],
       "durable_objects": {
         "bindings": [{ "name": "VISITOR_LIMITER", "class_name": "VisitorLimiter" }],
@@ -138,7 +179,94 @@
           "deleted_classes": ["ShuffleLimiter"],
         },
       ],
-      "send_email": [{ "name": "EMAIL" }],
+      "send_email": [
+        { "name": "EMAIL", "allowed_sender_addresses": ["oddacious@oddacioustreasures.com"] },
+      ],
+    },
+
+    // Production (M7 step 3). Reached only through its custom domains (apex,
+    // www and media.), attached by hand in the dashboard after the Access
+    // application `cg-prelaunch` covers them (D-22, D-113 (5)); never on
+    // workers.dev or preview URLs (D-30). Deployed only by CI from the GitHub
+    // `production` environment (D-115) or by D-114's break-glass path, through
+    // scripts/deploy.ts, which refuses the placeholder database IDs below.
+    "production": {
+      "name": "cg-public-production",
+      "workers_dev": false,
+      "preview_urls": false,
+      "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+      "vars": {
+        "ENVIRONMENT": "production",
+        // The domain is public, so production's origins are committed (D-37
+        // covers only values that identify the Cloudflare account).
+        "PUBLIC_ORIGIN": "https://oddacioustreasures.com",
+        // Media on its own host (D-66 (7), D-119) and edge caching (D-45).
+        "MEDIA_ORIGIN": "https://media.oddacioustreasures.com",
+        "EDGE_CACHE_SECONDS": "60",
+        "OWNER_NAME": "Oddacious",
+        // Production's own Turnstile widget (hostname oddacioustreasures.com
+        // only; staging keeps its own, D-126 (8)); TURNSTILE_SECRET and
+        // CONTACT_TO are Worker secrets.
+        "TURNSTILE_SITE_KEY": "0x4AAAAAAGgVrtssZCMOC8zh",
+        "CONTACT_FROM": "oddacious@oddacioustreasures.com",
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "cg-production",
+          "database_id": "6aa1fa10-bd9f-4fd2-9a96-36a5a6854978",
+          "migrations_dir": "../../packages/core/migrations",
+        },
+        {
+          "binding": "SECLOG",
+          "database_name": "cg-seclog-production",
+          "database_id": "30cfe48f-a9b5-499c-a36b-21431f61289d",
+          "migrations_dir": "../../packages/core/migrations-seclog",
+        },
+      ],
+      "r2_buckets": [{ "binding": "MEDIA_PUBLIC", "bucket_name": "cg-media-public-production" }],
+      "ratelimits": [
+        {
+          "name": "CONTACT_LIMITER",
+          "namespace_id": "1019",
+          "simple": { "limit": 2, "period": 60 },
+        },
+        {
+          "name": "BEACON_LIMITER",
+          "namespace_id": "1020",
+          "simple": { "limit": 60, "period": 60 },
+        },
+        {
+          "name": "LIKE_CHECK_LIMITER",
+          "namespace_id": "1021",
+          "simple": { "limit": 120, "period": 60 },
+        },
+        {
+          "name": "COUNT_LIMITER",
+          "namespace_id": "1022",
+          "simple": { "limit": 60, "period": 60 },
+        },
+        {
+          "name": "LOG_LIMITER",
+          "namespace_id": "1023",
+          "simple": { "limit": 120, "period": 60 },
+        },
+        {
+          "name": "LOG_SUMMARY_LIMITER",
+          "namespace_id": "1024",
+          "simple": { "limit": 1, "period": 60 },
+        },
+      ],
+      "durable_objects": {
+        "bindings": [{ "name": "VISITOR_LIMITER", "class_name": "VisitorLimiter" }],
+      },
+      // A new Worker never had D-104's ShuffleLimiter, so production starts
+      // at v2 with VisitorLimiter only (staging's v1 created a class v2 then
+      // deleted). Later migrations add v3, … in every environment.
+      "migrations": [{ "tag": "v2", "new_sqlite_classes": ["VisitorLimiter"] }],
+      "send_email": [
+        { "name": "EMAIL", "allowed_sender_addresses": ["oddacious@oddacioustreasures.com"] },
+      ],
     },
   },
 }

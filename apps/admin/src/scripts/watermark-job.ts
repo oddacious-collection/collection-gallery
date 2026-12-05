@@ -1,6 +1,8 @@
 /**
- * The watermark re-make job (D-100; pages/tools/watermark.astro). One photo
- * at a time: start a re-make (the server plans the public files and says
+ * The watermark re-make job (D-100; pages/tools/watermark.astro): the
+ * out-of-date ones, or every photo and video (the rebuild of every public
+ * file, M7 step 6: the server says which are left). One photo or video at a
+ * time: start a re-make (the server plans the public files and says
  * which text to draw), download the private master, make the public sizes
  * with the watermark, upload them, finish (the server swaps them in). Errors
  * are listed and skipped; Stop finishes the current photo first. Messages
@@ -173,69 +175,116 @@ async function remakeVideo(mediaId: string, say: (s: string) => void): Promise<v
 
 const root = document.querySelector<HTMLElement>('[data-watermark-job]');
 const start = root?.querySelector<HTMLButtonElement>('[data-wm-start]');
+const rebuild = root?.querySelector<HTMLButtonElement>('[data-rb-start]');
+const restart = root?.querySelector<HTMLButtonElement>('[data-rb-restart]');
 const stop = root?.querySelector<HTMLButtonElement>('[data-wm-stop]');
 const progress = root?.querySelector<HTMLProgressElement>('[data-wm-progress]');
 const message = root?.querySelector<HTMLElement>('[data-wm-message]');
 const errors = root?.querySelector<HTMLElement>('[data-wm-errors]');
 
-if (root && start && stop && progress && message && errors) {
+interface Job {
+  id: string;
+  video: boolean;
+}
+
+const jobsOf = (photos: string[], videos: string[]): Job[] => [
+  ...photos.map((id) => ({ id, video: false })),
+  ...videos.map((id) => ({ id, video: true })),
+];
+
+if (root && stop && progress && message && errors) {
   let stopping = false;
+  const starters = [start, rebuild, restart].filter((b): b is HTMLButtonElement => Boolean(b));
   stop.addEventListener('click', () => {
     stopping = true;
     stop.disabled = true;
-    message.textContent = 'Stopping after this photo…';
+    message.textContent = 'Stopping after this one…';
   });
-  start.addEventListener('click', () => {
-    const ids = [
-      ...(JSON.parse(start.dataset['photos'] ?? '[]') as string[]).map((id) => ({
-        id,
-        video: false,
-      })),
-      ...(JSON.parse(start.dataset['videos'] ?? '[]') as string[]).map((id) => ({
-        id,
-        video: true,
-      })),
-    ];
-    start.disabled = true;
+
+  /** Re-makes each photo and video in turn; errors are listed and skipped. */
+  const run = async (ids: Job[]): Promise<void> => {
     stop.hidden = false;
     progress.hidden = false;
-    progress.max = ids.length;
-    void (async () => {
-      let lock: WakeLockSentinel | null = null;
+    progress.max = Math.max(1, ids.length);
+    progress.value = 0;
+    let lock: WakeLockSentinel | null = null;
+    try {
+      lock = await navigator.wakeLock.request('screen');
+    } catch {
+      // Not supported or refused: the job still runs while the tab stays open.
+    }
+    let done = 0;
+    let failed = 0;
+    for (const [n, { id, video }] of ids.entries()) {
+      if (stopping) break;
+      const say = (s: string) => {
+        message.textContent = `${video ? 'Video' : 'Photo'} ${n + 1} of ${ids.length}: ${s}`;
+      };
       try {
-        lock = await navigator.wakeLock.request('screen');
-      } catch {
-        // Not supported or refused: the job still runs while the tab stays open.
+        await (video ? remakeVideo(id, say) : remakeOne(id, say));
+        done++;
+      } catch (err) {
+        failed++;
+        const li = document.createElement('li');
+        const why =
+          err instanceof PhotoError
+            ? PHOTO_ERROR_TEXT[err.code]
+            : err instanceof VideoError
+              ? VIDEO_ERROR_TEXT[err.code]
+              : err instanceof Error
+                ? err.message
+                : 'Unknown error.';
+        li.textContent = `${video ? 'Video' : 'Photo'} ${n + 1} (${id}): ${why}`;
+        errors.appendChild(li);
       }
-      let done = 0;
-      let failed = 0;
-      for (const [n, { id, video }] of ids.entries()) {
-        if (stopping) break;
-        const say = (s: string) => {
-          message.textContent = `${video ? 'Video' : 'Photo'} ${n + 1} of ${ids.length}: ${s}`;
-        };
-        try {
-          await (video ? remakeVideo(id, say) : remakeOne(id, say));
-          done++;
-        } catch (err) {
-          failed++;
-          const li = document.createElement('li');
-          const why =
-            err instanceof PhotoError
-              ? PHOTO_ERROR_TEXT[err.code]
-              : err instanceof VideoError
-                ? VIDEO_ERROR_TEXT[err.code]
-                : err instanceof Error
-                  ? err.message
-                  : 'Unknown error.';
-          li.textContent = `${video ? 'Video' : 'Photo'} ${n + 1} (${id}): ${why}`;
-          errors.appendChild(li);
-        }
-        progress.value = n + 1;
+      progress.value = n + 1;
+    }
+    await lock?.release().catch(() => undefined);
+    stop.hidden = true;
+    message.textContent = `${stopping ? 'Stopped' : 'Done'}: ${done} re-made${failed ? `, ${failed} failed (listed below; start again to retry them)` : ''}. Reload the page to see what's left.`;
+  };
+
+  const begin = (load: () => Promise<Job[]>) => {
+    for (const b of starters) b.disabled = true;
+    errors.replaceChildren();
+    void (async () => {
+      let ids: Job[];
+      try {
+        ids = await load();
+      } catch (err) {
+        message.textContent = err instanceof Error ? err.message : 'Could not start.';
+        for (const b of starters) b.disabled = false;
+        return;
       }
-      await lock?.release().catch(() => undefined);
-      stop.hidden = true;
-      message.textContent = `${stopping ? 'Stopped' : 'Done'}: ${done} re-made${failed ? `, ${failed} failed (listed below; start again to retry them)` : ''}. Reload the page to see what's left.`;
+      await run(ids);
     })();
+  };
+
+  start?.addEventListener('click', () =>
+    begin(async () =>
+      jobsOf(
+        JSON.parse(start.dataset['photos'] ?? '[]') as string[],
+        JSON.parse(start.dataset['videos'] ?? '[]') as string[],
+      ),
+    ),
+  );
+
+  /** The rebuild: the server records the start (or carries on) and says what is left. */
+  const rebuildFrom = (fresh: boolean) =>
+    begin(async () => {
+      message.textContent = fresh ? 'Starting again from the beginning…' : 'Starting…';
+      const res = await call(
+        'POST',
+        '/api/watermark/rebuild',
+        JSON.stringify({ restart: fresh }),
+        'application/json',
+      );
+      const left = (await res.json()) as { photos: string[]; videos: string[] };
+      return jobsOf(left.photos, left.videos);
+    });
+  rebuild?.addEventListener('click', () => rebuildFrom(false));
+  restart?.addEventListener('click', () => {
+    if (window.confirm('Make every public file again, including ones already rebuilt?'))
+      rebuildFrom(true);
   });
 }

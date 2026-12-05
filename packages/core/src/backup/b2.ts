@@ -118,6 +118,8 @@ export interface B2File {
   contentLength: number;
   /** Hex SHA-1 that B2 checked on upload (the backup Worker computed it from the R2 bytes). */
   contentSha1?: string;
+  /** The MIME type recorded on upload (the backup copies it from R2). */
+  contentType?: string;
   uploadTimestamp: number;
   action: string;
 }
@@ -213,18 +215,25 @@ export async function hideFile(
   await call(s, 'b2_hide_file', { bucketId: bucket, fileName }, f);
 }
 
-/** Downloads a file by name (used by backup:verify and restores). */
+/** Downloads a file by name (used by backup:verify and restores); retried like every call. */
 export async function downloadFile(
   s: B2Session,
   bucketName: string,
   fileName: string,
   f: Fetch = fetch,
 ): Promise<Uint8Array> {
-  const res = await f(`${s.downloadUrl}/file/${bucketName}/${encodeName(fileName)}`, {
-    headers: { authorization: s.authorizationToken },
+  return withRetry(async () => {
+    const res = await f(`${s.downloadUrl}/file/${bucketName}/${encodeName(fileName)}`, {
+      headers: { authorization: s.authorizationToken },
+    });
+    if (!res.ok) await check(res);
+    return new Uint8Array(await res.arrayBuffer());
   });
-  if (!res.ok) await check(res);
-  return new Uint8Array(await res.arrayBuffer());
+}
+
+/** Hex SHA-1 of some bytes (what B2 records for each file). */
+export async function sha1OfBytes(bytes: Uint8Array): Promise<string> {
+  return sha1Hex(bytes);
 }
 
 /**

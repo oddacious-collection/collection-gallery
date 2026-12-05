@@ -35,6 +35,8 @@ Open a message (**Reply**, or **Conversation** once there is one) and write in t
 
 Only the person you wrote to can answer, and only from their own address. Anything else sent to a reply address is refused, and the sender is told it didn't arrive. Each conversation takes up to about 20 answers a day and 200 in all, and each reply's address works for 90 days: after that, send a new reply and its new address works.
 
+An answer marked **Sender not verified** (and an email whose subject starts with "Unverified:") didn't pass the checks that show it really came from the visitor's email provider. Most likely it's harmless (some small providers don't sign their mail), but it could be forged by someone who got hold of your reply. Before acting on anything it asks, such as sending a photo somewhere else, check with the visitor another way.
+
 You don't need to do anything to end a normal conversation: it just goes quiet, and its reply addresses stop working by themselves. **Stop accepting answers**, at the bottom of a message's page, is for someone who won't stop writing: after it, anything they send to your replies bounces back to them, and you aren't told. Sending another reply, or **Accept answers again**, undoes it. If sending fails (Cloudflare's sending is still in beta), nothing is sent and your text stays in the box to try again.
 
 Replying from the site needs a one-time setup in Cloudflare, so that answers reach the site; until it's done, a message's page says replying isn't switched on yet.

@@ -31,6 +31,20 @@ export interface HeaderOptions {
    * `script-src` and `frame-src`. Nothing else changes.
    */
   turnstile?: boolean;
+  /**
+   * A page on the public host while media has its own host (D-66 (7), M7
+   * step 4): the media origin joins `img-src` and `media-src`, nothing else.
+   */
+  mediaOrigin?: string;
+  /**
+   * A response from the media host itself (M7 step 4), given the public
+   * site's origin. `Cross-Origin-Resource-Policy: same-site`, because our
+   * pages are on the same site (other sites' pages still can't show the
+   * files), and CORS for that one origin, never with credentials, so the
+   * video player can load caption files (D-66 (7)). A fixed value, not an
+   * echo of the request's Origin, so a cached copy is right for everyone.
+   */
+  corsOrigin?: string;
 }
 
 /** Turnstile's only origin (CON-07). */
@@ -74,6 +88,9 @@ export function permissionsPolicy(host: HostKind): string {
 }
 
 export function contentSecurityPolicy(opts: HeaderOptions): string {
+  // Photos and videos may come from the media host (public pages only).
+  const media = (directive: string) =>
+    opts.mediaOrigin && opts.host === 'public' ? `${directive} ${opts.mediaOrigin}` : directive;
   const directives: string[] = [
     "default-src 'none'",
     // Admin compiles the WebP encoder (WebAssembly) in the browser (D-44).
@@ -85,10 +102,10 @@ export function contentSecurityPolicy(opts: HeaderOptions): string {
         ? `script-src 'self' ${TURNSTILE_ORIGIN}`
         : "script-src 'self'",
     "style-src 'self'",
-    "img-src 'self'",
+    media("img-src 'self'"),
     "font-src 'self'",
     "connect-src 'self'",
-    "media-src 'self'",
+    media("media-src 'self'"),
     "manifest-src 'none'",
     "form-action 'self'",
     opts.embeddable && opts.host === 'public' ? 'frame-ancestors *' : "frame-ancestors 'none'",
@@ -112,7 +129,10 @@ export function securityHeaders(opts: HeaderOptions): Record<string, string> {
       contentSecurityPolicy(opts),
     'Strict-Transport-Security': HSTS_VALUE,
     'X-Content-Type-Options': 'nosniff',
-    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    // The admin is a private application: other sites never learn its
+    // address (ASVS 5.0 V3.4.5). `same-origin`, not `no-referrer`, so the
+    // admin's own writes still carry the Origin header the CSRF check needs.
+    'Referrer-Policy': opts.host === 'admin' ? 'same-origin' : 'strict-origin-when-cross-origin',
     'Permissions-Policy': permissionsPolicy(opts.host),
     'Cross-Origin-Opener-Policy': 'same-origin',
     'Cross-Origin-Resource-Policy': 'same-origin',
@@ -120,6 +140,10 @@ export function securityHeaders(opts: HeaderOptions): Record<string, string> {
     'Origin-Agent-Cluster': '?1',
   };
   if (opts.embeddable && opts.host === 'public') delete headers['X-Frame-Options'];
+  if (opts.corsOrigin && opts.host === 'public') {
+    headers['Cross-Origin-Resource-Policy'] = 'same-site';
+    headers['Access-Control-Allow-Origin'] = opts.corsOrigin;
+  }
   // Staging and local must never be indexed; admin never, anywhere.
   if (opts.host === 'admin' || opts.environment !== 'production') {
     headers['X-Robots-Tag'] = 'noindex, nofollow, noarchive';
@@ -131,7 +155,20 @@ export function securityHeaders(opts: HeaderOptions): Record<string, string> {
 }
 
 /** Headers that must never leave a Worker. */
-const STRIPPED_HEADERS = ['x-powered-by', 'server-timing'];
+// `x-cg-rule` is the apps' internal note for the request log (seclog.ts,
+// RULE_HEADER): the pipelines take it off first; this is the backstop.
+// `x-cg-edge-*` are the edge cache's notes on its stored copies
+// (public/edge-cache.ts), likewise removed before a copy is served.
+const STRIPPED_HEADERS = [
+  'x-powered-by',
+  'server-timing',
+  'x-cg-rule',
+  'x-cg-edge-stored',
+  'x-cg-edge-cc',
+  // CORS comes only from securityHeaders (the media host), never from the app.
+  'access-control-allow-origin',
+  'access-control-allow-credentials',
+];
 
 /**
  * Returns a copy of `response` with the security headers applied. Every

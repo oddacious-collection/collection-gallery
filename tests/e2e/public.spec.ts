@@ -5,7 +5,7 @@
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './test.ts';
-import { PUBLIC, expectNoCookies, expectSecurityHeaders } from './helpers.ts';
+import { PUBLIC, expectNoCookies, expectSecurityHeaders, firstParty } from './helpers.ts';
 
 test.describe('public site', () => {
   test('home page renders', async ({ page }) => {
@@ -29,7 +29,7 @@ test.describe('public site', () => {
   }) => {
     const foreign: string[] = [];
     page.on('request', (req) => {
-      if (!req.url().startsWith(`${PUBLIC}/`)) foreign.push(req.url());
+      if (!firstParty(req.url())) foreign.push(req.url());
     });
     const cspErrors: string[] = [];
     page.on('console', (msg) => {
@@ -88,13 +88,22 @@ test.describe('public headers on every route type (TST-04)', () => {
     expectSecurityHeaders(res, 'public');
   });
 
+  test('no third-party list is published (D-123: browsers get no outside code)', async ({
+    request,
+  }) => {
+    // The build itself fails if outside code ever reaches visitors' browsers.
+    const res = await request.get(`${PUBLIC}/third-party-notices.txt`);
+    expect(res.status()).toBe(404);
+  });
+
   test('static asset (served from _headers, without the Worker)', async ({ request, page }) => {
     await page.goto(`${PUBLIC}/`);
     const href = await page.locator('link[rel="stylesheet"]').first().getAttribute('href');
     expect(href).toMatch(/^\/_astro\//);
     const res = await request.get(`${PUBLIC}${href}`);
     expect(res.status()).toBe(200);
-    expectSecurityHeaders(res, 'public');
+    // Static files carry the `_headers` set, which has no media host (no page loads media from them).
+    expectSecurityHeaders(res, 'public', {});
     expect(res.headers()['cache-control']).toContain('immutable');
   });
 

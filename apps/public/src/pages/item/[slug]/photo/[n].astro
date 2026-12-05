@@ -40,6 +40,7 @@ const kind = video ? 'video' : 'photo';
   <figure class="viewer" data-viewer>
     {video ? (
       <video
+        crossorigin="anonymous"
         controls
         playsinline
         preload="none"

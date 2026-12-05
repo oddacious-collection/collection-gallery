@@ -7,6 +7,8 @@ declare global {
       MEDIA_PUBLIC: R2Bucket;
       MEDIA_PRIVATE: R2Bucket;
       TEST_MIGRATIONS: D1Migration[];
+      SECLOG: D1Database;
+      TEST_SECLOG_MIGRATIONS: D1Migration[];
     }
   }
 }

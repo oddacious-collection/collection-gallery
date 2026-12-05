@@ -3,20 +3,37 @@
  * Security (D-98, D-103, D-105): the rate-limit panel ("Limited right now":
  * who, which limit, which level, until when and why, with Lift limit) for
  * every limit (the contact form, search, Surprise me and likes); then every
- * security event, newest first, or one visitor's (?visitor=). Holds IP
- * addresses: admin-only, deleted after 12 months, never exported. Visitors'
- * text is plain text.
+ * security event, newest first, or one visitor's (?visitor=). Since M7
+ * step 2 also the request log's findings (detections, alert only) and, for
+ * one visitor, their requests (kept 90 days). Holds IP addresses:
+ * admin-only, never exported. Visitors' text (names, paths, browsers) is
+ * plain text.
  */
 import { env } from 'cloudflare:workers';
-import { EVENT_WORDS, LIMIT_WORDS, limitedNow, listSecurityEvents } from '@cg/core/admin';
+import {
+  EVENT_WORDS,
+  FINDING_WORDS,
+  LIMIT_WORDS,
+  REQUEST_LOG_DAYS,
+  limitedNow,
+  listFindings,
+  listSecurityEvents,
+  requestLogSize,
+  visitorRequests,
+  type FindingKind,
+} from '@cg/core/admin';
 import Admin from '../layouts/Admin.astro';
 import { shortDateTime } from '../lib/format.ts';
 
 const visitor = (Astro.url.searchParams.get('visitor') ?? '').slice(0, 80) || undefined;
-const [limited, events] = await Promise.all([
+const [limited, events, findings, requests, logSize] = await Promise.all([
   limitedNow(env.DB),
   listSecurityEvents(env.DB, { visitor, limit: 200 }),
+  listFindings(env.SECLOG, { visitor, limit: 100 }),
+  visitor ? visitorRequests(env.SECLOG, visitor, 200) : Promise.resolve([]),
+  requestLogSize(env.SECLOG),
 ]);
+const findingWords = (k: string) => FINDING_WORDS[k as FindingKind] ?? k;
 const words = (r: string) => EVENT_WORDS[r] ?? r;
 const resultWord = { sent: 'Sent', refused: 'Refused', lifted: 'Lifted' } as const;
 const whoHref = (v: string) => `/security?visitor=${encodeURIComponent(v)}`;
@@ -29,6 +46,11 @@ const whoHref = (v: string) => `/security?visitor=${encodeURIComponent(v)}`;
     connection addresses (IP), so it stays here: never on the public site, never in backups, and
     deleted after 12 months. Visitors are never told any of this: every limit just says "try again
     later".
+  </p>
+  <p class="hint">
+    The request log holds about {logSize.rows.toLocaleString('en')} requests
+    {logSize.oldest && <> since {shortDateTime(logSize.oldest)}</>} (each is kept {REQUEST_LOG_DAYS}
+    days). Open an address below to see its requests.
   </p>
 
   <section class="card" aria-labelledby="limited-h">
@@ -78,6 +100,111 @@ const whoHref = (v: string) => `/security?visitor=${encodeURIComponent(v)}`;
     )}
     <p id="api-message" role="status"></p>
   </section>
+
+  <section class="card" aria-labelledby="findings-h">
+    <h2 id="findings-h">
+      {visitor ? (
+        <>
+          Findings about <span class="mono">{visitor}</span>
+        </>
+      ) : (
+        'Findings'
+      )}
+    </h2>
+    <p class="hint">
+      What the request log's checks noticed: scanning, trying hidden items, bulk downloading,
+      day-long blocks, and the admin used from somewhere new. Nothing is blocked because of these.
+      New ones are emailed to you once a day (the admin ones at once).
+    </p>
+    {findings.length === 0 ? (
+      <p class="muted">None yet.</p>
+    ) : (
+      <ul class="security-events">
+        {findings.map((f) => (
+          <li>
+            <p>
+              <strong>{findingWords(f.kind)}</strong>
+              <span class="hint">
+                {' · '}
+                {shortDateTime(f.since)}
+                {f.notifiedAt ? ' · emailed' : ' · not emailed yet'}
+              </span>
+            </p>
+            <p>{f.detail}</p>
+            {f.visitor && (
+              <p>
+                <a href={whoHref(f.visitor)} class="mono">
+                  {f.ip || f.visitor}
+                </a>
+                {f.country && <> · {f.country}</>}
+                {f.asn !== null && <> · AS{f.asn}</>}
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+    )}
+  </section>
+
+  {visitor && (
+    <section class="card" aria-labelledby="requests-h">
+      <h2 id="requests-h">
+        Requests from <span class="mono">{visitor}</span>
+      </h2>
+      <p class="hint">
+        Newest first, at most 200. Kept {REQUEST_LOG_DAYS} days. A row marked "summary" stands for
+        requests past the logging allowance, which aren't logged one by one.
+      </p>
+      {requests.length === 0 ? (
+        <p class="muted">None in the last {REQUEST_LOG_DAYS} days.</p>
+      ) : (
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">When</th>
+                <th scope="col">Request</th>
+                <th scope="col">Answer</th>
+                <th scope="col">From</th>
+                <th scope="col">Browser</th>
+              </tr>
+            </thead>
+            <tbody>
+              {requests.map((r) => (
+                <tr>
+                  <td>{shortDateTime(r.at)}</td>
+                  <td class="mono">
+                    {r.method} {r.host}
+                    {r.path}
+                    {r.referrerHost && <span class="hint"> (from {r.referrerHost})</span>}
+                  </td>
+                  <td>
+                    {r.status}
+                    {r.rule === 'log_overflow' ? (
+                      <> · summary of {r.count}</>
+                    ) : (
+                      r.rule && <> · {r.rule}</>
+                    )}
+                    {r.identity && <span class="hint"> · {r.identity}</span>}
+                  </td>
+                  <td>
+                    <span class="mono">{r.ip}</span>
+                    {r.country && <> · {r.country}</>}
+                    {r.asn !== null && <> · AS{r.asn}</>}
+                    {r.asOrg && <> {r.asOrg}</>}
+                  </td>
+                  <td class="hint">
+                    {r.bot && <>{r.bot} · </>}
+                    {r.userAgent}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )}
 
   <section class="card" aria-labelledby="events-h">
     <h2 id="events-h">

@@ -46,3 +46,33 @@ jobs:
           # Read-only use of D1: list the private originals the backup must hold.
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  # Production (M7 step 3, D-126 (7)): its own read-only Backblaze key, in an
+  # environment with no required reviewer (`production-backups`, main only),
+  # so the weekly run doesn't wait for an approval. It holds no Cloudflare
+  # token, so the cross-check of private originals against D1 is skipped here
+  # (it runs before every production migration, OPS-03). Enabled by the
+  # repository variable PRODUCTION_BACKUPS_ENABLED.
+  verify-production:
+    name: backup:verify (production)
+    if: ${{ vars.PRODUCTION_BACKUPS_ENABLED == 'true' }}
+    runs-on: ubuntu-24.04
+    environment: production-backups
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Verify the latest production backups
+        run: npm run backup:verify
+        env:
+          BACKUP_ENV: production
+          B2_VERIFY_KEY_ID: ${{ secrets.B2_VERIFY_KEY_ID }}
+          B2_VERIFY_APP_KEY: ${{ secrets.B2_VERIFY_APP_KEY }}

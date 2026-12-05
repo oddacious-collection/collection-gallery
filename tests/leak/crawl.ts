@@ -53,6 +53,11 @@ export interface Forbidden {
 
 export interface CrawlOptions {
   base: string;
+  /**
+   * Where /media/ files are served when media has its own host (M7 step 4,
+   * locally http://localhost:4323); pages link there. Left out: `base`.
+   */
+  mediaBase?: string;
   headers?: Record<string, string>;
   forbidden: Forbidden[];
   /** Paths that must answer the standard 404 (labels are safe to print). */
@@ -121,6 +126,9 @@ function linksIn(html: string): string[] {
 
 export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
   const base = new URL(opts.base);
+  const mediaBase = new URL(opts.mediaBase ?? opts.base);
+  /** Files are fetched from the media host, everything else from the site. */
+  const urlOf = (path: string) => new URL(path, path.startsWith('/media/') ? mediaBase : base);
   const log = opts.log ?? (() => {});
   const max = opts.maxRequests ?? 3000;
   const limit = Math.max(1, opts.concurrency ?? 3);
@@ -190,7 +198,7 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     requests++;
     /** One whole response, headers and body, within the time limit. */
     const attempt = async (): Promise<{ res: Response; buf: Uint8Array }> => {
-      const res = await fetch(new URL(path, base), {
+      const res = await fetch(urlOf(path), {
         headers: { ...opts.headers, accept: '*/*' },
         redirect: 'manual',
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -273,7 +281,8 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     } catch {
       return;
     }
-    if (url.origin !== base.origin) return;
+    const file = url.pathname.startsWith('/media/');
+    if (url.origin !== (file ? mediaBase : base).origin) return;
     // Feed views of searches show the same items the feed fragments cover.
     if (url.pathname === '/search' && url.searchParams.has('view')) return;
     // Shuffle links make a new random code each time and "Another surprise"

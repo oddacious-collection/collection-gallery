@@ -82,6 +82,10 @@ function makePlayer(): Player {
   video.playsInline = true;
   video.setAttribute('playsinline', '');
   video.preload = 'auto';
+  // Files may come from the media host (M7 step 4): a cross-origin caption
+  // track only loads when the player itself asks with CORS (D-66 (7)). The
+  // <track> has no attribute of its own; it follows the player's.
+  video.crossOrigin = 'anonymous';
   const p: Player = { video, slot: null, usedAt: 0, expectedPauses: 0 };
   video.addEventListener('volumechange', () => {
     if (quietVolumeEvents > 0) {

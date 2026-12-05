@@ -168,6 +168,23 @@ describe('the time token (CON-03)', () => {
 });
 
 describe('handling a submission', () => {
+  it('production: no Reply-To, so replying always goes through the site (D-113 (10))', async () => {
+    const { e, sent } = fakeEnv();
+    const now = new Date();
+    const out = await handleContact(e, await form({}, now), {
+      visitor: someone(),
+      now,
+      fetcher: pass,
+      siteName: 'Site',
+    });
+    expect(out).toEqual({ ok: true, stored: true, notified: true });
+    const mail = sent[0] ?? {};
+    expect(mail['to']).toBe('owner@example.org');
+    expect('replyTo' in mail).toBe(false);
+    expect(JSON.stringify(mail)).not.toContain('jane@example.net"');
+    expect(String(mail['text'])).toContain('reply from Messages in the admin');
+  });
+
   it('stores it and emails the owner, with Reply-To; nothing goes to the visitor', async () => {
     const { e, sent } = fakeEnv();
     const now = new Date();
@@ -176,6 +193,7 @@ describe('handling a submission', () => {
       now,
       fetcher: pass,
       siteName: 'Site',
+      replyToSender: true,
     });
     expect(out).toEqual({ ok: true, stored: true, notified: true });
     expect(sent).toHaveLength(1);

@@ -1,8 +1,19 @@
 // @ts-check
 import cloudflare from '@astrojs/cloudflare';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'astro/config';
+import { thirdPartyNotices } from '../../scripts/lib/third-party-notices.ts';
 
 export default defineConfig({
+  // D-123: visitors' browsers get no outside code, so there are no
+  // third-party notices to publish; the build fails if that changes.
+  integrations: [
+    thirdPartyNotices({
+      site: 'the public site',
+      mode: 'none-in-browser',
+      root: fileURLToPath(new URL('../../', import.meta.url)),
+    }),
+  ],
   // Every page is rendered by the Worker, so every HTML response passes
   // through the security pipeline (src/worker.ts).
   output: 'server',

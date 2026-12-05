@@ -14,10 +14,12 @@ import {
   finalizeRemakeUpload,
   cleanupStaleUploads,
   finalizeUpload,
+  removeMedia,
   storeUploadPart,
   storeVideoChunk,
   type VideoUploadPart,
 } from '../src/admin/media.ts';
+import { setVideoCaptions } from '../src/admin/captions.ts';
 import { verifyMp4Header } from '../src/media/mp4.ts';
 import { servePublicMedia } from '../src/public/media.ts';
 import { ACTOR, count, insertCategory } from './db-helpers.ts';
@@ -264,5 +266,111 @@ describe('re-making a video with the watermark (D-100)', () => {
       .first<{ k: string }>();
     expect(master?.k).toBe(row?.k);
     expect(await env.MEDIA_PRIVATE.head(row?.k ?? '')).not.toBeNull();
+  });
+
+  it('makes the public captions again from the private file; works for a video in the trash', async () => {
+    const v = await begin({ seconds: 2 });
+    await sendChunks(v, 'original');
+    await sendChunks(v, 'video');
+    await sendPosters(v);
+    const { mediaId } = await finalizeUpload(env.DB, env, v.uploadId, '', ACTOR);
+    const file = [
+      'WEBVTT',
+      '',
+      'NOTE private-note',
+      '',
+      '00:00.500 --> 00:01.500',
+      'Hello',
+      '',
+    ].join('\n');
+    await setVideoCaptions(env.DB, env, mediaId, new TextEncoder().encode(file), ACTOR);
+    const captions = async () =>
+      (
+        await env.DB.prepare(
+          "SELECT key FROM media_variants WHERE media_id = ? AND role = 'captions'",
+        )
+          .bind(mediaId)
+          .all<{ key: string }>()
+      ).results.map((r) => r.key);
+    const before = await captions();
+    const privateBefore = await env.DB.prepare('SELECT captions_key AS k FROM media WHERE id = ?')
+      .bind(mediaId)
+      .first<{ k: string }>();
+    // The photo is in the trash: it can still be restored, so it is re-made too.
+    await removeMedia(env.DB, mediaId, ACTOR);
+
+    const pub = await makeMp4({ seconds: 2 });
+    const info = verifyMp4Header(pub, pub.length);
+    const began = await beginVideoRemake(env.DB, env, mediaId, {
+      width: info.width,
+      height: info.height,
+      durationS: info.durationS,
+      hasAudio: info.hasAudio,
+      videoBytes: pub.length,
+    });
+    const remake: Video = { ...v, uploadId: began.uploadId, parts: began.parts, pub };
+    await sendChunks(remake, 'video');
+    await sendPosters(remake);
+    await finalizeRemakeUpload(env.DB, env, began.uploadId, null, ACTOR);
+
+    const after = await captions();
+    expect(after).toHaveLength(1);
+    expect(after[0]).not.toBe(before[0]);
+    expect(await env.MEDIA_PUBLIC.head(before[0] ?? '')).toBeNull();
+    const text = await (await env.MEDIA_PUBLIC.get(after[0] ?? ''))?.text();
+    expect(text).toContain('Hello');
+    expect(text).not.toContain('private-note');
+    // The private file as uploaded is untouched.
+    const privateAfter = await env.DB.prepare('SELECT captions_key AS k FROM media WHERE id = ?')
+      .bind(mediaId)
+      .first<{ k: string }>();
+    expect(privateAfter?.k).toBe(privateBefore?.k);
+    expect(await env.MEDIA_PRIVATE.head(privateAfter?.k ?? '')).not.toBeNull();
+  });
+
+  it('stops before swapping anything if the private captions file is missing', async () => {
+    const v = await begin({ seconds: 2 });
+    await sendChunks(v, 'original');
+    await sendChunks(v, 'video');
+    await sendPosters(v);
+    const { mediaId } = await finalizeUpload(env.DB, env, v.uploadId, '', ACTOR);
+    await setVideoCaptions(
+      env.DB,
+      env,
+      mediaId,
+      new TextEncoder().encode(['WEBVTT', '', '00:00.500 --> 00:01.500', 'Hi', ''].join('\n')),
+      ACTOR,
+    );
+    const priv = await env.DB.prepare('SELECT captions_key AS k FROM media WHERE id = ?')
+      .bind(mediaId)
+      .first<{ k: string }>();
+    await env.MEDIA_PRIVATE.delete(priv?.k ?? '');
+    const keysBefore = await env.DB.prepare(
+      'SELECT key FROM media_variants WHERE media_id = ? ORDER BY key',
+    )
+      .bind(mediaId)
+      .all();
+    const pub = await makeMp4({ seconds: 2 });
+    const info = verifyMp4Header(pub, pub.length);
+    const began = await beginVideoRemake(env.DB, env, mediaId, {
+      width: info.width,
+      height: info.height,
+      durationS: info.durationS,
+      hasAudio: info.hasAudio,
+      videoBytes: pub.length,
+    });
+    const remake: Video = { ...v, uploadId: began.uploadId, parts: began.parts, pub };
+    await sendChunks(remake, 'video');
+    await sendPosters(remake);
+    expect(await failure(finalizeRemakeUpload(env.DB, env, began.uploadId, null, ACTOR))).toEqual({
+      code: 'conflict',
+      reasons: ['captions_missing'],
+    });
+    const keysAfter = await env.DB.prepare(
+      'SELECT key FROM media_variants WHERE media_id = ? ORDER BY key',
+    )
+      .bind(mediaId)
+      .all();
+    expect(keysAfter.results).toEqual(keysBefore.results);
   });
 });

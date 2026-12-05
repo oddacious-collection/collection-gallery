@@ -124,12 +124,15 @@ export async function runPhase(
    * private files that are new since phase A (2026-12-01: halves the run).
    */
   alreadyChecked: ReadonlySet<string> = new Set(),
+  /** The media host, when files have their own (M7 step 4; local runs). */
+  mediaBase?: string,
 ): Promise<CrawlResult> {
   const checks = phaseChecks(phase);
   const newMust404 = facts.must404.filter((m) => !alreadyChecked.has(m.path));
 
   const result = await crawl({
     base,
+    ...(mediaBase ? { mediaBase } : {}),
     headers,
     forbidden: [...checks.forbidden, ...facts.forbidden],
     must404: [...checks.must404, ...newMust404],
@@ -159,9 +162,11 @@ export async function runPhase(
 export async function selfCheck(
   base: string,
   headers: Record<string, string> = {},
+  mediaBase?: string,
 ): Promise<boolean> {
   const result = await crawl({
     base,
+    ...(mediaBase ? { mediaBase } : {}),
     headers,
     forbidden: [{ label: 'self-check marker', value: 'Leak test public item' }],
     must404: [{ label: 'self-check page', path: '/item/leak-test-public-item' }],

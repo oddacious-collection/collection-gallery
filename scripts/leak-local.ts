@@ -14,7 +14,20 @@ import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { ROOT, applySql, privateFacts, runPhase, selfCheck } from '../tests/leak/run.ts';
 
 const BASE = 'http://localhost:4321';
+/** Files have their own host locally, as on production (M7 step 4; scripts/media-host.ts). */
+const MEDIA_BASE = 'http://localhost:4323';
 const local = { kind: 'local' } as const;
+
+function startMediaHost(): ChildProcess {
+  // Its own process group off Windows, as for the public server: stop()
+  // kills the group (-pid), and without one the kill missed and the run
+  // never exited on Linux CI.
+  return spawn(process.execPath, ['scripts/media-host.ts'], {
+    cwd: ROOT,
+    stdio: 'ignore',
+    detached: process.platform !== 'win32',
+  });
+}
 
 function startPublic(): ChildProcess {
   return spawn('npm run preview -w @cg/public', {
@@ -69,8 +82,10 @@ async function freePort(): Promise<void> {
 
 let failures = 0;
 let server: ChildProcess | null = null;
+let mediaHost: ChildProcess | null = null;
 try {
   await freePort();
+  mediaHost = startMediaHost();
   applySql(local, 'sentinels.sql');
   // Phase B only re-checks the private files that are new since phase A.
   const checked = new Set<string>();
@@ -80,8 +95,8 @@ try {
     const facts = privateFacts(local);
     server = startPublic();
     await waitUntilUp();
-    if (phase === 'a' && !(await selfCheck(BASE))) failures++;
-    failures += (await runPhase(phase, BASE, facts, {}, checked)).failures.length;
+    if (phase === 'a' && !(await selfCheck(BASE, {}, MEDIA_BASE))) failures++;
+    failures += (await runPhase(phase, BASE, facts, {}, checked, MEDIA_BASE)).failures.length;
     for (const m of facts.must404) checked.add(m.path);
     stop(server);
     server = null;
@@ -89,6 +104,7 @@ try {
   }
 } finally {
   if (server) stop(server);
+  if (mediaHost) stop(mediaHost);
   applySql(local, 'toggle-a.sql');
   applySql(local, 'cleanup-local.sql');
 }

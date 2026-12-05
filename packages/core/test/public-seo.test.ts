@@ -10,7 +10,9 @@ import {
   AI_TRAINING_CRAWLERS,
   itemDescription,
   jsonLd,
+  SECURITY_TXT_EXPIRES,
   robotsTxt,
+  securityTxt,
   sitemapXml,
   summarize,
 } from '../src/public/seo.ts';
@@ -86,6 +88,22 @@ describe('robots.txt (RGT-06, D-93)', () => {
       expect(txt).not.toContain(`User-agent: ${ua}
 `);
     }
+  });
+});
+
+describe('security.txt (SEC-15, RFC 9116)', () => {
+  it('names the contact page, an expiry and its own address; never an email address', () => {
+    const text = securityTxt('https://example.test');
+    expect(text).toContain('Contact: https://example.test/contact');
+    expect(text).toContain(`Expires: ${SECURITY_TXT_EXPIRES}`);
+    expect(text).toContain('Canonical: https://example.test/.well-known/security.txt');
+    expect(text).not.toContain('@');
+  });
+
+  it('is renewed before it lapses (at most a year ahead, at least 30 days left)', () => {
+    const left = Date.parse(SECURITY_TXT_EXPIRES) - Date.now();
+    expect(left).toBeGreaterThan(30 * 86_400_000);
+    expect(left).toBeLessThanOrEqual(366 * 86_400_000);
   });
 });
 

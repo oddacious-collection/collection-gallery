@@ -10,7 +10,8 @@
     "preview": "astro preview --port 4321",
     "types": "wrangler types --include-runtime=false --strict-vars=false",
     "typecheck": "astro check",
-    "deploy:staging": "node ../../scripts/deploy-staging.ts public"
+    "deploy:staging": "node ../../scripts/deploy.ts staging public",
+    "deploy:production": "node ../../scripts/deploy.ts production public"
   },
   "dependencies": {
     "@astrojs/cloudflare": "14.4.8",

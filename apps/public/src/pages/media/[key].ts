@@ -1,23 +1,38 @@
 /**
- * GET/HEAD /media/:key — a public photo file (MED-10). Served only while its
- * item is publicly visible and the photo isn't removed; otherwise the same
- * 404 as an unknown key. No edge caching in M1 (D-45). Other websites can't
- * show our files on their pages (MED-11): checked first, the same for every key.
+ * GET/HEAD /media/:key — a public photo, video or caption file (MED-10).
+ * Served only while its item is publicly visible and the file isn't
+ * removed; otherwise the same 404 as an unknown key. The visibility check
+ * runs on every request; with edge caching on (M7 step 5) only the bytes
+ * may come from the cache. Other websites can't show our files on their
+ * pages (MED-11): checked first, the same for every key.
+ *
+ * With MEDIA_ORIGIN set (production, M7 step 4) this route answers on the
+ * media host only; the pipeline turns /media/ on the public host into the
+ * same 404 (ABU-03).
  */
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
-import { hotlinkAllowed, hotlinkRefused, servePublicMedia } from '@cg/core/public';
-
-const notFound = () =>
-  new Response('Not found\n', {
-    status: 404,
-    headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
-  });
+import { env, waitUntil } from 'cloudflare:workers';
+import { PublicConfigSchema, loadConfig } from '@cg/core/config';
+import {
+  edgeCacheFor,
+  hotlinkAllowed,
+  hotlinkRefused,
+  mediaNotFound,
+  servePublicMedia,
+} from '@cg/core/public';
 
 export const GET: APIRoute = async ({ params, request }) => {
-  if (!hotlinkAllowed(request, [env.PUBLIC_ORIGIN])) return hotlinkRefused();
+  const config = loadConfig(PublicConfigSchema, env);
+  // Our own pages are on the public host; a file opened directly on the
+  // media host asks for its ranges from there.
+  const own = config.MEDIA_ORIGIN
+    ? [config.PUBLIC_ORIGIN, config.MEDIA_ORIGIN]
+    : [config.PUBLIC_ORIGIN];
+  if (!hotlinkAllowed(request, own)) return hotlinkRefused();
+  const edge = edgeCacheFor(config.EDGE_CACHE_SECONDS, waitUntil);
   return (
-    (await servePublicMedia(env.DB, env.MEDIA_PUBLIC, String(params['key']), request)) ?? notFound()
+    (await servePublicMedia(env.DB, env.MEDIA_PUBLIC, String(params['key']), request, edge)) ??
+    mediaNotFound()
   );
 };
 

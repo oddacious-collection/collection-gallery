@@ -54,6 +54,9 @@ jobs:
   e2e:
     name: E2E (Chromium + WebKit, axe)
     runs-on: ubuntu-24.04
+    # Usually ~5 minutes (three browsers ~10). A hang fails fast instead of
+    # holding a runner for GitHub's 6-hour default (D-112).
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -177,7 +180,7 @@ jobs:
       - run: npm ci
       - name: Build for staging
         run: npm run build
-      # The exact output about to be deployed (deploy-staging.ts checks again).
+      # The exact output about to be deployed (deploy.ts checks again).
       - name: Bundle check on the staging build
         run: npm run check:bundle
       - name: Apply D1 migrations (forward-only, OPS-03)
@@ -221,6 +224,70 @@ jobs:
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  # Production (M7 step 3, D-115, D-126): the same commit, only after staging
+  # took it (deploy, smoke test and, when the public site changed, the staging
+  # leak crawl) and after the e2e job's local leak suite (D-116). The
+  # `production` environment makes it wait for the owner's approval; a newer
+  # main push replaces a waiting one. Off until the owner sets the repository
+  # variable PRODUCTION_ENABLED=true (docs/runbooks/production-setup.md).
+  deploy-production:
+    name: Deploy to production
+    needs: [deploy-staging]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    # As for staging, the Cloudflare token reaches only the steps that need it.
+    env:
+      CLOUDFLARE_ENV: production
+    steps:
+      # D-37: the Access team name identifies the account; mask it first.
+      - name: Mask account-identifying values in logs (D-37)
+        env:
+          TEAM_DOMAIN: ${{ secrets.ACCESS_TEAM_DOMAIN }}
+        run: |
+          set -euo pipefail
+          team="${TEAM_DOMAIN#https://}"; team="${team%%.*}"
+          if [ -n "${team}" ]; then echo "::add-mask::${team}"; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Build for production
+        run: npm run build
+      - name: Bundle check on the production build
+        run: npm run check:bundle
+      # OPS-03: pending migrations on a database with data need a verified
+      # backup and a Time Travel bookmark first (scripts/pre-migrate-production.ts).
+      - name: Apply D1 migrations (forward-only, after a fresh backup, OPS-03)
+        run: npm run db:migrate:production
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          B2_VERIFY_KEY_ID: ${{ secrets.B2_VERIFY_KEY_ID }}
+          B2_VERIFY_APP_KEY: ${{ secrets.B2_VERIFY_APP_KEY }}
+      - name: Deploy the four Workers
+        run: npm run deploy:production
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ACCESS_TEAM_DOMAIN: ${{ secrets.ACCESS_TEAM_DOMAIN }}
+          ACCESS_AUD_ADMIN: ${{ secrets.ACCESS_AUD_ADMIN }}
+      - name: Smoke test production (every host, TST-04)
+        run: npm run smoke:production
+        env:
+          PRODUCTION_LAUNCHED: ${{ vars.PRODUCTION_LAUNCHED }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
 
   # The scan itself lives in zap-staging.yml, which also runs weekly (D-67).
   zap-baseline:

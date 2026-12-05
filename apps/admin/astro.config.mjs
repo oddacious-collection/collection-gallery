@@ -1,12 +1,22 @@
 // @ts-check
 import cloudflare from '@astrojs/cloudflare';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'astro/config';
+import { thirdPartyNotices } from '../../scripts/lib/third-party-notices.ts';
 
 // `astro dev` uses wrangler.dev.jsonc (see the comment there); everything else,
 // including builds, uses wrangler.jsonc.
 const isDevServer = process.argv.slice(2).includes('dev');
 
 export default defineConfig({
+  // D-123: the build writes third-party-notices.txt from what it ships.
+  integrations: [
+    thirdPartyNotices({
+      site: 'the admin',
+      mode: 'notices',
+      root: fileURLToPath(new URL('../../', import.meta.url)),
+    }),
+  ],
   output: 'server',
   adapter: cloudflare({
     imageService: 'passthrough',

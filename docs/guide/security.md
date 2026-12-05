@@ -1,6 +1,6 @@
 # Security
 
-**Security** in the menu shows who the site's limits are slowing down, and what happened on the contact form. It's for spotting and stopping abuse.
+**Security** in the menu shows who the site's limits are slowing down, what happened on the contact form, what the request log's checks found, and any visitor's requests. It's for spotting and stopping abuse.
 
 The site limits four things, each one per visitor: the **contact form**, **search**, **Surprise me** and **likes**. A visitor is one connection address (for newer IPv6 addresses, the whole household's network). One visitor being limited never slows anyone else, and being limited on one thing never stops the others: someone blocked from Surprise me can still search, like and browse.
 
@@ -44,6 +44,31 @@ Simple typing mistakes on the contact form, like a missing email address, aren't
 
 Choose an address to see everything from that visitor.
 
+## The request log
+
+Every request the site's code answers, on the public site and in the admin, is noted in a **request log**: when, the address and its country and network, what was asked for (the page's address without anything after "?", so search words aren't in it), the answer (found, not found, refused, and which rule refused it), the browser, the site the visitor came from, and in the admin the account you signed in with. The site's style sheets and scripts don't go through the code, so they aren't in it.
+
+A visitor's requests are logged one by one up to a generous number a minute (120 on the public site, 600 in the admin). Past that, one line a minute says how many more there were ("summary of …"), so a flood can't flood the log. A line near the top of this page says roughly how many requests the log holds and since when.
+
+Choose an address anywhere on this page to see that visitor's requests (the newest 200).
+
+## Findings
+
+Every hour the log is checked for things worth your attention. **Nothing is blocked because of a finding**; they're for you to look at.
+
+- **Scanning**: one visitor with 30 or more "not found" answers in an hour, or trying 3 or more addresses that only attack tools ask for ("/wp-admin", "/.env", "/.git" and the like; the site has none of them). The public internet sees a lot of this; one finding now and then is normal.
+- **Trying hidden or missing items**: one visitor asking for 20 or more item or photo addresses in an hour that don't exist or are hidden (both get the same "not found").
+- **Bulk downloading**: one visitor fetching 500 or more different photo or video files in an hour.
+- **Very heavy use**: one visitor making more requests in a minute than the log notes one by one, or 3,000 or more in an hour.
+- **Blocked for a day**: someone reached the third level of a search, Surprise me or likes limit.
+- **Contact form near its daily ceiling**: 800 or more messages stored today (the form takes no more after 1,000).
+- **Admin used from somewhere new**: you (or someone signed in as you) used the admin from a country or network not seen in the last 90 days. Emailed **at once**. Expect one the first time you use the admin, and when you travel or use a new network.
+- **Admin reached without a valid sign-in**: a request reached the admin's code without Cloudflare Access letting it through. This should never happen; it would mean a setting is wrong. Emailed **at once** (at most once an hour; the rest are counted).
+
+New findings are emailed to you in **one email a day** (if there are any), except the two admin ones, which are emailed straight away. The emails go to your admin sign-in address unless a separate alert address has been set.
+
+The numbers are first guesses for a quiet site and will be tuned once real visitors arrive.
+
 ## Privacy
 
-This page holds visitors' IP addresses, so it stays in the admin: it never appears on the public site, it's left out of backups and the archive download, and each line is deleted after 12 months. The limits themselves remember a visitor's recent tries for at most a day (usually only in memory). The site's Privacy page tells visitors this, without the numbers.
+This page holds visitors' IP addresses, so it stays in the admin: it never appears on the public site, and it's left out of backups and the archive download. The events above and the findings are deleted after 12 months; the request log's lines after 90 days. The limits themselves remember a visitor's recent tries for at most a day (usually only in memory). The site's Privacy page tells visitors that their address, browser and the pages they ask for are recorded for security, without the numbers.

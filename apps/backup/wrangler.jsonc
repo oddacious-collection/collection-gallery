@@ -35,7 +35,9 @@
   ],
   "r2_buckets": [{ "binding": "MEDIA_PRIVATE", "bucket_name": "cg-media-private-local" }],
   // Failure alerts (BAK-06) through Cloudflare Email Sending (D-58).
-  "send_email": [{ "name": "EMAIL" }],
+  "send_email": [
+    { "name": "EMAIL", "allowed_sender_addresses": ["backups@oddacioustreasures.com"] },
+  ],
 
   "env": {
     "staging": {
@@ -60,7 +62,39 @@
         },
       ],
       "r2_buckets": [{ "binding": "MEDIA_PRIVATE", "bucket_name": "cg-media-private-staging" }],
-      "send_email": [{ "name": "EMAIL" }],
+      "send_email": [
+        { "name": "EMAIL", "allowed_sender_addresses": ["backups@oddacioustreasures.com"] },
+      ],
+    },
+
+    // Production (M7 step 3): its own Backblaze buckets (BAK-02/03, D-27:
+    // {{DOMAIN}} with dots as hyphens, no environment infix) and keys
+    // (scripts/b2-setup-keys.ps1 -Environment production). Routeless (D-47).
+    "production": {
+      "name": "cg-backup-production",
+      "workers_dev": false,
+      "preview_urls": false,
+      "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+      "triggers": { "crons": ["15 * * * *"] },
+      "limits": { "cpu_ms": 300000 },
+      "vars": {
+        "ENVIRONMENT": "production",
+        "B2_DB_BUCKET": "oddacioustreasures-com-db-backups",
+        "B2_MEDIA_BUCKET": "oddacioustreasures-com-media-backups",
+        "ALERT_FROM": "backups@oddacioustreasures.com",
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "cg-production",
+          "database_id": "6aa1fa10-bd9f-4fd2-9a96-36a5a6854978",
+          "migrations_dir": "../../packages/core/migrations",
+        },
+      ],
+      "r2_buckets": [{ "binding": "MEDIA_PRIVATE", "bucket_name": "cg-media-private-production" }],
+      "send_email": [
+        { "name": "EMAIL", "allowed_sender_addresses": ["backups@oddacioustreasures.com"] },
+      ],
     },
   },
 }

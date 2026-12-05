@@ -33,10 +33,14 @@
     "db:migrate:staging": "npm run db:migrate:staging -w @cg/admin",
     "deploy:staging": "npm run deploy:staging -w @cg/public && npm run deploy:staging -w @cg/admin && npm run deploy:staging -w @cg/backup && npm run deploy:staging -w @cg/mail",
     "smoke:staging": "node scripts/smoke-staging.ts",
+    "db:migrate:production": "node scripts/pre-migrate-production.ts && npm run db:migrate:production -w @cg/admin",
+    "deploy:production": "npm run deploy:production -w @cg/public && npm run deploy:production -w @cg/admin && npm run deploy:production -w @cg/backup && npm run deploy:production -w @cg/mail",
+    "smoke:production": "node scripts/smoke-production.ts",
     "backup:verify": "node scripts/backup-verify.ts",
     "restore:drill": "node scripts/restore-drill.ts",
     "db:export": "node scripts/export-db.ts",
-    "db:restore": "node scripts/restore-db.ts"
+    "db:restore": "node scripts/restore-db.ts",
+    "restore:media": "node scripts/restore-media.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",

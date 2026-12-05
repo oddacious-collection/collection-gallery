@@ -27,6 +27,9 @@ export const Origin = z.string().refine((v) => parseOrigin(v) !== null, {
 
 export const OwnerName = z.string().trim().min(1).max(100);
 
+/** The longest a page or file may stay in Cloudflare's edge cache (D-45: hiding works within 60 s). */
+export const EDGE_CACHE_MAX_SECONDS = 60;
+
 /**
  * True only for loopback hostnames. Used to confine dev-server behaviour to a
  * developer's machine even if a development build were ever deployed: a
@@ -75,8 +78,33 @@ export const PublicConfigSchema = z
     /** Secrets, never committed: Turnstile's secret key and the owner's mailbox. */
     TURNSTILE_SECRET: z.string().min(1).max(200).optional(),
     CONTACT_TO: z.email().optional(),
+    /**
+     * Media on its own host (D-66 (7), ABU-03, M7 step 4), such as
+     * `https://media.example.com`: pages point their photos and videos there
+     * and the same Worker answers it. Left out (staging, D-25), media is
+     * served from /media/ on the public host.
+     */
+    MEDIA_ORIGIN: Origin.optional(),
+    /**
+     * Edge caching (D-45, M7 step 5): how many seconds a page or media file
+     * may be kept in Cloudflare's cache, at most 60. Left out or 0: off.
+     */
+    EDGE_CACHE_SECONDS: z.coerce.number().int().min(0).max(EDGE_CACHE_MAX_SECONDS).optional(),
   })
-  .superRefine((c, ctx) => checkOriginsMatchEnvironment(c.ENVIRONMENT, [c.PUBLIC_ORIGIN], ctx));
+  .superRefine((c, ctx) => {
+    checkOriginsMatchEnvironment(
+      c.ENVIRONMENT,
+      c.MEDIA_ORIGIN ? [c.PUBLIC_ORIGIN, c.MEDIA_ORIGIN] : [c.PUBLIC_ORIGIN],
+      ctx,
+    );
+    if (c.MEDIA_ORIGIN === c.PUBLIC_ORIGIN) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MEDIA_ORIGIN'],
+        message: 'must differ from PUBLIC_ORIGIN',
+      });
+    }
+  });
 export type PublicConfig = z.infer<typeof PublicConfigSchema>;
 
 // The admin schema lives in admin/config.ts so it never reaches the public

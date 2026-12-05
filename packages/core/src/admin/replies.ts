@@ -54,6 +54,8 @@ export interface ConversationEntry {
   at: string;
   body: string;
   droppedAttachments: number;
+  /** Incoming: false when Cloudflare couldn't vouch for the sender (D-124); null if never checked. */
+  senderVerified: boolean | null;
 }
 
 export interface Conversation {
@@ -143,6 +145,7 @@ export async function getConversation(d1: D1Database, requestId: string): Promis
       at: messageReplies.at,
       body: messageReplies.body,
       droppedAttachments: messageReplies.droppedAttachments,
+      senderVerified: messageReplies.senderVerified,
     })
     .from(messageReplies)
     .where(eq(messageReplies.requestId, requestId))

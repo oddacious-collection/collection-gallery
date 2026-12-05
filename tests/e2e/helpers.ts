@@ -1,15 +1,42 @@
 import { expect, type APIResponse } from '@playwright/test';
-import { securityHeaders, type HostKind } from '../../packages/core/src/headers.ts';
+import {
+  securityHeaders,
+  type HeaderOptions,
+  type HostKind,
+} from '../../packages/core/src/headers.ts';
 
 export const PUBLIC = 'http://localhost:4321';
 export const ADMIN = 'http://localhost:4322';
+/**
+ * The local media host (M7 step 4): scripts/media-host.ts forwards it to the
+ * public Worker, which serves photo and video files only there (MEDIA_ORIGIN).
+ */
+export const MEDIA = 'http://localhost:4323';
+
+/**
+ * A request our own site makes: anything on the public host, and files on
+ * the media host (nothing else exists there). Everything else is third-party.
+ */
+export function firstParty(url: string): boolean {
+  return url.startsWith(`${PUBLIC}/`) || url.startsWith(`${MEDIA}/media/`);
+}
 
 type HeaderSource = Pick<APIResponse, 'headers'>;
 
-/** TST-04: every response carries the full security header set for its host. */
-export function expectSecurityHeaders(res: HeaderSource, host: HostKind): void {
+/**
+ * TST-04: every response carries the full security header set for its host.
+ * The public Worker's own answers name the media host in their CSP; static
+ * files (`_headers`) and the media host pass their own `extra`.
+ */
+export function expectSecurityHeaders(
+  res: HeaderSource,
+  host: HostKind,
+  extra: Partial<HeaderOptions> = host === 'public' ? { mediaOrigin: MEDIA } : {},
+): void {
   const actual = res.headers();
-  for (const [name, value] of Object.entries(securityHeaders({ host, environment: 'local' }))) {
+  for (const [name, value] of Object.entries(
+    securityHeaders({ ...extra, host, environment: 'local' }),
+  )) {
     expect(actual[name.toLowerCase()], `${name} on ${host}`).toBe(value);
   }
 }

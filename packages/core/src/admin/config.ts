@@ -47,6 +47,13 @@ export const AdminConfigSchema = z
       .regex(/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloudflareaccess\.com$/),
     /** The Access application's AUD tag (64 hex characters). */
     ACCESS_AUD: z.string().regex(/^[a-f0-9]{64}$/),
+    /**
+     * The security log's alerts (M7 step 2): sent from ALERT_FROM (the site's
+     * own address) to ALERT_TO (a secret: the owner's mailbox), or, without
+     * ALERT_TO, to ADMIN_EMAIL. Without ALERT_FROM, alerts are only logged.
+     */
+    ALERT_FROM: z.email().max(254).optional(),
+    ALERT_TO: z.string().trim().toLowerCase().pipe(z.email().max(254)).optional(),
     /** The only identity allowed into admin (SEC-02/03). A Worker secret, never committed. */
     ADMIN_EMAIL: z.string().trim().toLowerCase().pipe(z.email().max(254)),
   })

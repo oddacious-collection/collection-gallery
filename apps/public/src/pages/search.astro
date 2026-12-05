@@ -20,6 +20,7 @@ import {
   type CardPage,
   type PublicItemDetail,
   type ListContext,
+  RULE_HEADER,
 } from '@cg/core/public';
 import Base from '../layouts/Base.astro';
 import { visitorAllowed } from '../lib/visitor-limiter.ts';
@@ -70,6 +71,8 @@ if (q) {
     // No Retry-After and no time in the text: limits are never described
     // to whoever hits them (D-103).
     Astro.response.status = 429;
+    // For the security log only; the pipeline takes it off (M7 step 2).
+    Astro.response.headers.set(RULE_HEADER, 'limit:search');
   } else if (view === 'feed') {
     feed = await listContextItems(env.DB, context, offset, size);
     results = { cards: [], total: feed.total };

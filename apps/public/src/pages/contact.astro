@@ -28,6 +28,7 @@ import {
   recordBurst,
   visitorFromRequest,
   type ContactOutcome,
+  RULE_HEADER,
 } from '@cg/core/public';
 import Base from '../layouts/Base.astro';
 import { sourceFor } from '../lib/images.ts';
@@ -79,6 +80,8 @@ if (Astro.request.method === 'POST') {
         // always name example.com, so the check is skipped there.
         hostname,
         origin: url.origin,
+        // Production's notification has no Reply-To (D-113 (10)).
+        replyToSender: env.ENVIRONMENT !== 'production',
       },
     );
   }
@@ -89,6 +92,9 @@ if (Astro.request.method === 'POST') {
     return Astro.redirect('/contact?sent=1', 303);
   }
   Astro.response.status = outcome.reason === 'invalid' ? 400 : 429;
+  // For the security log only; the pipeline takes it off (M7 step 2).
+  if (outcome.reason !== 'invalid')
+    Astro.response.headers.set(RULE_HEADER, `contact:${outcome.reason}`);
   // Every rate limit (burst, back-off, daily ceiling) gives the same answer:
   // no time, no threshold, nothing to tell them apart (D-103). Working out
   // how much gets through is left to whoever is trying.

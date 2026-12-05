@@ -15,8 +15,9 @@
  *
  * Prints counts only: never keys, names or data (CI logs are public).
  *
- * Env: B2_VERIFY_KEY_ID, B2_VERIFY_APP_KEY; optional B2_DB_BUCKET,
- * B2_MEDIA_BUCKET (default: the staging bucket names).
+ * Env: B2_VERIFY_KEY_ID, B2_VERIFY_APP_KEY; optional BACKUP_ENV (`staging`,
+ * the default, or `production`: whose buckets and database are checked) and
+ * B2_DB_BUCKET, B2_MEDIA_BUCKET (default: that environment's bucket names).
  */
 import {
   authorize,
@@ -50,9 +51,17 @@ function need(name: string): string {
   return v;
 }
 
-const dbBucketName = process.env['B2_DB_BUCKET'] ?? 'oddacioustreasures-com-staging-db-backups';
-const mediaBucketName =
-  process.env['B2_MEDIA_BUCKET'] ?? 'oddacioustreasures-com-staging-media-backups';
+const backupEnv = process.env['BACKUP_ENV'] ?? 'staging';
+if (backupEnv !== 'staging' && backupEnv !== 'production') {
+  console.error('BACKUP_ENV must be staging or production.');
+  process.exit(2);
+}
+// BAK-02/03 and D-27: {{DOMAIN}} with dots as hyphens; staging has an infix.
+const bucketPrefix =
+  backupEnv === 'production' ? 'oddacioustreasures-com' : 'oddacioustreasures-com-staging';
+const dbBucketName = process.env['B2_DB_BUCKET'] ?? `${bucketPrefix}-db-backups`;
+const mediaBucketName = process.env['B2_MEDIA_BUCKET'] ?? `${bucketPrefix}-media-backups`;
+console.log(`checking the ${backupEnv} backups`);
 const problems: string[] = [];
 const ok = (msg: string) => console.log(`ok   ${msg}`);
 const bad = (msg: string) => {
@@ -105,7 +114,7 @@ const backedUp = new Set(
 ok(`media backup holds ${backedUp.size} files`);
 if (process.env['CLOUDFLARE_API_TOKEN'] && process.env['CLOUDFLARE_ACCOUNT_ID']) {
   const cutoff = new Date(now - 2 * HOUR).toISOString();
-  const target = { kind: 'remote', env: 'staging' } as const;
+  const target = { kind: 'remote', env: backupEnv } as const;
   const expected = [
     ...d1Query<{ k: string }>(
       target,

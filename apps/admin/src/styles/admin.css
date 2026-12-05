@@ -126,6 +126,15 @@ a {
   color: var(--fg);
 }
 
+.topbar .signout {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0 0.75rem;
+  color: #cbced3;
+}
+
 .topbar nav a[aria-current='page'] {
   color: var(--fg);
   border-radius: 0;
@@ -1033,6 +1042,16 @@ a.button-link:hover {
 .limited li p,
 .security-events li p {
   margin: 0.15rem 0;
+}
+
+/* The request log's rows for one visitor (Security page, M7 step 2). */
+.table-scroll {
+  overflow-x: auto;
+}
+
+.table-scroll td {
+  overflow-wrap: anywhere;
+  vertical-align: top;
 }
 
 /* Collector records (ADM-13): valuations, provenance, documents. */

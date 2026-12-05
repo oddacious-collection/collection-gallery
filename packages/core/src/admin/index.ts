@@ -13,6 +13,13 @@ import { AdminConfigSchema, type AdminConfig } from './config.ts';
 import { errorResponse, logEvent } from '../errors.ts';
 import { withSecurityHeaders } from '../headers.ts';
 import { verifyAccessRequest, type AccessVerifyOptions } from './access.ts';
+import { logRequest, requestRow, takeRule, type RequestLogBindings } from '../seclog.ts';
+import {
+  alertSender,
+  checkAdminPlace,
+  noteAdminWithoutAccess,
+  type AlertSender,
+} from './request-log.ts';
 
 export { verifyAccessRequest, accessKeySet, ACCESS_JWT_HEADER } from './access.ts';
 export { AdminConfigSchema, type AdminConfig } from './config.ts';
@@ -25,6 +32,7 @@ export * from './category-tags.ts';
 export * from './settings.ts';
 export * from './pages.ts';
 export * from './watermark.ts';
+export * from './move-report.ts';
 export * from './messages.ts';
 export * from './security.ts';
 export * from './analytics.ts';
@@ -52,6 +60,7 @@ export * from './isbn.ts';
 export * from './grants.ts';
 export * from './replies.ts';
 export * from './dashboard.ts';
+export * from './request-log.ts';
 export { api, json, readBody, readJson, MAX_JSON_BYTES } from './http.ts';
 export { DomainError, type DomainErrorCode } from './domain-error.ts';
 export {
@@ -88,9 +97,17 @@ export type FetchHandler<Env> = (
   ctx: ExecutionContext,
 ) => Promise<Response>;
 
-export interface AdminPipelineOptions {
+export interface AdminPipelineOptions<Env = unknown> {
   /** Test seam: override JWT key resolution. Production uses the team JWKS. */
   keys?: AccessVerifyOptions['keys'];
+  /**
+   * The security log's every-request tier (D-98, M7 step 2), and with it
+   * detection (a): admin use from a new place, or a request without a valid
+   * Access token. Left out (or without its bindings), nothing is logged.
+   */
+  requestLog?: (env: Env) => RequestLogBindings | undefined;
+  /** The owner's alert emails. Left out: built from the config and `env.EMAIL`. */
+  alert?: (env: Env, config: AdminConfig) => AlertSender;
 }
 
 /** SEC-04: state-changing requests must be same-origin and carry the custom header. */
@@ -103,9 +120,29 @@ export function checkCsrf(request: Request, adminOrigin: string): boolean {
 
 export function createAdminPipeline<Env extends object>(
   app: FetchHandler<Env>,
-  options: AdminPipelineOptions = {},
+  options: AdminPipelineOptions<Env> = {},
 ): FetchHandler<Env> {
   return async (request, env, ctx) => {
+    const now = new Date();
+    const bindings = options.requestLog?.(env);
+    /** Every answer passes through here, so every request is logged. */
+    const finish = (response: Response, rule = '', identity = ''): Response => {
+      if (bindings) {
+        ctx.waitUntil(
+          logRequest(
+            bindings,
+            request,
+            { worker: 'admin', status: response.status, rule, identity },
+            now,
+          ),
+        );
+      }
+      return response;
+    };
+    const alertFor = (config: AdminConfig): AlertSender =>
+      options.alert
+        ? options.alert(env, config)
+        : alertSender((env as { EMAIL?: { send(m: unknown): Promise<unknown> } }).EMAIL, config);
     let config: AdminConfig;
     try {
       config = loadConfig(AdminConfigSchema, env);
@@ -113,12 +150,15 @@ export function createAdminPipeline<Env extends object>(
       const fields = err instanceof ConfigError ? err.fields.join(',') : 'unknown';
       logEvent('error', 'config_invalid', { worker: 'admin', fields });
       // Environment unknown: use the strictest (non-local) header set.
-      return withSecurityHeaders(errorResponse(500), { host: 'admin', environment: 'production' });
+      return finish(
+        withSecurityHeaders(errorResponse(500), { host: 'admin', environment: 'production' }),
+        'config',
+      );
     }
     const headerOpts = { host: 'admin', environment: config.ENVIRONMENT } as const;
-    const deny = (status: 403 | 405, reason: string): Response => {
+    const deny = (status: 403 | 405, reason: string, identity = ''): Response => {
       logEvent('warn', 'admin_request_denied', { reason, method: request.method });
-      return withSecurityHeaders(errorResponse(status), headerOpts);
+      return finish(withSecurityHeaders(errorResponse(status), headerOpts), reason, identity);
     };
 
     const auth = await verifyAccessRequest(request, {
@@ -127,22 +167,61 @@ export function createAdminPipeline<Env extends object>(
       adminEmail: config.ADMIN_EMAIL,
       ...(options.keys ? { keys: options.keys } : {}),
     });
-    if (!auth.ok) return deny(403, `access_${auth.reason}`);
+    if (!auth.ok) {
+      const rule = `access_${auth.reason}`;
+      if (bindings) {
+        // Detection (a): Access should have stopped this before the Worker.
+        const row = requestRow(request, { worker: 'admin', status: 403, rule }, now);
+        ctx.waitUntil(
+          noteAdminWithoutAccess(bindings.db, row, alertFor(config), now).catch(() =>
+            logEvent('warn', 'detection_failed', { detection: 'admin_no_access' }),
+          ),
+        );
+      }
+      return deny(403, rule);
+    }
 
-    if (!ALLOWED_METHODS.has(request.method)) return deny(405, 'method');
+    if (!ALLOWED_METHODS.has(request.method)) return deny(405, 'method', auth.email);
     if (!SAFE_METHODS.has(request.method) && !checkCsrf(request, config.ADMIN_ORIGIN)) {
-      return deny(403, 'csrf');
+      return deny(403, 'csrf', auth.email);
     }
 
     // Pass the verified identity on; never trust a client-supplied value.
     const forwarded = new Request(request);
     forwarded.headers.set(ACTOR_HEADER, auth.email);
 
+    let answer: Response;
+    let rule = '';
     try {
-      return withSecurityHeaders(await app(forwarded, env, ctx), headerOpts);
+      const taken = takeRule(await app(forwarded, env, ctx));
+      rule = taken.rule;
+      answer = withSecurityHeaders(taken.response, headerOpts);
     } catch {
       logEvent('error', 'admin_unhandled_error', { method: request.method });
-      return withSecurityHeaders(errorResponse(500), headerOpts);
+      answer = withSecurityHeaders(errorResponse(500), headerOpts);
+      rule = 'error';
     }
+    if (bindings) {
+      // Detection (a): a new place is checked before this request is logged,
+      // so the request doesn't count as having been seen already.
+      const row = requestRow(
+        request,
+        { worker: 'admin', status: answer.status, identity: auth.email },
+        now,
+      );
+      ctx.waitUntil(
+        checkAdminPlace(bindings.db, row, alertFor(config), now)
+          .catch(() => logEvent('warn', 'detection_failed', { detection: 'admin_new_place' }))
+          .then(() =>
+            logRequest(
+              bindings,
+              request,
+              { worker: 'admin', status: answer.status, rule, identity: auth.email },
+              now,
+            ),
+          ),
+      );
+    }
+    return answer;
   };
 }

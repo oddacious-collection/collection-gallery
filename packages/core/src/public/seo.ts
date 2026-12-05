@@ -107,6 +107,29 @@ export function robotsTxt(production: boolean, sitemapUrl: string): string {
   return lines.join('\n');
 }
 
+/**
+ * When security.txt stops being valid (SEC-15, RFC 9116: at most a year
+ * ahead). Renewed once a year (PROGRESS, Recurring maintenance); a unit test
+ * fails once it is less than 30 days away, so it can't lapse unnoticed.
+ */
+export const SECURITY_TXT_EXPIRES = '2027-12-01T00:00:00.000Z';
+
+/**
+ * `/.well-known/security.txt` (SEC-15, RFC 9116): how to report a security
+ * problem. The contact is the site's own contact form (the owner's address
+ * never appears); a `mailto:` contact can be added once a security@ address
+ * forwards to the owner.
+ */
+export function securityTxt(origin: string): string {
+  return [
+    `Contact: ${origin}/contact`,
+    `Expires: ${SECURITY_TXT_EXPIRES}`,
+    'Preferred-Languages: en',
+    `Canonical: ${origin}/.well-known/security.txt`,
+    '',
+  ].join('\n');
+}
+
 const XML_ESCAPES: Record<string, string> = {
   '&': '&amp;',
   '<': '&lt;',

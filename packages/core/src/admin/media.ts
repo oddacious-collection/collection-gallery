@@ -33,6 +33,7 @@ import {
 } from '../db/schema.ts';
 import { logEvent } from '../errors.ts';
 import { RANDOM_KEY_PATTERN, ULID_PATTERN, randomKey, ulid } from '../ids.ts';
+import { remakeCaptionsFile } from './captions.ts';
 import { DrawnWatermark, finalizeRemake, recordedWatermark } from './watermark.ts';
 import {
   MAX_BYTES,
@@ -1380,8 +1381,8 @@ export async function beginVideoRemake(
 ): Promise<{ uploadId: string; parts: VideoUploadPart[] }> {
   const db = drizzle(d1);
   const v = VideoRemakeBegin.parse(input);
+  // Photos in the trash too: they can still be restored (the rebuild of every public file).
   const row = await getMediaRow(db, mediaId);
-  if (row.deletedAt !== null) throw new DomainError('not_found');
   if (row.kind !== 'video') throw new DomainError('invalid', { reason: 'not_a_video' });
   if (
     Math.max(v.width, v.height) > VIDEO_MAX_LONG_EDGE ||
@@ -1435,9 +1436,10 @@ export async function beginVideoRemake(
 
 /**
  * Finishes a re-make of a photo or a video (D-100): completes a video's
- * file, checks every new file is stored by this upload, then in one batch
- * swaps the public file records (captions and the master are untouched), and
- * afterwards deletes the old public files.
+ * file, checks every new file is stored by this upload, makes the public
+ * captions again from the private file (if the video has captions), then in
+ * one batch swaps the public file records (the master and the private
+ * captions file are untouched), and afterwards deletes the old public files.
  */
 export async function finalizeRemakeUpload(
   d1: D1Database,
@@ -1470,6 +1472,7 @@ export async function finalizeRemakeUpload(
   if (missing.length > 0)
     throw new DomainError('conflict', { reasons: ['missing_files'], missing });
 
+  const captions = await remakeCaptionsFile(db, buckets, mediaId);
   const roles = ['video', 'poster', 'og'] as const;
   const old = await db
     .select({ key: mediaVariants.key })
@@ -1495,6 +1498,22 @@ export async function finalizeRemakeUpload(
         watermarkText: recorded,
       });
     }),
+    ...(captions
+      ? [
+          db
+            .delete(mediaVariants)
+            .where(and(eq(mediaVariants.mediaId, mediaId), eq(mediaVariants.role, 'captions'))),
+          db.insert(mediaVariants).values({
+            key: captions.key,
+            mediaId,
+            role: 'captions',
+            width: 0,
+            height: 0,
+            format: 'text/vtt',
+            bytes: captions.bytes,
+          }),
+        ]
+      : []),
     db.delete(mediaUploads).where(eq(mediaUploads.id, uploadId)),
     audit(
       db,
@@ -1502,10 +1521,11 @@ export async function finalizeRemakeUpload(
       actor,
       'media.remake',
       mediaId,
-      { watermark: text, files: heads.length },
+      { watermark: text, files: heads.length + (captions ? 1 : 0) },
       at,
     ),
   ]);
-  await Promise.allSettled(old.map((o) => buckets.MEDIA_PUBLIC.delete(o.key)));
-  return { mediaId, replaced: old.length };
+  const stale = [...old.map((o) => o.key), ...(captions?.old ?? [])];
+  await Promise.allSettled(stale.map((k) => buckets.MEDIA_PUBLIC.delete(k)));
+  return { mediaId, replaced: stale.length };
 }
