@@ -25,6 +25,41 @@ env:
   FORCE_COLOR: '0'
 
 jobs:
+  # D-127 (D-111 in CI): a change that touches only documentation that never
+  # ships (docs/ except docs/guide/, which is built into the admin's Help, and
+  # top-level *.md) skips the e2e job and the leak suite, and so the deploys
+  # after it: nothing deployable changed. Everything else still runs.
+  scope:
+    name: Change scope
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      docs_only: ${{ steps.files.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # A pull request is checked out as its merge commit and a push to main
+      # is one squashed commit, so HEAD^..HEAD is the whole change either way.
+      - name: Docs only?
+        id: files
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          changed="$(git diff --name-only HEAD^ HEAD)"
+          shipped="$(printf '%s\n' "${changed}" | grep -Ev '^(docs/|[^/]+\.md$)' || true)"
+          guide="$(printf '%s\n' "${changed}" | grep -E '^docs/guide/' || true)"
+          if [ "${EVENT}" != 'workflow_dispatch' ] && [ -n "${changed}" ] \
+            && [ -z "${shipped}" ] && [ -z "${guide}" ]; then
+            echo "docs_only=true" >> "${GITHUB_OUTPUT}"
+            echo "Docs only: e2e, the leak suite and the deploys are skipped (D-127)."
+          else
+            echo "docs_only=false" >> "${GITHUB_OUTPUT}"
+          fi
+
   checks:
     name: Lint, typecheck, unit tests, build
     runs-on: ubuntu-24.04
@@ -53,6 +88,11 @@ jobs:
 
   e2e:
     name: E2E (Chromium + WebKit, axe)
+    needs: [scope]
+    # Skipped for docs-only changes (D-127). GitHub counts a skipped required
+    # check as passed, and the deploys that need this job are skipped too.
+    # Fail-safe: if the scope job fails, its output is empty and e2e runs.
+    if: ${{ !cancelled() && needs.scope.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     # Usually ~5 minutes (three browsers ~10). A hang fails fast instead of
     # holding a runner for GitHub's 6-hour default (D-112).
