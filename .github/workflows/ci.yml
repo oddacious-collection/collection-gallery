@@ -54,6 +54,9 @@ jobs:
   e2e:
     name: E2E (Chromium + WebKit, axe)
     runs-on: ubuntu-24.04
+    # Usually ~5 minutes (three browsers ~10). A hang fails fast instead of
+    # holding a runner for GitHub's 6-hour default (D-112).
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:

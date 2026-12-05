@@ -19,7 +19,14 @@ const MEDIA_BASE = 'http://localhost:4323';
 const local = { kind: 'local' } as const;
 
 function startMediaHost(): ChildProcess {
-  return spawn(process.execPath, ['scripts/media-host.ts'], { cwd: ROOT, stdio: 'ignore' });
+  // Its own process group off Windows, as for the public server: stop()
+  // kills the group (-pid), and without one the kill missed and the run
+  // never exited on Linux CI.
+  return spawn(process.execPath, ['scripts/media-host.ts'], {
+    cwd: ROOT,
+    stdio: 'ignore',
+    detached: process.platform !== 'win32',
+  });
 }
 
 function startPublic(): ChildProcess {
