@@ -121,12 +121,9 @@ function authorOf(author: unknown): string | undefined {
       : author && typeof author === 'object' && 'name' in author
         ? String(author.name)
         : '';
-  // "Name <email> (url)": the name only. Any angle bracket left over (a
-  // malformed or nested "<…>") is dropped too, so no tag can survive.
-  const name = raw
-    .replace(/<[^>]*>|\([^)]*\)/g, '')
-    .replace(/[<>]/g, '')
-    .trim();
+  // "Name <email> (url)": the name only, i.e. the text before the first "<"
+  // or "(". Nothing is stripped out, so no part of a tag can be left behind.
+  const name = (raw.split(/[<(]/)[0] ?? '').trim();
   return name || undefined;
 }
 
