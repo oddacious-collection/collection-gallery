@@ -64,6 +64,9 @@ describe('values in canonical form (D-79)', () => {
     expect(ok(f('number'), '007')).toBe('7');
     expect(ok(f('number'), '-0.0')).toBe('0');
     expect(ok(f('number'), '-3.25')).toBe('-3.25');
+    expect(ok(f('number'), '5.0000000000')).toBe('5');
+    expect(ok(f('number'), '0.1000000000')).toBe('0.1');
+    expect(ok(f('number'), '10.05')).toBe('10.05');
     expect(parseFieldValue(f('number'), '1e5').ok).toBe(false);
     expect(parseFieldValue(f('number'), 'twelve').ok).toBe(false);
   });
