@@ -7,9 +7,9 @@ Decisions recorded there (§13 Decision log) are settled. Don't re-argue them. I
 
 ## Non-negotiable invariants
 
-1. **Private never leaks.** Admin-only fields, and items that are draft, private, wishlist or trashed, MUST be excluded **on the server**. They must never be sent to a public client and then hidden. That applies to HTML, JSON, search indexes, sitemaps, OG tags, embeds, random picks and media URLs. A dedicated "privacy-leak" test suite enforces this (TST-2), and it must pass before any deploy.
+1. **Private never leaks.** Admin-only fields, and items that are draft, private, wishlist or trashed, MUST be excluded **on the server**. They must never be sent to a public client and then hidden. That applies to HTML, JSON, search indexes, sitemaps, OG tags, embeds, random picks and media URLs. A dedicated "privacy-leak" test suite enforces this (TST-2). It must pass before every **production** deploy, at each milestone's end on staging, and before deploying any change to what the public site reads or shows (queries, search, feeds, sitemaps, OG tags, embeds, media). Text, styling, admin-only and docs changes don't need it (D-111).
 2. **Nothing is lost by accident.** Deletes are soft (trash, 30 days), edits keep revision history, and backups are versioned and stored with a second provider (§9).
-3. **Privacy by default.** The public and media hosts set no cookies, use no browser storage (localStorage, sessionStorage, IndexedDB) and load no third-party scripts. The single exception is Turnstile, on `/contact` only. Raw IP addresses are never stored.
+3. **Privacy by default.** The public and media hosts set no cookies, use no browser storage (localStorage, sessionStorage, IndexedDB) and load no third-party scripts. The single exception is Turnstile, on `/contact` only. Raw IP addresses are stored only in the security log (D-98, fixed retention), never in analytics or public data.
 4. **Secure by default.** Target OWASP ASVS Level 2 (§6). Never weaken CSP or security headers to make something work. Find another way, or ask.
 5. **Only the owner creates content.** Visitors can only view, like, and submit the permission-request form.
 6. **Cheap.** Stay within Cloudflare free tiers plus Workers Paid ($5/mo). Flag any feature that would push past that before building it.
@@ -42,6 +42,7 @@ Run from the repo root (Node 26, `npm ci` first).
 | `npm run lint` | ESLint (incl. the public/admin import boundary) + Prettier check |
 | `npm run typecheck` | `tsc` for core/scripts + `astro check` for both apps |
 | `npm run check:bundle` | After a build: public bundle has no admin code; no dev bypass or inline scripts shipped |
+| `npm run check:licenses` | Every npm package is permissive or MPL-2.0 (or a listed exception with its reason) |
 | `npm run db:generate` | Drizzle: generate a SQL migration from `packages/core/src/db/schema.ts` |
 | `npm run db:migrate:local` / `db:migrate:staging` | Apply D1 migrations locally / to staging |
 | `npm run deploy:staging` | Deploy both built Workers to staging (CI does this on `main`) |

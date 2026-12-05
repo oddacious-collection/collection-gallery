@@ -1,0 +1,25 @@
+---
+/** One page of the owner's handbook (D-88). */
+import { renderMarkdown } from '@cg/core/public';
+import Admin from '../../layouts/Admin.astro';
+import { helpPage } from '../../lib/help.ts';
+
+const slug = String(Astro.params['page'] ?? '');
+const page = slug === 'index' ? null : helpPage(slug);
+if (!page) return new Response(null, { status: 404 });
+const html = renderMarkdown(page.body, { linkBase: `${Astro.url.origin}/help/` });
+---
+
+<Admin title={`${page.title} · Help · Admin`}>
+  <p>
+    <a href="/help">← Help</a>
+  </p>
+  <form class="help-search inline" method="get" action="/help" role="search">
+    <label class="visually-hidden" for="help-q">
+      Search the help
+    </label>
+    <input id="help-q" name="q" type="search" maxlength="100" placeholder="Search the help" />
+  </form>
+  <h1>{page.title}</h1>
+  <article class="card help" set:html={html} />
+</Admin>

@@ -1,0 +1,131 @@
+---
+/**
+ * One permission grant (ADM-17): edit it, withdraw it (D-99), and read the
+ * message it came from. Never deleted.
+ */
+import { env } from 'cloudflare:workers';
+import { DomainError, getGrant, grantPhotoChoices } from '@cg/core/admin';
+import Admin from '../../layouts/Admin.astro';
+import GrantForm from '../../components/GrantForm.astro';
+import { shortDateTime } from '../../lib/format.ts';
+
+const id = String(Astro.params['id']);
+let grant;
+try {
+  grant = await getGrant(env.DB, id);
+} catch (err) {
+  if (err instanceof DomainError && err.code === 'not_found') {
+    return new Response(null, { status: 404 });
+  }
+  throw err;
+}
+const choices = grant.itemId ? await grantPhotoChoices(env.DB, grant.itemId) : [];
+// Photos deleted for good stay in the record, shown by number only.
+const gone = grant.photos.filter((p) => p.mediaId === null).map((p) => p.n);
+const today = new Date().toISOString().slice(0, 10);
+---
+
+<Admin title={`Grant to ${grant.requesterName} · Admin`}>
+  <p>
+    <a href="/grants">← Grants</a>
+  </p>
+  <h1>Grant to {grant.requesterName}</h1>
+  <section
+    class={`card status-box ${grant.withdrawnOn ? '' : 'public'}`}
+    aria-labelledby="grant-state"
+  >
+    <h2 id="grant-state">
+      {grant.withdrawnOn ? `Withdrawn on ${grant.withdrawnOn}` : `Granted on ${grant.grantedOn}`}
+    </h2>
+    <p>
+      {grant.itemId ? (
+        <>
+          For <a href={`/items/${grant.itemId}`}>{grant.currentItemTitle}</a>
+        </>
+      ) : grant.itemTitle ? (
+        <>For "{grant.itemTitle}" (that item has since been deleted)</>
+      ) : (
+        'Not tied to an item'
+      )}
+      {grant.photos.length > 0 && <>: photo {grant.photos.map((p) => p.n).join(', ')}</>}.
+      {gone.length > 0 && (
+        <span class="hint"> Photo {gone.join(', ')} has since been deleted.</span>
+      )}
+    </p>
+    <p class="hint">
+      Recorded {shortDateTime(grant.createdAt)}
+      {grant.updatedAt && grant.updatedAt !== grant.createdAt && (
+        <>, changed {shortDateTime(grant.updatedAt)}</>
+      )}
+      .
+    </p>
+    {grant.withdrawnOn ? (
+      <>
+        {grant.withdrawnNote && <p class="message-text">{grant.withdrawnNote}</p>}
+        <div class="actions">
+          <button
+            type="button"
+            data-api={`/api/grants/${grant.id}/reinstate`}
+            data-confirm="Undo the withdrawal? Only if it was entered by mistake; the log keeps both."
+          >
+            Undo withdrawal
+          </button>
+        </div>
+      </>
+    ) : (
+      <details>
+        <summary>Withdraw permission</summary>
+        <form data-api={`/api/grants/${grant.id}/withdraw`} data-label="Withdraw">
+          <label for="w-on">Withdrawn on</label>
+          <input id="w-on" name="withdrawnOn" type="date" required value={today} />
+          <label for="w-note">Why (only you see this)</label>
+          <textarea id="w-note" name="note" rows="2" maxlength="5000" />
+          <p class="hint">
+            The grant and their details stay in the log, marked as withdrawn. Nothing is sent: tell
+            them yourself.
+          </p>
+          <p data-api-message role="status"></p>
+          <div class="actions">
+            <button type="submit" class="danger">
+              Withdraw
+            </button>
+          </div>
+        </form>
+      </details>
+    )}
+  </section>
+
+  <GrantForm
+    api={`/api/grants/${grant.id}`}
+    method="PATCH"
+    then="reload"
+    values={{
+      requesterName: grant.requesterName,
+      requesterEmail: grant.requesterEmail,
+      intendedUse: grant.intendedUse,
+      whereUsed: grant.whereUsed,
+      creditLine: grant.creditLine,
+      grantedOn: grant.grantedOn,
+      terms: grant.terms,
+      notes: grant.notes,
+      mediaIds: grant.photos.flatMap((p) => (p.mediaId ? [p.mediaId] : [])),
+    }}
+    photos={choices}
+    submit="Save the grant"
+  />
+
+  {grant.messages.length > 0 && (
+    <section class="card" aria-labelledby="grant-msgs">
+      <h2 id="grant-msgs">The message it came from</h2>
+      {grant.messages.map((m) => (
+        <article>
+          <p class="hint">
+            {shortDateTime(m.receivedAt)} · {m.name}
+          </p>
+          <p class="message-text">{m.message}</p>
+        </article>
+      ))}
+      <p class="hint">Kept with the grant: it isn't deleted after 180 days like other messages.</p>
+    </section>
+  )}
+</Admin>

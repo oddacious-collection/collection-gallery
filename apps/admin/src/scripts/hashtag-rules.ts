@@ -18,6 +18,7 @@ if (button && message) {
       let cursor: string | null = null;
       let seen = 0;
       let changed = 0;
+      let failed = 0;
       try {
         do {
           const res = await fetch('/api/hashtag-rules/apply', {
@@ -38,14 +39,20 @@ if (button && message) {
           const data = (await res.json()) as {
             processed: number;
             changed: number;
+            failed: number;
             nextCursor: string | null;
           };
           seen += data.processed;
           changed += data.changed;
+          failed += data.failed;
           cursor = data.nextCursor;
           say(`Working… ${seen} drafts checked, ${changed} updated.`);
         } while (cursor);
-        say(`Done: ${seen} drafts checked, ${changed} updated.`);
+        say(
+          failed
+            ? `Done: ${seen} drafts checked, ${changed} updated. ${failed} already had 50 categories or tags and were left as they are.`
+            : `Done: ${seen} drafts checked, ${changed} updated.`,
+        );
       } catch {
         say('Network error. Run it again: it only ever adds what is missing.', false);
       } finally {

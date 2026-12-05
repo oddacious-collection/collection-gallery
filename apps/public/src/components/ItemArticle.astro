@@ -10,7 +10,7 @@
  */
 import { renderMarkdown, type ListContext, type PublicItemDetail } from '@cg/core/public';
 import { itemHref } from '../lib/context.ts';
-import { formatDate } from '../lib/site.ts';
+import { formatDate, siteInfo } from '../lib/site.ts';
 import Photo from './Photo.astro';
 import VideoSlide from './VideoSlide.astro';
 
@@ -22,13 +22,31 @@ interface Props {
   eager?: boolean;
 }
 const { item, context, headingLevel, eager = false } = Astro.props;
+const { owner, contactOpen } = await siteInfo();
+// RGT-03: "Photo © {year} {owner}", the year the item was first posted.
+const creditYear = (item.postedAt ?? new Date().toISOString()).slice(0, 4);
 const Heading = headingLevel === 1 ? 'h1' : 'h2';
 const headingId = `t-${item.slug}`;
 const many = item.media.length > 1;
 const hasVideo = item.media.some((m) => m.video !== null);
 const kindOf = (m: (typeof item.media)[number]) => (m.video ? 'Video' : 'Photo');
 const viewHref = (i: number) => `/item/${encodeURIComponent(item.slug)}/photo/${i + 1}`;
+// D-102: "Ask to use this photo" names the photo showing (scripts/feed.ts
+// keeps it in step with the carousel; without JavaScript, the first). The
+// form shows all the item's photos to tick, so any can still be chosen.
+const askHref = (n: number) => `/contact?item=${encodeURIComponent(item.slug)}&photo=${n}`;
+const askText = (i: number) => `Ask to use this ${item.media[i]?.video ? 'video' : 'photo'}`;
 const SIZES = '(min-width: 46rem) 44rem, 100vw';
+/** A link field shown as its host and path, without "https://" (the href stays whole). */
+const linkText = (url: string) => {
+  try {
+    const u = new URL(url);
+    const text = u.host + (u.pathname === '/' ? '' : u.pathname);
+    return text.length > 60 ? `${text.slice(0, 57)}…` : text;
+  } catch {
+    return url;
+  }
+};
 ---
 
 <article
@@ -50,6 +68,7 @@ const SIZES = '(min-width: 46rem) 44rem, 100vw';
           <li
             class="slide"
             aria-label={many ? `${kindOf(img)} ${i + 1} of ${item.media.length}` : undefined}
+            data-kind={img.video ? 'video' : 'photo'}
           >
             {img.video ? (
               <VideoSlide
@@ -107,6 +126,29 @@ const SIZES = '(min-width: 46rem) 44rem, 100vw';
     {item.description && (
       <div class="prose" set:html={renderMarkdown(item.description, { headingBase: 3 })} />
     )}
+    {item.fields.length > 0 && (
+      <dl class="item-fields">
+        {item.fields.map((f) => (
+          <>
+            <dt>{f.label}</dt>
+            <dd class={f.type === 'long_text' ? 'long' : undefined}>
+              {f.type === 'bool'
+                ? f.values.map((v) => (v === '1' ? 'Yes' : 'No')).join(', ')
+                : f.type === 'url'
+                  ? f.values.map((v, i) => (
+                      <>
+                        {i > 0 && ', '}
+                        <a href={v} rel="nofollow noopener noreferrer">
+                          {linkText(v)}
+                        </a>
+                      </>
+                    ))
+                  : f.values.join(', ')}
+            </dd>
+          </>
+        ))}
+      </dl>
+    )}
     {item.categories.length > 0 && (
       <ul class="item-cats" aria-label="Categories">
         {item.categories.map((c) => (
@@ -130,5 +172,35 @@ const SIZES = '(min-width: 46rem) 44rem, 100vw';
         ))}
       </ul>
     )}
+    {item.media.length > 0 && (
+      <p class="item-license">
+        {item.media.length > 1 ? 'Photos' : 'Photo'} © {creditYear} {owner} ·{' '}
+        {item.license.url ? (
+          <a rel="license" href={item.license.url}>
+            {item.license.label}
+          </a>
+        ) : (
+          item.license.label
+        )}
+        {contactOpen && (
+          <>
+            {' · '}
+            <a href={askHref(1)} data-ask-link>
+              {askText(0)}
+            </a>
+          </>
+        )}
+      </p>
+    )}
+    <p class="item-like">
+      <!-- ANL-03: shown and wired by scripts/likes.ts; its state comes from the server. -->
+      <button type="button" class="like-button" data-like={item.slug} aria-pressed="false" hidden>
+        <!-- The button's flex gap spaces these; no text spaces needed. -->
+        <span class="like-heart" aria-hidden="true"></span>
+        <span>Like</span>
+        <span class="like-count" data-like-count hidden></span>
+      </button>
+      <span class="hint" data-like-status role="status"></span>
+    </p>
   </div>
 </article>

@@ -23,6 +23,7 @@ import {
   bucketId,
   hideFile,
   listFileNames,
+  retryPolicy,
   uploadFile,
   uploadFileStream,
   type B2Session,
@@ -77,11 +78,28 @@ export interface BackupReport {
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const month = (d: Date) => d.toISOString().slice(0, 7);
 
+/**
+ * One page of an R2 listing, tried again on any error. R2 can answer
+ * "list: We encountered an internal error. Please try again. (10001)", which
+ * failed one staging run on 2026-12-01. Listing only reads, so retrying is
+ * always safe; the waits follow the B2 retry policy (1 s, 2 s, 4 s).
+ */
+async function listPage(bucket: R2Bucket, cursor: string | undefined): Promise<R2Objects> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await bucket.list({ limit: 1000, ...(cursor ? { cursor } : {}) });
+    } catch (err) {
+      if (attempt >= retryPolicy.attempts) throw err;
+      await new Promise((r) => setTimeout(r, retryPolicy.baseDelayMs * 2 ** (attempt - 1)));
+    }
+  }
+}
+
 async function r2Keys(bucket: R2Bucket): Promise<Map<string, R2Object>> {
   const out = new Map<string, R2Object>();
   let cursor: string | undefined;
   do {
-    const page = await bucket.list({ limit: 1000, ...(cursor ? { cursor } : {}) });
+    const page = await listPage(bucket, cursor);
     for (const o of page.objects) out.set(o.key, o);
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);

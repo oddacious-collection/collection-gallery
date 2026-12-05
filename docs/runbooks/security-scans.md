@@ -13,7 +13,7 @@ What runs, where the results go, and what to do with a finding.
 | Dependabot                          | Mondays                                                    | Newer npm packages and Action pins (7-day wait, D-58); known-vulnerable versions        | Pull requests and Security tab â†’ Dependabot                       |
 | Heartbeat (`heartbeat.yml`)         | Mondays 09:07 UTC                                          | Every scheduled workflow above (and the backup checks) is switched on and ran recently  | The run fails if one is paused or overdue                         |
 
-GitHub emails the owner when a scheduled run fails. GitHub pauses scheduled workflows after 60 days without repository activity; the heartbeat switches them back on each week and reports a pause, so a quiet repository doesn't quietly stop checking.
+GitHub emails the owner when a scheduled run fails. GitHub pauses scheduled workflows after 60 days without repository activity; the heartbeat reports a pause each week (it never switches a workflow back on itself, D-112), so a quiet repository doesn't quietly stop checking.
 
 ## The SBOM
 
@@ -24,4 +24,4 @@ Every staging deploy keeps a CycloneDX SBOM with its run for 90 days: Actions â†
 1. **Dependency (OSV or Dependabot):** if a fixed version exists, update it (Dependabot usually opens the PR; it waits 7 days after a release, D-58). If it doesn't affect the site, add it to `osv-scanner.toml` with the exact reason and an `effectiveUntil` date at most 3 months away, so it gets re-checked. Never ignore without a reason.
 2. **CodeQL:** fix the code. Dismiss only a proven false positive, with the reason in the dismissal.
 3. **ZAP:** a new FAIL usually means a header or page change; fix it rather than loosening `.zap/rules.tsv` (INV-4).
-4. **Heartbeat:** open the named workflow in the Actions tab. If it was paused, the heartbeat has already switched it back on; run it once by hand (Run workflow) to catch up.
+4. **Heartbeat:** open the named workflow in the Actions tab. If it was paused, press **Enable workflow**, then run it once by hand (Run workflow) to catch up.

@@ -2,6 +2,7 @@
   "name": "collection-gallery",
   "version": "0.0.0",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "workspaces": [
     "packages/*",
@@ -15,9 +16,9 @@
     "dev:public": "npm run dev -w @cg/public",
     "dev:admin": "npm run dev -w @cg/admin",
     "build": "npm run build -w @cg/public && npm run build -w @cg/admin",
-    "lint": "eslint . && prettier --check .",
+    "lint": "eslint . && prettier --check . && node scripts/check-help.ts && node scripts/check-template-spaces.ts",
     "format": "prettier --write .",
-    "typecheck": "tsc -p packages/core --noEmit && npm run typecheck -w @cg/public && npm run typecheck -w @cg/admin && npm run typecheck -w @cg/backup && tsc -p tsconfig.tools.json --noEmit",
+    "typecheck": "tsc -p packages/core --noEmit && npm run typecheck -w @cg/public && npm run typecheck -w @cg/admin && npm run typecheck -w @cg/backup && npm run typecheck -w @cg/mail && tsc -p tsconfig.tools.json --noEmit",
     "test": "npm run test -w @cg/core",
     "test:e2e": "playwright test",
     "check:bundle": "node scripts/check-public-bundle.ts",
@@ -26,9 +27,11 @@
     "db:seed:local": "node scripts/seed-local.ts",
     "leak:local": "node scripts/leak-local.ts",
     "leak:staging": "node scripts/leak-staging.ts",
+    "check:no-ip": "node scripts/check-no-ip.ts",
     "sbom": "node scripts/sbom.ts",
+    "check:licenses": "node scripts/check-licenses.ts",
     "db:migrate:staging": "npm run db:migrate:staging -w @cg/admin",
-    "deploy:staging": "npm run deploy:staging -w @cg/public && npm run deploy:staging -w @cg/admin && npm run deploy:staging -w @cg/backup",
+    "deploy:staging": "npm run deploy:staging -w @cg/public && npm run deploy:staging -w @cg/admin && npm run deploy:staging -w @cg/backup && npm run deploy:staging -w @cg/mail",
     "smoke:staging": "node scripts/smoke-staging.ts",
     "backup:verify": "node scripts/backup-verify.ts",
     "restore:drill": "node scripts/restore-drill.ts",
@@ -48,5 +51,9 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.73.0",
     "wrangler": "4.162.0"
+  },
+  "overrides": {
+    "ws": "8.23.0",
+    "cross-spawn": "7.1.2"
   }
 }

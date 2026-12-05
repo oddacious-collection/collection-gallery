@@ -1,4 +1,7 @@
 ---
+import { env } from 'cloudflare:workers';
+import { watermarkFor } from '@cg/core/admin';
+import { watermarkDefaults } from '../lib/watermark.ts';
 /**
  * Import from Instagram (IMP-01 to 05, D-62, D-70). Everything happens in
  * this browser: the export zip and the import plan are read here, each post
@@ -7,12 +10,19 @@
  * nothing is ever imported twice.
  */
 import Admin from '../layouts/Admin.astro';
+// New items inherit Settings' watermark (D-100).
+const watermark = (await watermarkFor(env.DB, null, watermarkDefaults())) ?? '';
 ---
 
 <Admin title="Import from Instagram · Admin">
   <h1>Import from Instagram</h1>
 
-  <section class="card import" data-import aria-labelledby="import-files-h">
+  <section
+    class="card import"
+    data-import
+    data-watermark={watermark}
+    aria-labelledby="import-files-h"
+  >
     <h2 id="import-files-h">1. Choose the files</h2>
     <p class="hint">
       Use a computer: about 450 posts take roughly an hour. Keep this tab open; the screen stays
@@ -64,7 +74,7 @@ import Admin from '../layouts/Admin.astro';
   </section>
 
   <p class="hint">
-    Have your own list? Items can also be added and edited in bulk from a spreadsheet:
+    Have your own list? Items can also be added and edited in bulk from a spreadsheet:{' '}
     <a href="/items/sheet">Spreadsheet</a>.
   </p>
 </Admin>

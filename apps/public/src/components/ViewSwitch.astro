@@ -1,16 +1,22 @@
 ---
 /**
- * Grid | Feed switch for a list (PUB-02, owner feedback 2026-11-24). The
+ * Feed | Grid | List | Masonry switch for a list (PUB-02, D-81). The
  * choice lives in the URL (?view=), so links keep it and nothing is stored
  * (PRV-01). Switching starts the list from the top.
  */
-import type { ListView } from '../lib/context.ts';
+import { LIST_VIEWS, type ListView } from '../lib/context.ts';
 
 interface Props {
   view: ListView;
   defaultView: ListView;
 }
 const { view, defaultView } = Astro.props;
+const LABEL: Record<ListView, string> = {
+  feed: 'Feed',
+  grid: 'Grid',
+  list: 'List',
+  masonry: 'Masonry',
+};
 const href = (v: ListView) => {
   const url = new URL(Astro.url);
   url.searchParams.delete('page');
@@ -21,10 +27,9 @@ const href = (v: ListView) => {
 ---
 
 <nav class="view-switch" aria-label="View">
-  <a href={href('feed')} aria-current={view === 'feed' ? 'page' : undefined}>
-    Feed
-  </a>
-  <a href={href('grid')} aria-current={view === 'grid' ? 'page' : undefined}>
-    Grid
-  </a>
+  {LIST_VIEWS.map((v) => (
+    <a href={href(v)} aria-current={view === v ? 'page' : undefined}>
+      {LABEL[v]}
+    </a>
+  ))}
 </nav>

@@ -7,6 +7,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      all_browsers:
+        description: 'E2E in all three browsers (milestone end, behaviour changes; D-111)'
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -36,6 +41,8 @@ jobs:
       - run: npm ci
       - name: Dependency audit (fails on high/critical)
         run: npm audit --audit-level=high
+      - name: Licence check (permissive or MPL-2.0 only)
+        run: npm run check:licenses
       - run: npm run lint
       - run: npm run typecheck
       - name: Unit tests (Workers runtime)
@@ -58,11 +65,25 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium webkit
+      # D-111/D-112: every run tests WebKit (closest to the owner's iPhone);
+      # all three browsers only when asked for (Run workflow, all_browsers).
+      - name: Choose browsers
+        id: browsers
+        env:
+          ALL: ${{ inputs.all_browsers == true }}
+        run: |
+          if [ "${ALL}" = "true" ]; then
+            echo "install=chromium webkit" >> "${GITHUB_OUTPUT}"
+            echo "projects=" >> "${GITHUB_OUTPUT}"
+          else
+            echo "install=webkit" >> "${GITHUB_OUTPUT}"
+            echo "projects=--project=webkit" >> "${GITHUB_OUTPUT}"
+          fi
+      - run: npx playwright install --with-deps ${{ steps.browsers.outputs.install }}
       - run: npm run build
       - run: npm run db:migrate:local
       - run: npm run db:seed:local
-      - run: npm run test:e2e
+      - run: npm run test:e2e -- ${{ steps.browsers.outputs.projects }}
         env:
           CI: 'true'
       # TST-02 deploy gate: no private data on any public surface, before
@@ -106,6 +127,8 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
+    outputs:
+      public: ${{ steps.scope.outputs.public }}
     # The Cloudflare API token is NOT set job-wide: only the two steps that
     # talk to Cloudflare get it, so `npm ci` and the build (third-party code)
     # never see it.
@@ -131,6 +154,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      # D-111/D-112: the staging leak crawl and the ZAP baseline run only when
+      # this (squash-merged) commit touches what the public site reads or
+      # shows; they also run weekly (ZAP) and at each milestone's end.
+      - name: Does this change touch the public site?
+        id: scope
+        run: |
+          set -euo pipefail
+          # Admin-only and mail code in core can't change what the public sees.
+          if git diff --name-only HEAD^ HEAD \
+            | grep -Ev '^packages/core/src/(admin|mail)/' \
+            | grep -Eq '^(apps/public/|packages/core/|tests/leak/|scripts/leak-)'; then
+            echo "public=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "public=false" >> "${GITHUB_OUTPUT}"
+          fi
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
@@ -174,6 +213,7 @@ jobs:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
       - name: Privacy-leak suite on staging (TST-02)
+        if: steps.scope.outputs.public == 'true'
         run: npm run leak:staging
         env:
           STAGING_PUBLIC_URL: ${{ secrets.STAGING_PUBLIC_URL }}
@@ -186,6 +226,7 @@ jobs:
   zap-baseline:
     name: ZAP baseline scan (staging, SEC-16)
     needs: [deploy-staging]
+    if: needs.deploy-staging.outputs.public == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/zap-staging.yml

@@ -5,7 +5,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-import { crawl, type CrawlResult, type Forbidden } from './crawl.ts';
+import { crawl, pacingReport, type CrawlResult, type Forbidden } from './crawl.ts';
 import { phaseChecks, type Phase } from './config.ts';
 
 export const ROOT = path.join(import.meta.dirname, '../..');
@@ -118,14 +118,21 @@ export async function runPhase(
   base: string,
   facts: ReturnType<typeof privateFacts>,
   headers: Record<string, string> = {},
+  /**
+   * Must-404 paths already checked in an earlier phase. Only the two toggle
+   * items change between phases, so phase B re-checks every page but only the
+   * private files that are new since phase A (2026-12-01: halves the run).
+   */
+  alreadyChecked: ReadonlySet<string> = new Set(),
 ): Promise<CrawlResult> {
   const checks = phaseChecks(phase);
+  const newMust404 = facts.must404.filter((m) => !alreadyChecked.has(m.path));
 
   const result = await crawl({
     base,
     headers,
     forbidden: [...checks.forbidden, ...facts.forbidden],
-    must404: [...checks.must404, ...facts.must404],
+    must404: [...checks.must404, ...newMust404],
     must200: checks.must200,
     searches: checks.searches,
     log: (l) => console.log(`  ${l}`),
@@ -133,9 +140,14 @@ export async function runPhase(
   console.log(
     `Phase ${phase.toUpperCase()}: ${result.requests} requests (${result.pages} pages, ${result.files} files), ` +
       `${checks.forbidden.length + facts.forbidden.length} forbidden strings, ` +
-      `${checks.must404.length + facts.must404.length} must-404 URLs: ` +
+      `${checks.must404.length + newMust404.length} must-404 URLs` +
+      (alreadyChecked.size
+        ? ` (${facts.must404.length - newMust404.length} unchanged since the last phase)`
+        : '') +
+      ': ' +
       (result.failures.length === 0 ? 'no leaks.' : `${result.failures.length} FAILURES.`),
   );
+  console.log(`  So far: ${pacingReport()}.`);
   return result;
 }
 
@@ -155,6 +167,7 @@ export async function selfCheck(
     must404: [{ label: 'self-check page', path: '/item/leak-test-public-item' }],
     must200: [],
     searches: ['leak'],
+    shuffles: false,
     maxRequests: 60,
   });
   const ok =
@@ -163,5 +176,11 @@ export async function selfCheck(
   console.log(
     `Self-check: ${ok ? 'the crawler detects planted leaks.' : 'FAILED: a planted leak went unnoticed.'}`,
   );
+  // What it did see, to tell a broken crawler from a site that wasn't
+  // answering (2026-12-03: one failure right after a deploy, not repeatable).
+  if (!ok) {
+    console.log(`  ${result.requests} requests, ${result.pages} pages; findings:`);
+    for (const f of result.failures.slice(0, 10)) console.log(`  - ${f}`);
+  }
   return ok;
 }

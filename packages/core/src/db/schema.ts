@@ -51,7 +51,27 @@ export const PROVENANCE_TYPES = [
   'exhibited',
   'other',
 ] as const;
-export const ANALYTICS_METRICS = ['view', 'like'] as const;
+/**
+ * What `analytics_daily` counts (ANL-01–04, M6 step 3). view and like are per
+ * item, with country and region; visit is a page opened from another site,
+ * with that site's host; the rest are feature use, site-level (`detail` says
+ * which filter or sort).
+ */
+export const ANALYTICS_METRICS = [
+  'view',
+  'like',
+  'visit',
+  'surprise',
+  'another_surprise',
+  'slideshow',
+  'filter',
+  'sort',
+  'search',
+  'embed',
+  'ask_photo',
+  'photo_request',
+] as const;
+export const SECURITY_EVENT_KINDS = ['contact', 'search', 'shuffle', 'like'] as const;
 
 const inList = (column: AnySQLiteColumn, values: readonly string[]) =>
   sql`${column} IN (${sql.join(
@@ -79,6 +99,8 @@ export const items = sqliteTable(
     purchaseCurrency: text('purchase_currency'), // ADMIN
     purchaseDate: text('purchase_date'), // ADMIN
     openToParting: integer('open_to_parting', { mode: 'boolean' }).notNull().default(false), // ADMIN
+    /** D-87: the owner's private notes. ADMIN. */
+    notes: text('notes').notNull().default(''),
     /** D-42: the imported caption exactly as posted. ADMIN. */
     sourceCaption: text('source_caption'),
     /** D-42: JSON array of hashtag words offered as one-click tags. ADMIN. */
@@ -152,6 +174,13 @@ export const media = sqliteTable(
     width: integer('width').notNull(),
     height: integer('height').notNull(),
     durationS: real('duration_s'),
+    /**
+     * Videos: the poster frame's time in the master, in seconds (D-100), so the
+     * poster can be made again from a clean frame. Null for videos from before
+     * it was recorded: the importer's rule then applies (1 s, or half of a
+     * shorter clip). ADMIN.
+     */
+    posterTimeS: real('poster_time_s'),
     hasAudio: integer('has_audio', { mode: 'boolean' }).notNull().default(false),
     captionsKey: text('captions_key'), // media-private (MED-12, M4)
     altText: text('alt_text').notNull().default(''), // PUBLIC
@@ -194,6 +223,8 @@ export const mediaVariants = sqliteTable(
     format: text('format').notNull(), // MIME type, e.g. image/webp
     bytes: integer('bytes').notNull(),
     watermarked: integer('watermarked', { mode: 'boolean' }).notNull().default(false),
+    /** The watermark text drawn into this file (MED-06, D-100); null = none. */
+    watermarkText: text('watermark_text'),
   },
   (t) => [
     index('media_variants_media_idx').on(t.mediaId),
@@ -215,6 +246,8 @@ export const mediaUploads = sqliteTable(
     itemId: text('item_id').references(() => items.id, { onDelete: 'cascade' }),
     /** JSON: the planned files, each with its storage key (see admin/media.ts). */
     parts: text('parts').notNull(),
+    /** Set for a re-make (D-100): the media whose public files this upload replaces. */
+    replacesMediaId: text('replaces_media_id').references(() => media.id, { onDelete: 'cascade' }),
     createdAt: text('created_at').notNull(),
   },
   (t) => [index('media_uploads_created_idx').on(t.createdAt)],
@@ -339,9 +372,20 @@ export const tags = sqliteTable(
     name: text('name').notNull(),
     slug: text('slug').notNull(),
     createdAt: text('created_at').notNull(),
+    /** D-84: set = in the trash (30 days); its item links are kept for a restore. */
+    deletedAt: text('deleted_at'),
   },
   (t) => [uniqueIndex('tags_slug_unique').on(t.slug)],
 );
+
+/** D-84: a renamed or merged tag's old address, pointing at the tag that replaced it. */
+export const tagRedirects = sqliteTable('tag_redirects', {
+  oldSlug: text('old_slug').primaryKey(),
+  tagId: text('tag_id')
+    .notNull()
+    .references(() => tags.id, { onDelete: 'cascade' }),
+  createdAt: text('created_at').notNull(),
+});
 
 export const itemTags = sqliteTable(
   'item_tags',
@@ -388,27 +432,77 @@ export const hashtagRules = sqliteTable(
 
 // ------------------------------------------------------------------- custom fields (§4.4)
 
+/**
+ * D-79: a field is defined once and categories pick it (`category_fields`).
+ * `key` is its stable name in addresses (public filters) and the spreadsheet.
+ * D-78: a field that holds values is never deleted, only retired; the
+ * database enforces it (values RESTRICT the delete).
+ */
 export const fieldDefinitions = sqliteTable(
   'field_definitions',
   {
     id: text('id').primaryKey(),
-    categoryId: text('category_id')
-      .notNull()
-      .references(() => categories.id, { onDelete: 'cascade' }),
     key: text('key').notNull(),
     label: text('label').notNull(),
     type: text('type', { enum: FIELD_TYPES }).notNull(),
-    options: text('options'), // JSON array for `select`
+    options: text('options'), // JSON array of choices for `select`
     visibility: text('visibility', { enum: FIELD_VISIBILITIES }).notNull().default('admin'),
-    position: integer('position').notNull().default(0),
+    /** D-79: several values (text fields only), e.g. a book's authors. */
+    multiple: integer('multiple', { mode: 'boolean' }).notNull().default(false),
+    /** D-78: retired fields keep their values and are never shown publicly. */
+    retiredAt: text('retired_at'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
   },
   (t) => [
-    uniqueIndex('field_definitions_category_key_unique').on(t.categoryId, t.key),
+    uniqueIndex('field_definitions_key_unique').on(t.key),
     check('field_definitions_type_check', inList(t.type, FIELD_TYPES)),
     check('field_definitions_visibility_check', inList(t.visibility, FIELD_VISIBILITIES)),
+    check('field_definitions_multiple_check', sql`${t.multiple} = 0 OR ${t.type} = 'text'`),
   ],
 );
 
+/** D-79: the fields a category picks, in its order; subcategories inherit them (CNT-04). */
+export const categoryFields = sqliteTable(
+  'category_fields',
+  {
+    categoryId: text('category_id')
+      .notNull()
+      .references(() => categories.id, { onDelete: 'cascade' }),
+    fieldId: text('field_id')
+      .notNull()
+      .references(() => fieldDefinitions.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.categoryId, t.fieldId] }),
+    index('category_fields_field_idx').on(t.fieldId),
+  ],
+);
+
+/**
+ * Tags a category suggests for its items and its subcategories' items
+ * (D-91): one-click buttons in the item editor, never applied on their own.
+ * Stored by name like hashtag rules, so a suggestion needs no tag row until
+ * it is first used; renames and combines update it. Admin-only.
+ */
+export const categoryTagSuggestions = sqliteTable(
+  'category_tag_suggestions',
+  {
+    categoryId: text('category_id')
+      .notNull()
+      .references(() => categories.id, { onDelete: 'cascade' }),
+    tagName: text('tag_name').notNull(),
+    position: integer('position').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.categoryId, t.tagName] })],
+);
+
+/**
+ * One row per value; a single-value field uses position 0 only. Values are
+ * stored as text in a canonical form: numbers as plain decimals, dates as
+ * YYYY, YYYY-MM or YYYY-MM-DD, yes/no as 1 or 0.
+ */
 export const itemFieldValues = sqliteTable(
   'item_field_values',
   {
@@ -417,10 +511,14 @@ export const itemFieldValues = sqliteTable(
       .references(() => items.id, { onDelete: 'cascade' }),
     fieldId: text('field_id')
       .notNull()
-      .references(() => fieldDefinitions.id, { onDelete: 'cascade' }),
+      .references(() => fieldDefinitions.id, { onDelete: 'restrict' }),
+    position: integer('position').notNull().default(0),
     value: text('value').notNull(),
   },
-  (t) => [primaryKey({ columns: [t.itemId, t.fieldId] })],
+  (t) => [
+    primaryKey({ columns: [t.itemId, t.fieldId, t.position] }),
+    index('item_field_values_field_idx').on(t.fieldId, t.value),
+  ],
 );
 
 // ------------------------------------------------------------------- collector records (§4.5, ADMIN)
@@ -499,8 +597,38 @@ export const permissionGrants = sqliteTable(
     terms: text('terms').notNull().default(''),
     notes: text('notes').notNull().default(''),
     createdAt: text('created_at').notNull(),
+    /** M6 (ADM-17, D-106): where the photos will appear (kept with the grant). */
+    whereUsed: text('where_used').notNull().default(''),
+    /** The item's title when granted, so the record still reads if the item goes. */
+    itemTitle: text('item_title').notNull().default(''),
+    /** D-99: permission can be withdrawn; the grant stays, marked, with a note. */
+    withdrawnOn: text('withdrawn_on'),
+    withdrawnNote: text('withdrawn_note').notNull().default(''),
+    updatedAt: text('updated_at').notNull().default(''),
   },
   (t) => [index('permission_grants_item_idx').on(t.itemId)],
+);
+
+/**
+ * The photos (or videos) a grant covers (M6, ADM-17; requests can name
+ * several since D-102), with the number the requester saw. A photo deleted
+ * for good leaves its number (media_id becomes null), so the grant still
+ * says what was granted.
+ */
+export const permissionGrantMedia = sqliteTable(
+  'permission_grant_media',
+  {
+    id: text('id').primaryKey(),
+    grantId: text('grant_id')
+      .notNull()
+      .references(() => permissionGrants.id, { onDelete: 'cascade' }),
+    mediaId: text('media_id').references(() => media.id, { onDelete: 'set null' }),
+    photoNo: integer('photo_no').notNull(),
+  },
+  (t) => [
+    index('permission_grant_media_grant_idx').on(t.grantId),
+    index('permission_grant_media_media_idx').on(t.mediaId),
+  ],
 );
 
 /** Inbound contact-form submissions (§5.7, M5). Auto-deleted after 180 days unless linked. */
@@ -511,14 +639,134 @@ export const permissionRequests = sqliteTable(
     receivedAt: text('received_at').notNull(),
     name: text('name').notNull(),
     email: text('email').notNull(),
+    /** What the visitor chose (D-102): a general message, or asking to use photos. */
+    about: text('about', { enum: ['message', 'photo'] })
+      .notNull()
+      .default('message'),
     itemId: text('item_id').references(() => items.id, { onDelete: 'set null' }),
     intendedUse: text('intended_use').notNull().default(''),
     whereUsed: text('where_used').notNull().default(''),
     creditLine: text('credit_line').notNull().default(''),
     message: text('message').notNull().default(''),
     grantId: text('grant_id').references(() => permissionGrants.id, { onDelete: 'set null' }),
+    /**
+     * The newest message either way in the conversation (D-96, M6 step 8):
+     * the 180-day clean-up counts from here, so an ongoing conversation
+     * isn't deleted under the owner.
+     */
+    lastActivityAt: text('last_activity_at').notNull().default(''),
+    /** Set when the owner closes the conversation: its reply addresses stop working. */
+    closedAt: text('closed_at'),
   },
-  (t) => [index('permission_requests_received_idx').on(t.receivedAt)],
+  (t) => [
+    index('permission_requests_received_idx').on(t.receivedAt),
+    index('permission_requests_activity_idx').on(t.lastActivityAt),
+    check('permission_requests_about_check', sql`${t.about} IN ('message', 'photo')`),
+  ],
+);
+
+/**
+ * The exact photos (or videos) a permission request is about (D-102), with
+ * the number the visitor saw ("photo 2"). Removed with the request, or when
+ * the photo itself is finally deleted.
+ */
+export const permissionRequestMedia = sqliteTable(
+  'permission_request_media',
+  {
+    requestId: text('request_id')
+      .notNull()
+      .references(() => permissionRequests.id, { onDelete: 'cascade' }),
+    mediaId: text('media_id')
+      .notNull()
+      .references(() => media.id, { onDelete: 'cascade' }),
+    photoNo: integer('photo_no').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.requestId, t.mediaId] }),
+    index('permission_request_media_media_idx').on(t.mediaId),
+  ],
+);
+
+/**
+ * The conversation after a contact message (D-96, M6 step 8): the owner's
+ * replies, sent from the site's address, and the visitor's answers, filed by
+ * the mail Worker. Admin-only. Each reply the owner sends carries its own
+ * reply address `reply+<token>@`; only a SHA-256 of the token is stored, so
+ * the database alone can't be used to write into a conversation. Deleted
+ * with its message.
+ */
+export const messageReplies = sqliteTable(
+  'message_replies',
+  {
+    id: text('id').primaryKey(),
+    requestId: text('request_id')
+      .notNull()
+      .references(() => permissionRequests.id, { onDelete: 'cascade' }),
+    direction: text('direction', { enum: ['out', 'in'] }).notNull(),
+    at: text('at').notNull(),
+    /** Plain text only: the owner's words, or the visitor's email as text. */
+    body: text('body').notNull(),
+    /** Outgoing: SHA-256 (hex) of this reply's address token. */
+    tokenHash: text('token_hash'),
+    /** Incoming: the email's Message-ID, so the next reply threads under it. */
+    messageId: text('message_id').notNull().default(''),
+    /** Incoming: how many attachments were dropped. */
+    droppedAttachments: integer('dropped_attachments').notNull().default(0),
+  },
+  (t) => [
+    index('message_replies_request_idx').on(t.requestId, t.at),
+    uniqueIndex('message_replies_token_idx').on(t.tokenHash),
+    check('message_replies_direction_check', sql`${t.direction} IN ('out', 'in')`),
+  ],
+);
+
+/**
+ * Security events (D-98's 12-month tier; the contact form's part brought
+ * forward by D-103): who tried what, and what happened. Holds IP addresses,
+ * so it is admin-only, never shown publicly, never joined to analytics,
+ * left out of the off-site backups (backup/export.ts) and deleted after
+ * SECURITY_RETENTION_DAYS by the daily job.
+ *
+ * `visitor` is who the rate limits count: the IP address, or an IPv6
+ * address's /64 network. The contact back-off reads its counts from the
+ * `sent` and `lifted` events here: there is no second store of visitors.
+ */
+export const securityEvents = sqliteTable(
+  'security_events',
+  {
+    id: text('id').primaryKey(),
+    at: text('at').notNull(),
+    /** contact: the contact form (D-103); search, shuffle, like: the escalating limits (D-105). */
+    kind: text('kind', { enum: SECURITY_EVENT_KINDS }).notNull(),
+    /** sent: accepted; refused: turned away (see reason); lifted: the owner lifted a limit. */
+    result: text('result', { enum: ['sent', 'refused', 'lifted'] }).notNull(),
+    /** For refusals: wait, burst, robot, trap, too_fast, expired, daily; tier1–tier3 for the escalating limits. For sent: emailed or not_emailed. */
+    reason: text('reason').notNull().default(''),
+    /** For a wait or a block: when it ends. */
+    until: text('until'),
+    visitor: text('visitor').notNull(),
+    ip: text('ip').notNull(),
+    country: text('country').notNull().default(''),
+    asn: integer('asn'),
+    asOrg: text('as_org').notNull().default(''),
+    userAgent: text('user_agent').notNull().default(''),
+    rayId: text('ray_id').notNull().default(''),
+    /** What the visitor typed (for "who"); empty when the form couldn't be read. */
+    name: text('name').notNull().default(''),
+    email: text('email').notNull().default(''),
+    /** The message it became, while that message exists. */
+    requestId: text('request_id').references(() => permissionRequests.id, {
+      onDelete: 'set null',
+    }),
+    /** Who did it, for owner actions (lifted). */
+    actor: text('actor').notNull().default(''),
+  },
+  (t) => [
+    index('security_events_at_idx').on(t.at),
+    index('security_events_visitor_idx').on(t.kind, t.visitor, t.at),
+    check('security_events_kind_check', inList(t.kind, SECURITY_EVENT_KINDS)),
+    check('security_events_result_check', sql`${t.result} IN ('sent', 'refused', 'lifted')`),
+  ],
 );
 
 // ------------------------------------------------------------------- system (§4.6)
@@ -553,13 +801,19 @@ export const auditLog = sqliteTable(
   ],
 );
 
-/** Daily aggregates (ANL-01..04, M6). `item_id` '' = site-level. No IPs, ever. */
+/**
+ * Daily aggregates (ANL-01..04, M6). `item_id` '' = site-level. No IPs and no
+ * visitor identifiers, ever: only counts by day, item, metric, country,
+ * region and referring host. Kept indefinitely, in backups.
+ */
 export const analyticsDaily = sqliteTable(
   'analytics_daily',
   {
     date: text('date').notNull(),
     itemId: text('item_id').notNull().default(''),
     metric: text('metric', { enum: ANALYTICS_METRICS }).notNull(),
+    /** Which filter (category, tag, date, field) or sort; '' otherwise. */
+    detail: text('detail').notNull().default(''),
     country: text('country').notNull().default(''),
     region: text('region').notNull().default(''),
     referrerHost: text('referrer_host').notNull().default(''),
@@ -567,13 +821,54 @@ export const analyticsDaily = sqliteTable(
   },
   (t) => [
     primaryKey({
-      columns: [t.date, t.itemId, t.metric, t.country, t.region, t.referrerHost],
+      columns: [t.date, t.itemId, t.metric, t.detail, t.country, t.region, t.referrerHost],
     }),
+    index('analytics_daily_metric_idx').on(t.metric, t.date),
     check('analytics_daily_metric_check', inList(t.metric, ANALYTICS_METRICS)),
   ],
 );
 
-/** Like de-duplication (ANL-03, M6): daily-rotated HMACs only, purged after 48 h. */
+/**
+ * Searches that found nothing, per day (D-106): words visitors typed, so
+ * admin-only, capped per day, deleted after 90 days, never exported.
+ */
+export const searchMisses = sqliteTable(
+  'search_misses',
+  {
+    date: text('date').notNull(),
+    term: text('term').notNull(),
+    count: integer('count').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.date, t.term] })],
+);
+
+/**
+ * Addresses on the public site that answered "not found", per day (D-106):
+ * the path only (never the query), admin-only, capped per day, deleted after
+ * 90 days, never exported.
+ */
+export const notFoundPaths = sqliteTable(
+  'not_found_paths',
+  {
+    date: text('date').notNull(),
+    path: text('path').notNull(),
+    count: integer('count').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.date, t.path] })],
+);
+
+/**
+ * The day's random like secret (ANL-03, M6 step 4): made on the day's first
+ * like, deleted with its hashes after 48 h. Never exported or backed up, so
+ * old hashes can never be tested against addresses (public/likes.ts).
+ */
+export const likeSecrets = sqliteTable('like_secrets', {
+  date: text('date').primaryKey(),
+  /** 32 random bytes, base64. */
+  secret: text('secret').notNull(),
+});
+
+/** Like de-duplication (ANL-03, M6): daily-rotated HMACs only, purged after 48 h, never exported. */
 export const likeDedupe = sqliteTable(
   'like_dedupe',
   {
@@ -583,6 +878,18 @@ export const likeDedupe = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.date, t.itemId, t.hash] })],
 );
+
+/**
+ * The site's own pages (PUB-12): About, Using my photos, Privacy. A row holds
+ * the owner's text; no row means the default text (public/page-defaults.ts).
+ * Public by nature: the owner writes it to be shown.
+ */
+export const sitePages = sqliteTable('site_pages', {
+  slug: text('slug').primaryKey(),
+  title: text('title').notNull(),
+  body: text('body').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
 
 export const settings = sqliteTable('settings', {
   key: text('key').primaryKey(),

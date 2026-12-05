@@ -11,6 +11,8 @@
  *     <input name="purchaseDate" data-type="nullable" />      "" → null
  *     <input name="tags" data-type="list" />                  "a, b" → ["a","b"]
  *     <input name="categoryIds" type="checkbox" value="ID" data-type="checks" />
+ *     <input name="FIELD_ID" data-type="multi" /> (repeated)   all non-empty → ["a","b"]
+ *     <textarea name="options" data-type="lines" />           one per line → [...], "" → null
  *     <p data-api-message role="status"></p>
  *   </form>
  *
@@ -41,6 +43,13 @@ function valueOf(el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement)
       const n = Number(t);
       return Number.isFinite(n) ? Math.round(n * 100) : NaN;
     }
+    case 'lines': {
+      const lines = raw
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      return lines.length ? lines : null;
+    }
     case 'list':
       return raw
         .split(',')
@@ -65,6 +74,12 @@ function formBody(form: HTMLFormElement): Record<string, Json> {
     ) {
       continue;
     }
+    if (el.dataset['type'] === 'multi') {
+      const list = (body[el.name] as Json[] | undefined) ?? [];
+      if (el.value.trim()) list.push(el.value.trim());
+      body[el.name] = list;
+      continue;
+    }
     if (el.dataset['type'] === 'checks') {
       const list = (body[el.name] as Json[] | undefined) ?? [];
       if ((el as HTMLInputElement).checked) list.push(el.value);
@@ -85,6 +100,29 @@ const REASONS: Record<string, string> = {
   has_items: 'items are still in it',
   cycle: "a category can't go inside itself or its own subcategories",
   order_mismatch: 'the photo list changed; reload the page',
+  values_dont_convert: "some values don't fit the new type",
+  several_values_in_use: 'some items have several values in this field',
+  has_values: 'items hold values in it; retire it instead',
+  confirm_count: 'the number of items changed; reload the page and try again',
+  unknown_or_retired_field: 'that field is retired or was deleted; reload the page',
+  tag_exists: 'another tag already has that name (rename it on the Tags page to combine them)',
+  tag_in_trash: 'a tag with that name is in the trash; restore it on the Tags page first',
+  not_in_trash: 'it is not in the trash',
+  not_wishlist: 'only a wishlist entry can be marked as got',
+  send_failed:
+    "the email couldn't be sent (Cloudflare's sending is in beta). Nothing was sent; your text is still here, so try again later",
+  replies_off: "replying from the site isn't set up yet",
+  linked_to_grant: 'it is kept with the permission grant made from it',
+  already_granted: 'a grant was already recorded from this message; reload the page',
+  nothing_to_change: 'nothing was changed',
+  already_withdrawn:
+    'this grant is already withdrawn; reinstate it first to record a different withdrawal',
+  not_items_photo: "a chosen photo isn't on this item any more; reload the page",
+  photos_need_item: 'photos can only be chosen for an item',
+  unknown_item: 'that item was deleted',
+  unknown_message: 'that message was deleted',
+  unknown_provenance_event: 'that provenance event was deleted; reload the page',
+  limiter_unreachable: "the visitor's limit couldn't be reached; try again in a moment",
 };
 
 function describeError(status: number, data: Record<string, unknown>): string {
@@ -94,7 +132,12 @@ function describeError(status: number, data: Record<string, unknown>): string {
   const words = [...reasons, ...reason].map((r) => REASONS[r] ?? r);
   if (code === 'slug_taken') return 'That URL name is already used by another entry.';
   if (code === 'cannot_publish') return `Can't publish yet: ${words.join('; ')}.`;
-  if (code === 'conflict') return `Can't do that: ${words.join('; ')}.`;
+  if (code === 'conflict') {
+    const examples = Array.isArray(data['examples'])
+      ? ` (for example: ${(data['examples'] as string[]).map((e) => `"${e}"`).join(', ')})`
+      : '';
+    return `Can't do that: ${words.join('; ')}${examples}.`;
+  }
   if (code === 'not_found') return 'Not found. It may have been deleted.';
   if (code === 'invalid') {
     const issues = Array.isArray(data['issues'])
@@ -141,7 +184,8 @@ async function request(
 // ------------------------------------------------------------------ unsaved changes
 //
 // Typing in or ticking a field of an API form marks it "dirty" until it is
-// saved. Anything that reloads or leaves the page first saves every other
+// saved. In the item editor (the page with the save bar), anything that
+// reloads or leaves the page first saves every other
 // dirty form, so an edit in one card is never lost (or blocks a reload) when
 // another card is saved, a photo is moved or the item is published. Only
 // leaving by a link, Back or closing the tab with unsaved changes asks first.
@@ -153,6 +197,9 @@ function formLabel(form: HTMLFormElement): string {
   return (
     form.dataset['label'] ??
     form.querySelector('h2')?.textContent?.trim() ??
+    // A form in a folded panel (the Categories page): the panel's title.
+    form.closest('details')?.querySelector('summary')?.textContent?.trim() ??
+    form.querySelector('label')?.textContent?.trim() ??
     'A form'
   ).replace(/\s+/g, ' ');
 }
@@ -200,6 +247,9 @@ async function saveDirtyForms(except: Element | null = null): Promise<boolean> {
   for (const form of dirtyForms()) {
     if (form === except) continue;
     if (!(await saveForm(form))) {
+      // Its message may be inside a folded panel: open it so the reason shows.
+      const panel = form.closest('details');
+      if (panel) panel.open = true;
       form.scrollIntoView({ block: 'center' });
       return false;
     }
@@ -219,14 +269,42 @@ async function send(
   const then = el.dataset['then'] ?? 'reload';
   el.setAttribute('aria-busy', 'true');
   try {
-    // Reloading or leaving: save the other cards' edits first.
-    if (then !== 'none' && !(await saveDirtyForms(el instanceof HTMLFormElement ? el : null))) {
+    // Reloading or leaving the item editor (the page with the save bar): save
+    // the other sections' edits first. Elsewhere, such as the Categories page,
+    // each form is its own action: typing left in one never blocks or
+    // performs another (owner report 2026-12-01).
+    const sections = document.querySelector('[data-save-bar]') !== null;
+    if (
+      sections &&
+      then !== 'none' &&
+      !(await saveDirtyForms(el instanceof HTMLFormElement ? el : null))
+    ) {
       showMessage(
         scope,
-        "Another section couldn't be saved (see its message), so nothing else was done.",
+        "Another section couldn't be saved (its message, now open, says why), so nothing else was done.",
         false,
       );
       return;
+    }
+    // Elsewhere, ask before a reload would throw away typing in another form.
+    if (!sections && then !== 'none') {
+      const own = el instanceof HTMLFormElement ? el : el.closest('form');
+      const others = dirtyForms().filter((f) => f !== own);
+      const first = others[0];
+      if (first) {
+        const names = others.map((f) => `"${formLabel(f)}"`).join(', ');
+        if (
+          !window.confirm(
+            `Unsaved changes in ${names} will be lost when the page reloads. Go ahead anyway?`,
+          )
+        ) {
+          const panel = first.closest('details');
+          if (panel) panel.open = true;
+          first.scrollIntoView({ block: 'center' });
+          showMessage(first, 'Not saved yet: save or clear this first.', false);
+          return;
+        }
+      }
     }
     const res = await request(url, method, body);
     if (!res.ok) {
@@ -237,8 +315,10 @@ async function send(
     if (el instanceof HTMLFormElement) delete el.dataset['dirty'];
     updateSaveBar();
     if (then.startsWith('redirect:')) {
+      leavingAfterSave = true;
       window.location.assign(fill(then.slice('redirect:'.length), res.data));
     } else if (then === 'reload') {
+      leavingAfterSave = true;
       window.location.reload();
     } else {
       showMessage(scope, 'Saved.', true);
@@ -296,7 +376,13 @@ document.addEventListener('click', (event) => {
   form.dataset['dirty'] = '1';
   form.requestSubmit();
 });
+// Set when the page reloads or moves on after a successful save: on pages
+// without the save bar, typing left in another (often folded) panel then
+// doesn't raise the browser's Leave-page prompt.
+let leavingAfterSave = false;
+
 window.addEventListener('beforeunload', (event) => {
+  if (leavingAfterSave) return;
   if (document.querySelector('form[data-api][data-dirty]')) {
     event.preventDefault();
     // Older Safari needs returnValue set to show the prompt.
@@ -368,3 +454,99 @@ document.addEventListener('click', (event) => {
   const parentId = list.dataset['parentId'] || null;
   void send(button, '/api/categories', 'PUT', { parentId, order });
 });
+
+// ------------------------------------------------------------------ drag and drop (D-86)
+//
+// On a computer (a precise pointer, no touch) photos and categories can also
+// be dragged into a new order; the ↑/↓ buttons stay, and they are the way to
+// do it with a keyboard or on a phone (D-50). A row only moves among its
+// siblings; on drop the new order is saved exactly as the buttons save it.
+
+const mouseOnly = window.matchMedia('(pointer: fine)').matches && navigator.maxTouchPoints === 0;
+
+type DragKind = 'photos' | 'categories';
+function dragKind(list: HTMLElement | null): DragKind | null {
+  if (!list) return null;
+  if (list.dataset['itemId'] && list.querySelector(':scope > [data-media-id]')) return 'photos';
+  if (list.dataset['parentId'] !== undefined && list.querySelector(':scope > [data-category-id]')) {
+    return 'categories';
+  }
+  return null;
+}
+
+function rowsOf(list: HTMLElement, kind: DragKind): HTMLElement[] {
+  const attr = kind === 'photos' ? 'data-media-id' : 'data-category-id';
+  return Array.from(list.children).filter(
+    (c): c is HTMLElement => c instanceof HTMLElement && c.hasAttribute(attr),
+  );
+}
+
+function saveOrder(list: HTMLElement, kind: DragKind, row: HTMLElement): void {
+  if (kind === 'photos') {
+    const order = rowsOf(list, kind).map((r) => r.dataset['mediaId'] ?? '');
+    const itemId = list.dataset['itemId'] ?? '';
+    void send(row, `/api/items/${encodeURIComponent(itemId)}/media/order`, 'PUT', { order });
+  } else {
+    const order = rowsOf(list, kind).map((r) => r.dataset['categoryId'] ?? '');
+    const parentId = list.dataset['parentId'] || null;
+    void send(row, '/api/categories', 'PUT', { parentId, order });
+  }
+}
+
+if (mouseOnly) {
+  let dragged: HTMLElement | null = null;
+  let startOrder = '';
+  for (const list of Array.from(document.querySelectorAll<HTMLElement>('ul, ol'))) {
+    const kind = dragKind(list);
+    if (!kind) continue;
+    list.classList.add('drag-list');
+    for (const row of rowsOf(list, kind)) {
+      row.draggable = true;
+      row.title = 'Drag to reorder (or use the ↑/↓ buttons)';
+    }
+  }
+  document.addEventListener('dragstart', (e) => {
+    const row =
+      e.target instanceof HTMLElement ? e.target.closest<HTMLElement>('[draggable="true"]') : null;
+    const list = row?.parentElement ?? null;
+    const kind = dragKind(list);
+    if (!row || !list || !kind) return;
+    dragged = row;
+    startOrder = rowsOf(list, kind)
+      .map((r) => r.dataset['mediaId'] ?? r.dataset['categoryId'])
+      .join();
+    row.classList.add('dragging');
+    e.dataTransfer?.setData('text/plain', '');
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+  });
+  document.addEventListener('dragover', (e) => {
+    if (!dragged) return;
+    const over =
+      e.target instanceof HTMLElement ? e.target.closest<HTMLElement>('[draggable="true"]') : null;
+    // Siblings only: never into another list or level.
+    if (!over || over === dragged || over.parentElement !== dragged.parentElement) return;
+    e.preventDefault();
+    const box = over.getBoundingClientRect();
+    const horizontal = getComputedStyle(over.parentElement ?? over).display.includes('grid');
+    const after = horizontal
+      ? e.clientX > box.left + box.width / 2
+      : e.clientY > box.top + box.height / 2;
+    over.parentElement?.insertBefore(dragged, after ? over.nextSibling : over);
+  });
+  document.addEventListener('drop', (e) => {
+    if (dragged) e.preventDefault();
+  });
+  document.addEventListener('dragend', () => {
+    const row = dragged;
+    dragged = null;
+    if (!row) return;
+    row.classList.remove('dragging');
+    const list = row.parentElement;
+    const kind = dragKind(list);
+    if (!list || !kind) return;
+    const now = rowsOf(list, kind)
+      .map((r) => r.dataset['mediaId'] ?? r.dataset['categoryId'])
+      .join();
+    if (now !== startOrder) saveOrder(list, kind, row);
+  });
+}

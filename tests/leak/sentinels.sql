@@ -66,6 +66,18 @@ INSERT OR IGNORE INTO tags (id, name, slug, created_at) VALUES
 INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES
   ('01SENTP0000000000000000001', '01SENTG0000000000000000001'),
   ('01SENTV0000000000000000001', '01SENTG0000000000000000002');
+-- D-84: a tag in the trash, still linked to the PUBLIC item: it must appear
+-- nowhere (page, tag list, search). Its own row, so older runs get it too.
+INSERT OR IGNORE INTO tags (id, name, slug, created_at, deleted_at) VALUES
+  ('01SENTG0000000000000000003', 'SENTINEL-SQL-TRASHED-TAG', 'sentinel-sql-trashed-tag',
+   '1901-02-03T04:05:06.000Z', '1901-02-03T04:05:06.000Z');
+INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES
+  ('01SENTP0000000000000000001', '01SENTG0000000000000000003');
+
+-- D-91: a tag suggestion on the PUBLIC test category (admin-only data). It's
+-- never used on an item, so no tag exists for it: it must appear nowhere.
+INSERT OR IGNORE INTO category_tag_suggestions (category_id, tag_name, position) VALUES
+  ('01SENTC0000000000000000001', 'SENTINEL-SQL-CATEGORY-TAG-SUGGESTION', 0);
 
 -- An old slug of a private item must 404 (never redirect); one of a public item redirects.
 INSERT OR IGNORE INTO slug_redirects (old_slug, item_id, created_at) VALUES
@@ -82,11 +94,28 @@ INSERT OR IGNORE INTO media_variants (key, media_id, role, width, height, format
   ('0sentkey0000000000000000a3', '01SENTM0000000000000000001', 'og', 400, 300, 'image/jpeg', 1);
 
 -- ------------------------------------------------------------------ admin-only records of the PUBLIC item
-INSERT OR IGNORE INTO field_definitions (id, category_id, key, label, type, options, visibility, position) VALUES
-  ('01SENTF0000000000000000001', '01SENTC0000000000000000001', 'sentinel_admin_field',
-   'SENTINEL-SQL-ADMIN-FIELD-LABEL', 'text', NULL, 'admin', 0);
-INSERT OR IGNORE INTO item_field_values (item_id, field_id, value) VALUES
-  ('01SENTP0000000000000000001', '01SENTF0000000000000000001', 'SENTINEL-SQL-ADMIN-FIELD-VALUE');
+-- D-87: private notes (an UPDATE, so rows made before the column existed get it too).
+UPDATE items SET notes = 'SENTINEL-SQL-NOTES' WHERE id = '01SENTP0000000000000000001';
+-- Custom fields (D-78/D-79), all picked by or relevant to the "Leak test" category:
+-- F1 admin-only, several values; F2 public but retired; F3 public but not
+-- picked by any of the item's categories (a value that no longer applies).
+-- None of their values or the admin and retired labels may ever appear.
+INSERT OR IGNORE INTO field_definitions (id, key, label, type, options, visibility, multiple, retired_at, created_at, updated_at) VALUES
+  ('01SENTF0000000000000000001', 'sentinel_admin_field', 'SENTINEL-SQL-ADMIN-FIELD-LABEL', 'text', NULL,
+   'admin', 1, NULL, '1901-02-03T04:05:06.000Z', '1901-02-03T04:05:06.000Z'),
+  ('01SENTF0000000000000000002', 'sentinel_retired_field', 'SENTINEL-SQL-RETIRED-FIELD-LABEL', 'text', NULL,
+   'public', 0, '1901-02-03T04:05:06.000Z', '1901-02-03T04:05:06.000Z', '1901-02-03T04:05:06.000Z'),
+  ('01SENTF0000000000000000003', 'sentinel_unpicked_field', 'Leak test unpicked field', 'text', NULL,
+   'public', 0, NULL, '1901-02-03T04:05:06.000Z', '1901-02-03T04:05:06.000Z');
+INSERT OR IGNORE INTO category_fields (category_id, field_id, position) VALUES
+  ('01SENTC0000000000000000001', '01SENTF0000000000000000001', 0),
+  ('01SENTC0000000000000000001', '01SENTF0000000000000000002', 1),
+  ('01SENTC0000000000000000002', '01SENTF0000000000000000003', 0);
+INSERT OR IGNORE INTO item_field_values (item_id, field_id, position, value) VALUES
+  ('01SENTP0000000000000000001', '01SENTF0000000000000000001', 0, 'SENTINEL-SQL-ADMIN-FIELD-VALUE'),
+  ('01SENTP0000000000000000001', '01SENTF0000000000000000001', 1, 'SENTINEL-SQL-ADMIN-FIELD-VALUE-2'),
+  ('01SENTP0000000000000000001', '01SENTF0000000000000000002', 0, 'SENTINEL-SQL-RETIRED-FIELD-VALUE'),
+  ('01SENTP0000000000000000001', '01SENTF0000000000000000003', 0, 'SENTINEL-SQL-UNPICKED-FIELD-VALUE');
 INSERT OR IGNORE INTO valuations (id, item_id, date, value_cents, currency, source, note, created_at) VALUES
   ('01SENTQ0000000000000000001', '01SENTP0000000000000000001', '1901-02-03', 987654322, 'ZQX',
    'SENTINEL-SQL-VALUATION-SOURCE', 'SENTINEL-SQL-VALUATION-NOTE', '1901-02-03T04:05:06.000Z');
@@ -101,11 +130,28 @@ INSERT OR IGNORE INTO permission_grants (id, requester_name, requester_email, it
   ('01SENTH0000000000000000001', 'SENTINEL-SQL-GRANTEE', 'sentinel-sql-grantee@example.invalid',
    '01SENTP0000000000000000001', 'SENTINEL-SQL-INTENDED-USE', 'SENTINEL-SQL-CREDIT', '1901-02-03',
    'SENTINEL-SQL-TERMS', 'SENTINEL-SQL-GRANT-NOTES', '1901-02-03T04:05:06.000Z');
+-- The grants log's own columns (M6 step 7), set again so an older database gets them too.
+UPDATE permission_grants SET where_used = 'SENTINEL-SQL-GRANT-WHERE',
+  item_title = 'SENTINEL-SQL-GRANT-ITEM-TITLE', withdrawn_note = 'SENTINEL-SQL-GRANT-WITHDRAWN'
+  WHERE id = '01SENTH0000000000000000001';
 INSERT OR IGNORE INTO permission_requests (id, received_at, name, email, item_id, intended_use, where_used,
   credit_line, message) VALUES
   ('01SENTJ0000000000000000001', '1901-02-03T04:05:06.000Z', 'SENTINEL-SQL-REQUESTER',
    'sentinel-sql-requester@example.invalid', '01SENTP0000000000000000001', 'SENTINEL-SQL-REQUEST-USE',
    'SENTINEL-SQL-WHERE-USED', 'SENTINEL-SQL-REQUEST-CREDIT', 'SENTINEL-SQL-REQUEST-MESSAGE');
+-- Its conversation (D-96, M6 step 8): the owner's reply and the visitor's answer, admin-only.
+INSERT OR IGNORE INTO message_replies (id, request_id, direction, at, body, token_hash, message_id) VALUES
+  ('01SENTR0000000000000000001', '01SENTJ0000000000000000001', 'out', '1901-02-03T04:05:07.000Z',
+   'SENTINEL-SQL-REPLY-OUT', 'sentinel-sql-reply-token-hash', ''),
+  ('01SENTR0000000000000000002', '01SENTJ0000000000000000001', 'in', '1901-02-03T04:05:08.000Z',
+   'SENTINEL-SQL-REPLY-IN', NULL, '<sentinel-sql-reply-message-id@example.invalid>');
+-- The security log (D-98, D-103): IP addresses and what visitors typed, admin-only.
+INSERT OR IGNORE INTO security_events (id, at, kind, result, reason, visitor, ip, country, as_org,
+  user_agent, ray_id, name, email, request_id) VALUES
+  ('01SENTZ0000000000000000001', '1901-02-03T04:05:06.000Z', 'contact', 'refused', 'robot',
+   '192.0.2.251', '192.0.2.251', 'ZQ', 'SENTINEL-SQL-SECURITY-NETWORK', 'SENTINEL-SQL-SECURITY-UA',
+   'sentinel-sql-ray', 'SENTINEL-SQL-SECURITY-NAME', 'sentinel-sql-security@example.invalid',
+   '01SENTJ0000000000000000001');
 INSERT OR IGNORE INTO item_revisions (id, item_id, snapshot, created_at) VALUES
   ('01SENTK0000000000000000001', '01SENTP0000000000000000001', '{"v":1,"note":"SENTINEL-SQL-REVISION"}',
    '1901-02-03T04:05:06.000Z');

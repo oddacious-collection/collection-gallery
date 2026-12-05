@@ -22,7 +22,11 @@
     "ENVIRONMENT": "local",
     "ADMIN_ORIGIN": "http://localhost:4322",
     "PUBLIC_ORIGIN": "http://localhost:4321",
-    "OWNER_NAME": "Insignificant Nobody",
+    "OWNER_NAME": "Oddacious",
+    "SITE_DOMAIN": "oddacioustreasures.com",
+    "LOOKUP_CONTACT": "oddacious@oddacioustreasures.com",
+    "REPLY_FROM": "oddacious@oddacioustreasures.com",
+    "REPLY_ADDRESS": "reply-local@oddacioustreasures.com",
     "ACCESS_TEAM_DOMAIN": "https://local-dev.cloudflareaccess.com",
     "ACCESS_AUD": "0000000000000000000000000000000000000000000000000000000000000000",
     "ADMIN_EMAIL": "owner@example.com",
@@ -38,5 +42,17 @@
   "r2_buckets": [
     { "binding": "MEDIA_PUBLIC", "bucket_name": "cg-media-public-local" },
     { "binding": "MEDIA_PRIVATE", "bucket_name": "cg-media-private-local" },
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "VISITOR_LIMITER",
+        "class_name": "VisitorLimiter",
+        "script_name": "cg-public-local",
+      },
+    ],
+  },
+  "send_email": [
+    { "name": "EMAIL", "allowed_sender_addresses": ["oddacious@oddacioustreasures.com"] },
   ],
 }

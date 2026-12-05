@@ -1,0 +1,129 @@
+---
+/**
+ * Slideshow / exhibition mode (PUB-11): every photo and video of each item in
+ * a list, in the list's order, full screen on a dark page. The list travels
+ * in the query exactly as for the feed (lib/context.ts); `i` is the item's
+ * place in it.
+ *
+ * Without JavaScript: the item's photos one under another, with previous/next
+ * item links. With it (scripts/slideshow.ts): one slide at a time, moving on
+ * after the Settings interval (3–15 s); videos play to the end; Pause/Play,
+ * Previous/Next, ←/→ and Space; full screen where the browser allows it; the
+ * next item is fetched from this same page (`?i=` + 1) before it's needed.
+ * The same public queries and component data as the item page, so it can't
+ * show anything the item page wouldn't (INV-1).
+ */
+import { env } from 'cloudflare:workers';
+import { listContextItems } from '@cg/core/public';
+import Base from '../layouts/Base.astro';
+import { contextFromUrl, contextQuery, itemHref } from '../lib/context.ts';
+import { largest, mediaUrl, sourceFor, srcset } from '../lib/images.ts';
+import { siteInfo } from '../lib/site.ts';
+
+const context = contextFromUrl(Astro.url);
+const asked = Number.parseInt(Astro.url.searchParams.get('i') ?? '0', 10);
+const { total } = await listContextItems(env.DB, context, 0, 0);
+if (total === 0) return new Response(null, { status: 404 });
+const i = Number.isInteger(asked) && asked >= 0 && asked < total ? asked : 0;
+const { items } = await listContextItems(env.DB, context, i, 1);
+const item = items[0];
+if (!item) return new Response(null, { status: 404 });
+const site = await siteInfo();
+Astro.response.headers.set('Cache-Control', 'no-store');
+
+const query = contextQuery(context);
+const at = (n: number) => {
+  const p = new URLSearchParams(query.replace(/^\?/, ''));
+  p.set('i', String(((n % total) + total) % total));
+  return `/slideshow?${p.toString()}`;
+};
+const exit = itemHref(item.slug, context);
+---
+
+<Base title={`Slideshow: ${item.title}`} description={item.title} bare noindex>
+  <h1 class="visually-hidden">Slideshow</h1>
+  <div
+    class="slideshow"
+    data-slideshow
+    data-seconds={String(site.slideshowSeconds)}
+    data-next={at(i + 1)}
+    data-prev={at(i - 1)}
+  >
+    <div class="slides-stage" data-slides aria-live="polite">
+      {item.media.map((m, n) => {
+        const big = largest(m);
+        return (
+          <figure
+            class="show-slide"
+            data-slide
+            data-slug={item.slug}
+            data-video={m.video ? '1' : undefined}
+          >
+            {m.video ? (
+              <video
+                playsinline
+                muted
+                preload="none"
+                poster={sourceFor(m, 1200)}
+                width={m.video.width}
+                height={m.video.height}
+                aria-label={m.alt}
+              >
+                <source src={mediaUrl(m.video.key)} type="video/mp4" />
+              </video>
+            ) : (
+              <img
+                src={big ? mediaUrl(big.key) : ''}
+                srcset={srcset(m)}
+                sizes="100vw"
+                width={m.width}
+                height={m.height}
+                alt={m.alt}
+                loading={n === 0 ? 'eager' : 'lazy'}
+                decoding="async"
+              />
+            )}
+            <figcaption>
+              <a href={itemHref(item.slug, context)}>{item.title}</a>
+              {item.media.length > 1 && (
+                <span class="muted">
+                  {' '}
+                  · {n + 1} / {item.media.length}
+                </span>
+              )}
+            </figcaption>
+          </figure>
+        );
+      })}
+    </div>
+    <nav class="viewer-nav show-controls" aria-label="Slideshow">
+      <a href={at(i - 1)} rel="prev" data-show-prev>
+        ← Previous
+      </a>
+      <span class="show-buttons">
+        <button type="button" data-show-play hidden aria-pressed="true">
+          Pause
+        </button>
+        <button type="button" data-show-sound hidden aria-pressed="false">
+          Sound off
+        </button>
+        <button type="button" data-show-full hidden>
+          Full screen
+        </button>
+        <a href={exit} data-show-exit>
+          Close
+        </a>
+      </span>
+      <a href={at(i + 1)} rel="next" data-show-next>
+        Next →
+      </a>
+    </nav>
+    <p class="visually-hidden">
+      Item {i + 1} of {total}.
+    </p>
+  </div>
+</Base>
+
+<script>
+  import '../scripts/slideshow.ts';
+</script>

@@ -32,7 +32,18 @@ describe('CSV', () => {
   });
 
   it('protects cells a spreadsheet would run as formulas, and restores them on read', () => {
-    for (const bad of ['=SUM(A1:A2)', '+1', '-2', '@cmd', '\tx', '\rx']) {
+    for (const bad of [
+      '=SUM(A1:A2)',
+      '+1',
+      '-2',
+      '@cmd',
+      '\tx',
+      '\rx',
+      '＝1+1',
+      '＋1',
+      '－2',
+      '＠x',
+    ]) {
       expect(protectCell(bad)).toBe(`'${bad}`);
       expect(unprotectCell(protectCell(bad))).toBe(bad);
     }
@@ -91,9 +102,18 @@ describe('spreadsheet files', () => {
     expect(f.rows[0]?.cells).toEqual({ id: 'A', title: 'One', purchase_price_usd: '1' });
   });
 
-  it('fills short rows with empty cells, so every row carries every column', () => {
-    const f = readSheetCsv('id,title,description\nA,One\n');
-    expect(f.rows[0]?.cells).toEqual({ id: 'A', title: 'One', description: '' });
+  it('refuses rows with fewer or more cells than the header (a lost or extra comma)', () => {
+    const short = readSheetCsv('id,title,description\nA,One\nB,Two,Fine\n');
+    expect(short.errors).toEqual([
+      'Row 2 has a different number of cells from the first row (a comma may be missing or extra). Fix it and load the file again.',
+    ]);
+    expect(readSheetCsv('id,title\nA,One,extra\nB,Two,more\n').errors[0]).toMatch(
+      /^Rows 2, 3 have/,
+    );
+    // Empty cells after the last column (some spreadsheet programs add them) are fine.
+    const padded = readSheetCsv('id,title\nA,One,,\n');
+    expect(padded.errors).toEqual([]);
+    expect(padded.rows[0]?.cells).toEqual({ id: 'A', title: 'One' });
   });
 
   it('refuses a file that names the same item twice, or has no way to match rows', () => {

@@ -14,6 +14,7 @@
  *   The target's foreign keys come from the migrated schema (`tableKeys`).
  * - Values are written as SQL literals (text quoted, numbers as numbers).
  */
+import { SEARCH_ROW_SELECT, SEARCH_ROW_VISIBLE } from '../db/search.ts';
 import type { DbExport } from './export.ts';
 
 /** Derived tables, rebuilt rather than restored. */
@@ -40,16 +41,15 @@ export function exportedMigrations(data: DbExport): string[] {
   return t.rows.map((r) => String(r[nameCol])).sort();
 }
 
-/** SQL that rebuilds the public search index from restored data (as migration 0003 does). */
+/**
+ * SQL that rebuilds the public search index from restored data, with the
+ * same row definition as the live updates (db/search.ts).
+ */
 export const REBUILD_SEARCH_INDEX = `DELETE FROM search_index;
-INSERT INTO search_index (item_id, title, body, tags, categories)
-SELECT i.id, i.title, i.description,
-  coalesce((SELECT group_concat(t.name, ' ') FROM item_tags it JOIN tags t ON t.id = it.tag_id WHERE it.item_id = i.id), ''),
-  coalesce((SELECT group_concat(c.name, ' ') FROM categories c WHERE c.id IN (
-    SELECT cc.ancestor_id FROM item_categories ic JOIN category_closure cc ON cc.descendant_id = ic.category_id
-    WHERE ic.item_id = i.id)), '')
+INSERT INTO search_index (item_id, title, body, tags, categories, fields)
+SELECT ${SEARCH_ROW_SELECT}
 FROM items i
-WHERE i.status = 'public' AND i.kind = 'owned' AND i.deleted_at IS NULL;`;
+WHERE ${SEARCH_ROW_VISIBLE};`;
 
 const USER_TABLES = `(SELECT name FROM sqlite_master WHERE type = 'table'
   AND substr(name, 1, 7) <> 'sqlite_' AND substr(name, 1, 4) <> '_cf_'

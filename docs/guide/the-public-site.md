@@ -1,0 +1,50 @@
+# The public site
+
+## What visitors can do
+
+- Browse **collections** (categories) and **all items**, newest first.
+- Choose a view: **Feed** (one item after another, swipe or scroll), **Grid**, **List** (small photo, title, date, categories) or **Masonry** (photos at their own shapes).
+- **Search** titles, descriptions, tags, category names and public field values.
+- **Filter and sort** any list: by categories (any of them), tags (all of them), posting month, and public choice or number fields; sort newest, oldest, by title or by category.
+- **Surprise me**: jump to a random item from the list they're on, then **Another surprise**, without repeats until they've seen them all. Each visitor can spin a lot, but not endlessly fast: no more than 10 in 10 seconds, 60 in 2 minutes or 600 in an hour. Past that they're asked to try again later, without being told the numbers. One visitor spinning too fast never stops anyone else.
+- **Play slideshow**: every photo and video of the list they're on, full screen, moving on by itself (the speed is in [Settings](settings.md); videos play to the end), with Pause, Previous and Next.
+- Open an item: photos and videos, description, posted date, categories, tags, public fields, and the licence and credit line under the photos.
+- **Ask to use this photo** (under each photo and on its full-size view), or send you a message: both through the contact form, when it's switched on in [Settings](settings.md). What arrives is described in [Messages](messages.md).
+- Read your **About**, **Using my photos** and **Privacy** pages, linked at the bottom of every page ([Pages](pages.md)).
+
+Filters, views and surprises are all in the page's address, so a visitor can share exactly what they're looking at.
+
+## Search engines
+
+On the live site, search engines can find every public item, collection and list. Each page has a short description made from its own words, and each photo carries its licence and your credit, so image search can show the "Licensable" label. Variations of a list (filters, sorts, views, surprises, slideshows) and search results are kept out of search engines' results, so the real pages are what people find. Crawlers that collect pages to train AI models are asked to stay away. The test site is never indexed.
+
+## On other websites
+
+You can show an item, or a whole category, on another website (a blog, a forum that allows it, a friend's page):
+
+- **An item:** on the item's page in the admin, open **Show it on another website** (only on public items) and copy the code.
+- **A category:** on **Categories**, open the category's **Fields & tags** page; the code is in **Show it on another website**.
+
+Paste the code where the other site lets you add HTML. It shows the photo (or the six latest items of the category), the title, your credit and licence, and links back here. Nothing else from this site can be shown inside another website.
+
+Other websites can't show your photo files directly on their own pages either ("hotlinking"): they see an error instead. Link previews (for example when someone shares a link in a chat app) and search engines still work.
+
+## What visitors never see
+
+Nothing private is ever sent to a visitor's browser, so it can't be found by looking at the page's code either:
+
+- drafts, private items, wishlist items and the trash;
+- purchase price and date, notes, "open to parting", private fields, retired fields and values that no longer apply;
+- your original photos (only the prepared public copies), and any photo of a hidden item;
+- messages sent through the contact form, and who sent them;
+- the admin.
+
+An automatic privacy test plants marked "secret" values everywhere and checks every public page, search and photo address for them before any update goes live.
+
+## Privacy for visitors
+
+The public site sets **no cookies**, stores nothing in the visitor's browser and loads nothing from other companies. Visitors' IP addresses are never stored.
+
+## How quickly changes show
+
+Publishing, making private or trashing takes effect immediately.

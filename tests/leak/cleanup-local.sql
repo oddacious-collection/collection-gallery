@@ -1,6 +1,7 @@
 -- Removes the leak-suite sentinel rows from LOCAL state (never used on staging,
 -- where they stay so each run finds them). Children go by ON DELETE CASCADE.
 DELETE FROM search_index WHERE item_id LIKE '01SENT%';
+DELETE FROM security_events WHERE id LIKE '01SENT%';
 DELETE FROM permission_requests WHERE id LIKE '01SENT%';
 DELETE FROM permission_grants WHERE id LIKE '01SENT%';
 DELETE FROM analytics_daily WHERE item_id LIKE '01SENT%';

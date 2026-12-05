@@ -28,7 +28,12 @@ for (const root of byParent.get(null) ?? []) collect(root.id);
     Each category has one parent; nest as deep as you like. An item can be in several categories,
     and it also shows up in every parent category above them.
   </p>
-  <form class="card" data-api="/api/categories" data-method="POST">
+  <form
+    class="card"
+    data-api="/api/categories"
+    data-method="POST"
+    data-label="New top-level category"
+  >
     <label for="new-top">New top-level category</label>
     <input
       id="new-top"

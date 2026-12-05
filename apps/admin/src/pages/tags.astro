@@ -1,0 +1,131 @@
+---
+/**
+ * The tag manager (ADM-07, D-84; reworked after the owner's M3 exit test,
+ * D-90): one "Rename to" box per tag. A name another tag already has asks to
+ * combine the two (the typed name survives). Unused tags are marked and
+ * removed outright; deleting a tag in use moves it to the 30-day trash.
+ * scripts/tags.ts runs the rename/combine exchange and the search box.
+ */
+import { env } from 'cloudflare:workers';
+import { listTags } from '@cg/core/admin';
+import Admin from '../layouts/Admin.astro';
+
+const all = await listTags(env.DB);
+const live = all.filter((t) => t.deletedAt === null);
+const trashed = all.filter((t) => t.deletedAt !== null);
+const items = (n: number) => `${n} item${n === 1 ? '' : 's'}`;
+const shortDate = (iso: string | null) => (iso ? iso.slice(0, 10) : '');
+// What the last change did, shown once (scripts/tags.ts reloads with it).
+const done = (Astro.url.searchParams.get('done') ?? '').slice(0, 300);
+---
+
+<Admin title="Tags · Admin">
+  <h1>Tags</h1>
+  <p class="hint">
+    To rename a tag, type the new name. If another tag already has that name, you're asked whether
+    to combine them; every item then gets the name exactly as you typed it. Old tag links and your
+    hashtag rules follow. An unused tag can simply be removed.
+  </p>
+  {done && (
+    <p class="ok-banner" role="status" data-tag-done>
+      {done}
+    </p>
+  )}
+
+  <section class="card">
+    <h2>Tags ({live.length})</h2>
+    {live.length === 0 ? (
+      <p class="muted">No tags yet. Add them on an item.</p>
+    ) : (
+      <>
+        <label for="tag-search">Find a tag</label>
+        <input id="tag-search" type="search" autocomplete="off" data-tag-search />
+        <p class="hint" data-tag-search-none hidden>
+          No tag matches.
+        </p>
+        <ul class="item-list">
+          {live.map((t) => (
+            <li data-tag-row data-name={t.name.toLowerCase()}>
+              <span class="title">{t.name}</span>
+              {t.unused ? (
+                <span class="badge">Unused</span>
+              ) : (
+                <span class="hint">{items(t.itemCount)}</span>
+              )}
+              <details>
+                <summary>Change “{t.name}”</summary>
+                <form data-tag-rename data-id={t.id} data-name={t.name}>
+                  <label for={`name-${t.id}`}>Rename to</label>
+                  <input
+                    id={`name-${t.id}`}
+                    name="name"
+                    type="text"
+                    required
+                    maxlength="50"
+                    autocomplete="off"
+                    value={t.name}
+                  />
+                  <p data-api-message role="status" />
+                  <div class="actions">
+                    <button type="submit">Rename</button>
+                    <button
+                      type="button"
+                      class="danger"
+                      data-api={`/api/tags/${t.id}`}
+                      data-method="DELETE"
+                      data-confirm={
+                        t.unused
+                          ? `Remove the unused tag "${t.name}"?`
+                          : `Move the tag "${t.name}" to the trash? It comes off its ${items(t.itemCount)} until you restore it (30 days).`
+                      }
+                    >
+                      {t.unused ? 'Remove' : 'Delete'}
+                    </button>
+                  </div>
+                </form>
+              </details>
+            </li>
+          ))}
+        </ul>
+      </>
+    )}
+  </section>
+
+  {trashed.length > 0 && (
+    <section class="card">
+      <h2>Trash</h2>
+      <p class="hint">Restoring a tag puts it back on its items. Purged after 30 days.</p>
+      <ul class="item-list">
+        {trashed.map((t) => (
+          <li>
+            <span class="title">{t.name}</span>
+            <span class="hint">
+              {items(t.itemCount)} · deleted {shortDate(t.deletedAt)}
+            </span>
+            <button
+              type="button"
+              class="small"
+              data-api={`/api/tags/${t.id}/restore`}
+              data-method="POST"
+            >
+              Restore
+            </button>
+            <button
+              type="button"
+              class="small danger"
+              data-api={`/api/tags/${t.id}?purge=1`}
+              data-method="DELETE"
+              data-confirm={`Delete "${t.name}" permanently? This can't be undone (backups keep older copies).`}
+            >
+              Delete permanently
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
+</Admin>
+
+<script>
+  import '../scripts/tags.ts';
+</script>

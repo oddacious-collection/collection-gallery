@@ -14,10 +14,13 @@
 import {
   cleanCaption,
   fallbackTitle,
+  findEntry,
   importKey,
   parseImportPlan,
   parseInstagramJson,
   planFor,
+  postListKind,
+  subtitleNameFor,
   readZipDirectory,
   readZipEntry,
   ZipError,
@@ -48,7 +51,13 @@ async function sha256(bytes: Uint8Array): Promise<string> {
 
 function reasonOf(err: unknown): string {
   if (err instanceof PhotoError) return PHOTO_ERROR_TEXT[err.code];
-  if (err instanceof VideoError) return VIDEO_ERROR_TEXT[err.code];
+  if (err instanceof VideoError) {
+    // The check's own reason (e.g. "wrong_codec: audio"), so a failure can be diagnosed.
+    const detail = err.message.slice(err.code.length + 2);
+    return detail
+      ? `${VIDEO_ERROR_TEXT[err.code]} (Details: ${detail})`
+      : VIDEO_ERROR_TEXT[err.code];
+  }
   if (err instanceof SendError) return err.message;
   if (err instanceof ZipError) return `The export file is damaged here (${err.reason}).`;
   return 'Something went wrong with this one.';
@@ -72,23 +81,20 @@ interface Loaded {
   missing: number;
 }
 
-/** Finds a file by its path in the export, tolerating an extra top folder (IMP-05). */
-function entryFor(entries: Map<string, ZipEntry>, path: string): ZipEntry | undefined {
-  const exact = entries.get(path);
-  if (exact) return exact;
-  for (const [name, e] of entries) if (name.endsWith(`/${path}`)) return e;
-  return undefined;
+/** A file by its media path, tolerating one extra top folder (IMP-05). */
+const entryFor = (entries: Map<string, ZipEntry>, path: string) => findEntry(entries, path);
+
+/** The subtitle file for a reel's video (the export doesn't link them). */
+function subtitleFor(entries: Map<string, ZipEntry>, videoEntry: string): ZipEntry | undefined {
+  const name = subtitleNameFor([...entries.keys()], videoEntry);
+  return name ? entries.get(name) : undefined;
 }
 
-/** The one .srt next to a reel's video, if there is exactly one (the export doesn't link them). */
-function subtitleFor(entries: Map<string, ZipEntry>, videoEntry: string): ZipEntry | undefined {
-  const dirOf = (name: string) => name.slice(0, name.lastIndexOf('/') + 1);
-  const dir = dirOf(videoEntry);
-  const srts = [...entries.values()].filter(
-    (e) => e.name.toLowerCase().endsWith('.srt') && dirOf(e.name) === dir,
-  );
-  return srts.length === 1 ? srts[0] : undefined;
-}
+/** The plan file is small; anything much larger isn't one. */
+const PLAN_MAX_BYTES = 5 * 1024 * 1024;
+
+class NoPostsError extends Error {}
+class PlanFileError extends Error {}
 
 async function load(zip: File, planFile: File | null): Promise<Loaded> {
   const src = fileSource(zip);
@@ -97,19 +103,37 @@ async function load(zip: File, planFile: File | null): Promise<Loaded> {
   const problems: string[] = [];
   const posts: IgPost[] = [];
   for (const e of list) {
-    const base = e.name.slice(e.name.lastIndexOf('/') + 1);
-    const source = /^posts_\d+\.json$/.test(base) ? 'post' : base === 'reels.json' ? 'reel' : null;
+    const source = postListKind(e.name);
     if (!source) continue;
-    const text = new TextDecoder().decode(await readZipEntry(src, e));
-    const parsed = parseInstagramJson(JSON.parse(text), source);
+    const base = e.name.slice(e.name.lastIndexOf('/') + 1);
+    let json: unknown;
+    try {
+      json = JSON.parse(new TextDecoder().decode(await readZipEntry(src, e)));
+    } catch (err) {
+      if (err instanceof ZipError) throw err;
+      problems.push(`${base}: not readable as JSON, left out`);
+      continue;
+    }
+    const parsed = parseInstagramJson(json, source);
     posts.push(...parsed.posts);
     problems.push(...parsed.problems.map((p) => `${base}: ${p}`));
   }
   if (posts.length === 0) {
-    throw new Error('No Instagram posts found. Is this the JSON export from Meta?');
+    throw new NoPostsError('No Instagram posts found. Is this the JSON export from Meta?');
   }
   posts.sort((a, b) => b.timestamp - a.timestamp);
-  const plan = planFile ? parseImportPlan(await planFile.text()) : null;
+  let plan: ImportPlan | null = null;
+  if (planFile) {
+    if (planFile.size > PLAN_MAX_BYTES)
+      throw new PlanFileError('it is too large to be a plan file');
+    try {
+      plan = parseImportPlan(await planFile.text());
+    } catch (err) {
+      throw new PlanFileError(err instanceof Error ? err.message : 'it can’t be read', {
+        cause: err,
+      });
+    }
+  }
   const missing = posts.flatMap((p) => p.media).filter((m) => !entryFor(entries, m.path)).length;
   return { src, entries, posts, plan, problems, missing };
 }
@@ -220,7 +244,7 @@ function init(root: HTMLElement): void {
           message,
           err instanceof ZipError
             ? 'That file isn’t a readable zip.'
-            : err instanceof Error && /plan|version|posts/i.test(err.message)
+            : err instanceof PlanFileError
               ? `The plan file can’t be used: ${err.message.slice(0, 200)}`
               : err instanceof Error
                 ? err.message.slice(0, 200)
@@ -303,6 +327,7 @@ function init(root: HTMLElement): void {
           ...(entry?.note ? { note: entry.note } : {}),
           ...(entry?.duplicateGroup ? { duplicateGroup: entry.duplicateGroup } : {}),
           mentionsRemoved: cleaned.mentionsRemoved,
+          ...(cleaned.editsUnmatched ? { captionEditsUnmatched: cleaned.editsUnmatched } : {}),
           ...(entry ? {} : { notInPlan: true }),
         },
       }),
@@ -351,7 +376,10 @@ function init(root: HTMLElement): void {
               await sendCaptions(video.mediaId, await readZipEntry(l.src, srt));
               notes.push('captions added from the export');
             } catch (err) {
-              notes.push(`captions not added: ${reasonOf(err)}`);
+              // Not retried by a re-run (the video is already there), so say how to add them.
+              notes.push(
+                `captions not added (${reasonOf(err).replace(/\.$/, '')}): add ${srt.name} from the export in the item editor`,
+              );
             }
           }
         }
@@ -364,7 +392,14 @@ function init(root: HTMLElement): void {
         notes.push(`${label} (${name}): ${reasonOf(err)}`);
       }
     }
-    const failedFiles = notes.filter((n) => !/captions added|first 2 minutes/.test(n)).length;
+    if (cleaned.editsUnmatched) {
+      notes.push(
+        `${cleaned.editsUnmatched === 1 ? 'a planned caption edit' : `${cleaned.editsUnmatched} planned caption edits`} matched nothing: check the caption before publishing`,
+      );
+    }
+    const failedFiles = notes.filter(
+      (n) => !/captions added|captions not added|first 2 minutes|planned caption edit/.test(n),
+    ).length;
     const outcome: Outcome =
       failedFiles > 0
         ? 'failed'
@@ -378,7 +413,8 @@ function init(root: HTMLElement): void {
       post,
       title,
       outcome,
-      [what, ...notes].join('; ') + (failedFiles ? '. Run the import again to retry.' : '.'),
+      [what, ...notes].join('; ').replace(/\.$/, '') +
+        (failedFiles ? '. Run the import again to retry.' : '.'),
       target.itemId,
     );
   }

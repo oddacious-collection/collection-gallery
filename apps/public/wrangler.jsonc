@@ -22,7 +22,14 @@
   "vars": {
     "ENVIRONMENT": "local",
     "PUBLIC_ORIGIN": "http://localhost:4321",
-    "OWNER_NAME": "Insignificant Nobody",
+    "OWNER_NAME": "Oddacious",
+    // Contact form (§5.7). LOCAL ONLY: Cloudflare's published Turnstile test
+    // keys, which always pass. Staging and production use the owner's widget:
+    // the site key as a var, the secret via `wrangler secret put TURNSTILE_SECRET`.
+    "TURNSTILE_SITE_KEY": "1x00000000000000000000AA",
+    "TURNSTILE_SECRET": "1x0000000000000000000000000000000AA", // gitleaks:allow (public test key)
+    "CONTACT_FROM": "oddacious@oddacioustreasures.com",
+    "CONTACT_TO": "owner@example.com",
   },
   "d1_databases": [
     {
@@ -33,11 +40,43 @@
     },
   ],
   "r2_buckets": [{ "binding": "MEDIA_PUBLIC", "bucket_name": "cg-media-public-local" }],
-  // SEC-11 / D-53: search is rate-limited per Cloudflare location with one
-  // shared key (no visitor data). Each environment has its own namespace.
+  // Search is limited per visitor by VISITOR_LIMITER (D-105; D-53's shared
+  // key is gone). Each environment has its own rate-limit namespaces.
   "ratelimits": [
-    { "name": "SEARCH_LIMITER", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } },
+    // CON-03 / D-101: contact form bursts, per visitor (counted in memory by
+    // Cloudflare for a minute; nothing is stored).
+    { "name": "CONTACT_LIMITER", "namespace_id": "1003", "simple": { "limit": 2, "period": 60 } },
+    // M6 step 3 (D-105): view and visit beacons per visitor. Over the limit,
+    // a beacon is silently not counted (nobody is refused); nothing stored.
+    { "name": "BEACON_LIMITER", "namespace_id": "1005", "simple": { "limit": 60, "period": 60 } },
+    // M6 step 4 (D-105): "liked today?" checks per visitor; over the limit the
+    // answer is simply "not liked". Liking itself is limited by VISITOR_LIMITER.
+    {
+      "name": "LIKE_CHECK_LIMITER",
+      "namespace_id": "1007",
+      "simple": { "limit": 120, "period": 60 },
+    },
+    // M6 review: feature use and not-found addresses counted per visitor.
+    // Over the limit, that page load simply isn't counted; nothing stored.
+    { "name": "COUNT_LIMITER", "namespace_id": "1009", "simple": { "limit": 60, "period": 60 } },
   ],
+  // D-105: escalating limits per visitor (search, Surprise me, likes), one
+  // small Durable Object per visitor. A light visitor leaves nothing; a heavy
+  // or long-blocked one is written and deleted by an alarm (at most a day).
+  // v2 replaces D-104's ShuffleLimiter, which never stored anything.
+  "durable_objects": {
+    "bindings": [{ "name": "VISITOR_LIMITER", "class_name": "VisitorLimiter" }],
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ShuffleLimiter"] },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["VisitorLimiter"],
+      "deleted_classes": ["ShuffleLimiter"],
+    },
+  ],
+  // The owner's notification of a contact message (CON-05).
+  "send_email": [{ "name": "EMAIL" }],
 
   "env": {
     "staging": {
@@ -51,7 +90,11 @@
       "vars": {
         "ENVIRONMENT": "staging",
         "PUBLIC_ORIGIN": "SET_AT_DEPLOY",
-        "OWNER_NAME": "Insignificant Nobody",
+        "OWNER_NAME": "Oddacious",
+        // The owner's Turnstile widget (O-12): the site key is public; the
+        // secret, TURNSTILE_SECRET, and CONTACT_TO are Worker secrets.
+        "TURNSTILE_SITE_KEY": "0x4AAAAAAGdILHqNS7QJGxU6",
+        "CONTACT_FROM": "oddacious@oddacioustreasures.com",
       },
       "d1_databases": [
         {
@@ -64,11 +107,38 @@
       "r2_buckets": [{ "binding": "MEDIA_PUBLIC", "bucket_name": "cg-media-public-staging" }],
       "ratelimits": [
         {
-          "name": "SEARCH_LIMITER",
-          "namespace_id": "1002",
+          "name": "CONTACT_LIMITER",
+          "namespace_id": "1004",
+          "simple": { "limit": 2, "period": 60 },
+        },
+        {
+          "name": "BEACON_LIMITER",
+          "namespace_id": "1006",
+          "simple": { "limit": 60, "period": 60 },
+        },
+        {
+          "name": "LIKE_CHECK_LIMITER",
+          "namespace_id": "1008",
           "simple": { "limit": 120, "period": 60 },
         },
+        {
+          "name": "COUNT_LIMITER",
+          "namespace_id": "1010",
+          "simple": { "limit": 60, "period": 60 },
+        },
       ],
+      "durable_objects": {
+        "bindings": [{ "name": "VISITOR_LIMITER", "class_name": "VisitorLimiter" }],
+      },
+      "migrations": [
+        { "tag": "v1", "new_sqlite_classes": ["ShuffleLimiter"] },
+        {
+          "tag": "v2",
+          "new_sqlite_classes": ["VisitorLimiter"],
+          "deleted_classes": ["ShuffleLimiter"],
+        },
+      ],
+      "send_email": [{ "name": "EMAIL" }],
     },
   },
 }

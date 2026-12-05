@@ -7,7 +7,7 @@
  */
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test.ts';
 import { ADMIN, expectSecurityHeaders } from './helpers.ts';
 
 // An unsigned (`alg: none`) token claiming to be the local test admin. Built at

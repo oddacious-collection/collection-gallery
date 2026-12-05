@@ -6,7 +6,9 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { type APIRequestContext, type Page } from '@playwright/test';
+import { VISITOR_LIMITS, nextAllowedAt } from '../../packages/core/src/visitor-limit.ts';
+import { expect, test } from './test.ts';
 import { PUBLIC, expectNoCookies, expectSecurityHeaders } from './helpers.ts';
 import {
   HIDDEN_SLUGS,
@@ -27,7 +29,20 @@ const PAGES = [
   '/category/pallasites',
   '/category/meteorites?view=grid',
   '/items?view=grid',
+  // List and Masonry (D-81).
+  '/items?view=list',
+  '/items?view=masonry',
+  '/category/meteorites?view=masonry',
+  '/search?q=olivine&view=list',
+  // Shuffle mode (D-83).
+  '/item/gibeon-iron-meteorite?shuffle=testtest&n=1',
+  // Filtered and sorted (D-82).
+  '/items?tag=iron&sort=category&view=list',
   '/collections',
+  '/about',
+  '/using-photos',
+  '/privacy',
+  '/slideshow',
   '/search?q=olivine&view=feed',
   '/item/seymchan-pallasite-slice',
   '/item/seymchan-pallasite-slice?in=meteorites',
@@ -84,10 +99,18 @@ test.describe('every public page type', () => {
       expect(await context.cookies()).toEqual([]);
       const storage = await page.evaluate(() => localStorage.length + sessionStorage.length);
       expect(storage).toBe(0);
-      const inline = await page.evaluate(
-        () => document.querySelectorAll('script:not([src]), style, [style]').length,
-      );
-      expect(inline).toBe(0);
+      // No inline code or styles. The one exception is structured data
+      // (RGT-04): a JSON-LD data block that browsers never run; it must parse.
+      const inline = await page.evaluate(() => ({
+        code: document.querySelectorAll(
+          'script:not([src]):not([type="application/ld+json"]), style, [style]',
+        ).length,
+        data: [...document.querySelectorAll('script[type="application/ld+json"]')].map(
+          (s) => s.textContent ?? '',
+        ),
+      }));
+      expect(inline.code).toBe(0);
+      for (const block of inline.data) expect(() => JSON.parse(block) as unknown).not.toThrow();
       expectNoSentinels(await page.content(), `${url} (rendered)`);
     });
   }
@@ -131,6 +154,21 @@ test.describe('not found (PUB-15) and redirects', () => {
       expect(res.status(), url).toBe(404);
       expect(await res.text(), url).toBe(body);
       expectSecurityHeaders(res, 'public');
+    }
+    // M5: embeds (PUB-13) and the slideshow (PUB-11) of anything non-public
+    // are the same 404. Embed headers depend on the path alone (framing is
+    // allowed under /embed/), so only the status and body are compared.
+    for (const url of [
+      ...HIDDEN_SLUGS.map((s) => `/embed/item/${s}`),
+      '/embed/item/no-such-item',
+      '/embed/category/sentinel-hidden-category',
+      '/slideshow?in=sentinel-hidden-category',
+      '/slideshow?in=no-such-category',
+    ]) {
+      const res = await request.get(`${PUBLIC}${url}`);
+      expect(res.status(), url).toBe(404);
+      expect(await res.text(), url).toBe(body);
+      expectNoCookies(res);
     }
   });
 
@@ -200,6 +238,26 @@ test.describe('search (PUB-08)', () => {
       `${PUBLIC}/search?q=${encodeURIComponent('title:x OR "y" NEAR(z) *')}`,
     );
     expect(res.status()).toBe(200);
+  });
+
+  test('public custom fields are on the item page and searchable; admin ones never (D-79)', async ({
+    page,
+    request,
+  }) => {
+    await page.goto(`${PUBLIC}/item/gibeon-iron-meteorite`);
+    // Scoped to the item's own article: the feed loads its neighbours below.
+    const facts = page.locator('article[data-slug="gibeon-iron-meteorite"] .item-fields');
+    await expect(facts.locator('dt')).toHaveText(['Classification', 'Weight (g)']);
+    await expect(facts.locator('dd')).toHaveText(['Iron, IVA', '123.4']);
+    // Inherited from Meteorites by a Pallasites item (CNT-04).
+    await page.goto(`${PUBLIC}/item/seymchan-pallasite-slice`);
+    await expect(
+      page.locator('article[data-slug="seymchan-pallasite-slice"] .item-fields dd'),
+    ).toHaveText(['Pallasite, PMG']);
+
+    const html = await (await request.get(`${PUBLIC}/search?q=IVA`)).text();
+    expect(html).toContain('/item/gibeon-iron-meteorite');
+    expect(html).not.toContain('/item/seymchan-pallasite-slice');
   });
 
   test('the feed fragment never contains non-public items', async ({ request }) => {
@@ -279,6 +337,261 @@ test.describe('item page and feed (PUB-04, PUB-05)', () => {
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
       'href',
       `${PUBLIC}/item/seymchan-pallasite-slice`,
+    );
+  });
+});
+
+test.describe('rights (RGT-03, RGT-04, RGT-07)', () => {
+  test('the credit line names the licence, linked when it has a licence page', async ({ page }) => {
+    await page.goto(`${PUBLIC}/item/campo-del-cielo-fragment`);
+    // The page's own item is the first article; the feed may add neighbours.
+    const credit = page.locator('article').first().locator('.item-license');
+    await expect(credit).toContainText('Photos © 2026 Oddacious · CC BY-NC 4.0');
+    await expect(credit.locator('a[rel="license"]')).toHaveAttribute(
+      'href',
+      'https://creativecommons.org/licenses/by-nc/4.0/',
+    );
+    // The site default (D-99) has no licence page: named, not linked.
+    await page.goto(`${PUBLIC}/item/first-edition-dune`);
+    const arr = page.locator('article').first().locator('.item-license');
+    await expect(arr).toContainText('Photo © 2026 Oddacious · All rights reserved');
+    await expect(arr.locator('a[rel="license"]')).toHaveCount(0);
+    await expect(page.locator('.site-footer')).toContainText(
+      `© ${new Date().getFullYear()} Oddacious. All rights reserved unless otherwise noted.`,
+    );
+  });
+
+  test('structured data: each photo’s own licence, and where to ask for one', async ({ page }) => {
+    await page.goto(`${PUBLIC}/item/campo-del-cielo-fragment`);
+    const blocks = await page
+      .locator('script[type="application/ld+json"]')
+      .evaluateAll((els) => els.map((e) => e.textContent ?? ''));
+    const graph = blocks.flatMap(
+      (b) => (JSON.parse(b) as { '@graph': Array<Record<string, unknown>> })['@graph'],
+    );
+    const photo = graph.find((g) => g['@type'] === 'ImageObject');
+    expect(photo?.['license']).toBe('https://creativecommons.org/licenses/by-nc/4.0/');
+    // The contact form is open in the e2e seed: the photo's own request form (D-102).
+    expect(photo?.['acquireLicensePage']).toBe(
+      `${PUBLIC}/contact?item=campo-del-cielo-fragment&photo=1`,
+    );
+  });
+
+  test('photos are never protected against saving: no right-click or drag blocking', async ({
+    page,
+  }) => {
+    for (const url of [
+      '/item/seymchan-pallasite-slice',
+      '/item/seymchan-pallasite-slice/photo/1',
+    ]) {
+      await page.goto(`${PUBLIC}${url}`);
+      const img = page.locator('main img').first();
+      await expect(img).toBeVisible();
+      const blocked = await img.evaluate((el) => {
+        const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+        const drag = new DragEvent('dragstart', { bubbles: true, cancelable: true });
+        el.dispatchEvent(menu);
+        el.dispatchEvent(drag);
+        const style = getComputedStyle(el);
+        return {
+          menu: menu.defaultPrevented,
+          drag: drag.defaultPrevented,
+          draggable: el.getAttribute('draggable'),
+          pointer: style.pointerEvents,
+          callout: style.getPropertyValue('-webkit-touch-callout'),
+        };
+      });
+      expect(blocked.menu, url).toBe(false);
+      expect(blocked.drag, url).toBe(false);
+      expect(blocked.draggable, url).not.toBe('false');
+      expect(blocked.pointer, url).not.toBe('none');
+      expect(blocked.callout, url).not.toBe('none');
+    }
+  });
+});
+
+test.describe('list views (PUB-02, D-81)', () => {
+  test('masonry cards never overlap, and read left to right', async ({ page }) => {
+    await page.goto(`${PUBLIC}/items?view=masonry`);
+    const cards = page.locator('[data-masonry] > li');
+    await expect(cards.first()).toBeVisible();
+    const boxes = await cards.evaluateAll((els) =>
+      els.map((el) => el.getBoundingClientRect().toJSON() as DOMRect),
+    );
+    expect(boxes.length).toBeGreaterThan(2);
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i];
+        const b = boxes[j];
+        if (!a || !b) continue;
+        const overlap =
+          a.left < b.right - 1 &&
+          b.left < a.right - 1 &&
+          a.top < b.bottom - 1 &&
+          b.top < a.bottom - 1;
+        expect(overlap, `cards ${i} and ${j} overlap`).toBe(false);
+      }
+    }
+    // Newest first across the top row: the second card sits right of the first.
+    const [first, second] = boxes;
+    const width = page.viewportSize()?.width ?? 0;
+    if (first && second && first.width * 2 < width) {
+      expect(second.left).toBeGreaterThan(first.left);
+    }
+  });
+
+  test('the list view shows the date and categories', async ({ page }) => {
+    await page.goto(`${PUBLIC}/category/meteorites?view=list`);
+    const first = page.locator('.card-list li').first();
+    await expect(first.locator('.card-title')).toHaveText('Seymchan pallasite slice');
+    await expect(first.locator('time')).toBeVisible();
+    await expect(first.locator('.card-list-cats')).toHaveText('Pallasites');
+  });
+});
+
+test.describe('filters and sorts (PUB-03, D-82)', () => {
+  test('tags narrow the list, the sort applies, and item links keep both', async ({ page }) => {
+    await page.goto(`${PUBLIC}/items?view=list&tag=iron&sort=title`);
+    await expect(page.locator('.card-list .card-title')).toHaveText([
+      'Gibeon iron meteorite',
+      'Seymchan pallasite slice',
+    ]);
+    await expect(page.locator('.card-list a').first()).toHaveAttribute(
+      'href',
+      '/item/gibeon-iron-meteorite?tag=iron&sort=title',
+    );
+    // The filter panel offers only public fields (the admin-only one never).
+    const panel = await page.locator('.filter-panel').innerHTML();
+    expect(panel).toContain('Weight (g)');
+    expect(panel).not.toContain('SENTINEL');
+  });
+
+  test('a number field range and a posted month', async ({ request }) => {
+    const html = await (await request.get(`${PUBLIC}/items?view=list&f.weight-g.min=100`)).text();
+    expect(html).toContain('/item/gibeon-iron-meteorite');
+    expect(html).not.toContain('/item/seymchan-pallasite-slice');
+    const jan = await (
+      await request.get(`${PUBLIC}/items?view=list&from=2026-01&to=2026-01`)
+    ).text();
+    expect(jan).toContain('/item/gibeon-iron-meteorite');
+  });
+
+  test('an old tag address redirects to the renamed tag (D-84)', async ({ request }) => {
+    const res = await request.get(`${PUBLIC}/items?tag=space-rock&view=list`, { maxRedirects: 0 });
+    expect(res.status()).toBe(301);
+    const to = new URL(res.headers()['location'] ?? '', PUBLIC);
+    expect(to.pathname).toBe('/items');
+    expect(to.searchParams.getAll('tag')).toEqual(['space-rocks']);
+    expect(to.searchParams.get('view')).toBe('list');
+  });
+});
+
+test.describe('surprise me and shuffle (PUB-09/10, D-83)', () => {
+  // Surprise me is limited per visitor (D-105); each test is its own visitor
+  // (test.ts), and walks pace themselves under the limits instead of
+  // hammering, since tries made while blocked count.
+  test.describe.configure({ timeout: 90_000 });
+
+  /**
+   * A shuffle request, paced so this visitor is never limited. Each try is
+   * remembered at the moment its answer came back: the server counted it at
+   * some point before that, so spacing from there is always enough, however
+   * slow the request was.
+   */
+  const paced: number[] = [];
+  const shuffleGet = async (request: APIRequestContext, url: string) => {
+    const at = nextAllowedAt(paced, Date.now(), VISITOR_LIMITS.shuffle);
+    await new Promise((r) => setTimeout(r, Math.max(0, at - Date.now())));
+    const res = await request.get(url, { maxRedirects: 0 });
+    paced.push(Date.now());
+    return res;
+  };
+
+  test('too many surprises at once get a plain "try again later" and a block (D-103, D-105)', async ({
+    request,
+  }) => {
+    const answers = [];
+    for (let i = 0; i < 13; i++)
+      answers.push(await request.get(`${PUBLIC}/shuffle/testtest?n=1`, { maxRedirects: 0 }));
+    const statuses = answers.map((r) => r.status());
+    // At most 10 in 10 seconds go through; the rest are refused (D-110).
+    expect(statuses.filter((s) => s === 302).length).toBeLessThanOrEqual(10);
+    const refused = answers.find((r) => r.status() === 429);
+    expect(refused).toBeDefined();
+    if (!refused) return;
+    // The site's own page (not bare text), and nothing says how long, how
+    // many, or which limit.
+    expect(refused.headers()['content-type']).toContain('text/html');
+    const page = await refused.text();
+    expect(page).toContain('Too many surprises right now. Please try again later.');
+    expect(page).toContain('href="/items"');
+    expect(page).not.toMatch(/\d+\s*(seconds?|minutes?|hours?)\b/i);
+    expect(refused.headers()['retry-after']).toBeUndefined();
+    expect(refused.headers()['cache-control']).toBe('no-store');
+    expectNoCookies(refused);
+    // Starting a shuffle only makes a code and isn't counted, so each
+    // surprise counts once (D-110); its next step is what's refused.
+    const start = await request.get(`${PUBLIC}/shuffle`, { maxRedirects: 0 });
+    expect(start.status()).toBe(302);
+    // That a block outlasts the window is proved in visitor-limit.test.ts:
+    // waiting here past the 10-second window would also pass the ~10 s after
+    // which Cloudflare drops an idle limiter's memory (by design only ever
+    // more generous, D-105).
+  });
+
+  test('works without JavaScript, no repeats in a round, nothing stored or cached', async ({
+    request,
+  }) => {
+    const start = await shuffleGet(request, `${PUBLIC}/shuffle`);
+    expect(start.status()).toBe(302);
+    expect(start.headers()['cache-control']).toBe('no-store');
+    expectNoCookies(start);
+    const first = new URL(start.headers()['location'] ?? '', PUBLIC);
+    const code = first.pathname.split('/').pop() ?? '';
+    expect(code).toMatch(/^[a-z0-9]{8}$/);
+
+    const picks: string[] = [];
+    for (let n = 1; n <= PUBLIC_SLUGS.length; n++) {
+      const res = await shuffleGet(request, `${PUBLIC}/shuffle/${code}?n=${n}`);
+      expect(res.status()).toBe(302);
+      const to = new URL(res.headers()['location'] ?? '', PUBLIC);
+      expect(to.searchParams.get('shuffle')).toBe(code);
+      picks.push(to.pathname.replace('/item/', ''));
+    }
+    expect([...picks].sort()).toEqual([...PUBLIC_SLUGS].sort());
+    // The same code gives the same order (a reload, a shared link).
+    const again = await shuffleGet(request, `${PUBLIC}/shuffle/${code}?n=2`);
+    expect(new URL(again.headers()['location'] ?? '', PUBLIC).pathname).toBe(`/item/${picks[1]}`);
+  });
+
+  test('with JavaScript, Surprise me opens an item, and when limited the visitor stays put with a notice beside the button', async ({
+    page,
+    request,
+  }) => {
+    await page.goto(`${PUBLIC}/`);
+    await page.locator('a[data-surprise]').first().click();
+    await page.waitForURL(/\/item\/[^?]+\?.*shuffle=/);
+
+    // Use up this visitor's surprises, then try again from the item page.
+    await page.goto(`${PUBLIC}/`);
+    for (let i = 0; i < 12; i++) {
+      await request.get(`${PUBLIC}/shuffle/testtest?n=1`, { maxRedirects: 0 });
+    }
+    const before = page.url();
+    await page.locator('a[data-surprise]').first().click();
+    // Right beside the button pressed, where the visitor is looking.
+    const notice = page.locator('a[data-surprise] + .surprise-notice');
+    await expect(notice).toHaveText('Too many surprises right now. Please try again later.');
+    await expect(notice).toHaveAttribute('role', 'status');
+    expect(page.url()).toBe(before);
+    await expect(page.locator('.spin')).toHaveCount(0);
+  });
+
+  test('a shuffled item offers another surprise of the same shuffle', async ({ page }) => {
+    await page.goto(`${PUBLIC}/item/gibeon-iron-meteorite?shuffle=testtest&n=3`);
+    await expect(page.locator('.back-link a[data-surprise]')).toHaveAttribute(
+      'href',
+      '/shuffle/testtest?n=4',
     );
   });
 });

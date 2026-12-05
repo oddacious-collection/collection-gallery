@@ -26,6 +26,58 @@ if (form) {
   };
   const nextUrl = filter === 'all' ? '/review' : `/review?filter=${encodeURIComponent(filter)}`;
 
+  // Tags the ticked categories suggest (D-91): one-click buttons, redrawn
+  // whenever a category is ticked or the tags box changes.
+  const categoryTags = form.querySelector<HTMLElement>('[data-category-tags]');
+  let tagMap: Record<string, string[]> = {};
+  try {
+    tagMap = JSON.parse(categoryTags?.dataset['categoryTags'] ?? '{}') as Record<string, string[]>;
+  } catch {
+    tagMap = {};
+  }
+  const drawCategoryTags = () => {
+    if (!categoryTags || !tagsInput) return;
+    const have = new Set(
+      tagsInput.value
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean),
+    );
+    const offer: string[] = [];
+    for (const box of Array.from(
+      form.querySelectorAll<HTMLInputElement>('input[name="categoryIds"]:checked'),
+    )) {
+      for (const tag of tagMap[box.value] ?? []) {
+        if (!have.has(tag.toLowerCase()) && !offer.includes(tag)) offer.push(tag);
+      }
+    }
+    // A–Z (D-92), the same order as packages/core/src/tag-order.ts.
+    const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
+    offer.sort((a, b) => collator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0));
+    categoryTags.replaceChildren();
+    if (offer.length === 0) return;
+    const hint = document.createElement('p');
+    hint.className = 'hint';
+    hint.textContent = 'Suggested for the ticked categories (click to add):';
+    const row = document.createElement('div');
+    row.className = 'suggestions';
+    for (const tag of offer) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'small';
+      b.dataset['reviewTag'] = tag;
+      b.textContent = `+ ${tag}`;
+      row.appendChild(b);
+    }
+    categoryTags.appendChild(hint);
+    categoryTags.appendChild(row);
+  };
+  form.addEventListener('change', (event) => {
+    if ((event.target as Element | null)?.matches('input[name="categoryIds"]')) drawCategoryTags();
+  });
+  tagsInput?.addEventListener('input', drawCategoryTags);
+  drawCategoryTags();
+
   form.addEventListener('click', (event) => {
     const target = event.target as Element | null;
     const suggestion = target?.closest<HTMLButtonElement>('button[data-review-tag]');

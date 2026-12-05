@@ -7,7 +7,8 @@
  * playing tests run in WebKit (Safari's engine) only; CI's Chromium run still
  * checks the markup.
  */
-import { expect, test, type Locator } from '@playwright/test';
+import { type Locator } from '@playwright/test';
+import { expect, test } from './test.ts';
 import { PUBLIC } from './helpers.ts';
 
 const GIBEON = '/item/gibeon-iron-meteorite?in=meteorites';
@@ -49,6 +50,8 @@ test.describe('video playback (WebKit)', () => {
     await expect.poll(() => muted(video)).toBe(false);
     await expect.poll(() => playing(video)).toBe(true);
     await expect(soundOn).toBeHidden();
+    // Sound is on, but the test run stays silent (tests/e2e/test.ts).
+    expect(await video.evaluate((v: HTMLVideoElement) => v.volume)).toBe(0);
 
     // The next item (loaded by the feed): its video plays with sound, and
     // Gibeon's stops once it has left the screen.

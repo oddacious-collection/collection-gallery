@@ -1,0 +1,67 @@
+// Mail Worker (D-96, M6 step 8). Email only: no fetch handler, no workers.dev
+// URL, no preview URLs, no routes. Email Routing passes it mail for the
+// reply address (reply+<token>@, owner task O-13); it files a visitor's
+// answer in its conversation and sends the owner a short notification.
+//
+// Least privilege: the database only (no buckets, no other Worker), and a
+// send binding that may only send from the site's address. Secret NOTIFY_TO
+// (the owner's mailbox, a verified destination) is never committed.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // LOCAL DEVELOPMENT only at the top level (see apps/admin/wrangler.jsonc).
+  "name": "cg-mail-local",
+  "main": "./src/worker.ts",
+  "compatibility_date": "2026-10-28",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+  // A ceiling on CPU per email (M6 review): parsing and cleaning a 10 MB
+  // email takes well under a second; anything longer is stopped.
+  "limits": { "cpu_ms": 5000 },
+  "vars": {
+    "ENVIRONMENT": "local",
+    "REPLY_ADDRESS": "reply-local@oddacioustreasures.com",
+    "NOTIFY_FROM": "oddacious@oddacioustreasures.com",
+    "NOTIFY_TO": "owner@example.com",
+    "ADMIN_ORIGIN": "http://localhost:4322",
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "cg-local",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "../../packages/core/migrations",
+    },
+  ],
+  "send_email": [
+    { "name": "EMAIL", "allowed_sender_addresses": ["oddacious@oddacioustreasures.com"] },
+  ],
+
+  "env": {
+    "staging": {
+      "name": "cg-mail-staging",
+      "workers_dev": false,
+      "preview_urls": false,
+      "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+      "limits": { "cpu_ms": 5000 },
+      // ADMIN_ORIGIN is set at deploy (scripts/deploy-staging.ts); NOTIFY_TO is a secret.
+      "vars": {
+        "ENVIRONMENT": "staging",
+        "REPLY_ADDRESS": "reply-staging@oddacioustreasures.com",
+        "NOTIFY_FROM": "oddacious@oddacioustreasures.com",
+        "ADMIN_ORIGIN": "SET_AT_DEPLOY",
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "cg-staging",
+          "database_id": "f335c98e-69dd-4582-9559-dcb53587dfa4",
+          "migrations_dir": "../../packages/core/migrations",
+        },
+      ],
+      "send_email": [
+        { "name": "EMAIL", "allowed_sender_addresses": ["oddacious@oddacioustreasures.com"] },
+      ],
+    },
+  },
+}

@@ -53,6 +53,10 @@ async function request(
   body: BodyInit,
   contentType: string,
 ): Promise<Record<string, unknown>> {
+  // After a lost response the server may have done the work already: a
+  // finish then answers 404 (the upload is used up), which must not read as
+  // "nothing was added".
+  let uncertain = false;
   for (let attempt = 1; ; attempt++) {
     let res: Response;
     try {
@@ -67,13 +71,20 @@ async function request(
         throw new UploadError('Network error. Check your connection and try again.');
       }
       await new Promise((r) => setTimeout(r, 1500 * attempt));
+      uncertain = true;
       continue;
     }
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (res.ok) return data;
     if (res.status >= 500 && attempt < RETRIES) {
       await new Promise((r) => setTimeout(r, 1500 * attempt));
+      uncertain = true;
       continue;
+    }
+    if (uncertain && method === 'POST' && res.status === 404) {
+      throw new UploadError(
+        'The connection dropped while this was being sent, so it may have been added after all. Reload the page and check before trying again.',
+      );
     }
     throw new UploadError(serverMessage(res.status, data));
   }
@@ -339,12 +350,20 @@ function init(root: HTMLElement): void {
           'public',
           (p) => progress('Making the web version', p),
           (c) => (cancel = c),
+          { watermark: root.dataset['watermark'] || null },
         );
         if (stopped) throw new VideoError('cancelled');
         cancel = null;
         progress('Making the poster', 0);
         const frame = await posterFrame(s, posterTime);
-        const posterFiles = await processPoster(frame, pub.info.width, pub.info.height, encodeWebp);
+        const posterFiles = await processPoster(
+          frame,
+          pub.info.width,
+          pub.info.height,
+          encodeWebp,
+          () => {},
+          root.dataset['watermark'] || null,
+        );
 
         progress('Starting the upload', 0);
         const began = (await request(
@@ -397,7 +416,16 @@ function init(root: HTMLElement): void {
           );
         }
         progress('Attaching the video to the item', 1);
-        await request('POST', `${base}/finalize`, JSON.stringify({}), 'application/json');
+        await request(
+          'POST',
+          `${base}/finalize`,
+          JSON.stringify({
+            watermark: root.dataset['watermark'] || null,
+            // The poster's time in the (trimmed) master, so it can be made again (D-100).
+            posterTimeS: Math.min(Math.max(posterTime - pick.start, 0), pick.end - pick.start),
+          }),
+          'application/json',
+        );
         say('Video added.', 'ok');
         window.location.reload();
       } catch (err) {

@@ -1,0 +1,48 @@
+---
+/**
+ * /embed/item/:slug (PUB-13): one public item for another website's iframe:
+ * its first photo (a video shows its poster), the title, the credit line and
+ * licence, and a link back. Unknown and non-public items get the one 404.
+ */
+import { env } from 'cloudflare:workers';
+import { getPublicItemDetail } from '@cg/core/public';
+import EmbedLayout from '../../../layouts/EmbedLayout.astro';
+import Photo from '../../../components/Photo.astro';
+import { absolute, siteInfo } from '../../../lib/site.ts';
+
+const item = await getPublicItemDetail(env.DB, String(Astro.params['slug']));
+if (!item) return new Response(null, { status: 404 });
+const site = await siteInfo();
+const href = absolute(`/item/${encodeURIComponent(item.slug)}`);
+const first = item.media[0];
+const year = (item.postedAt ?? new Date().toISOString()).slice(0, 4);
+Astro.response.headers.set('Cache-Control', 'no-store');
+---
+
+<EmbedLayout title={item.title} canonical={`/item/${encodeURIComponent(item.slug)}`}>
+  <figure class="embed-item">
+    {first && (
+      <a href={href} target="_blank" rel="noopener">
+        <Photo image={first} sizes="(min-width: 40rem) 40rem, 100vw" eager />
+      </a>
+    )}
+    <figcaption>
+      <a class="embed-title" href={href} target="_blank" rel="noopener">
+        {item.title}
+      </a>
+      <span class="embed-credit">
+        © {year} {site.owner} ·{' '}
+        {item.license.url ? (
+          <a href={item.license.url} target="_blank" rel="license noopener">
+            {item.license.label}
+          </a>
+        ) : (
+          item.license.label
+        )}
+      </span>
+      <a class="embed-site" href={absolute('/')} target="_blank" rel="noopener">
+        {site.name}
+      </a>
+    </figcaption>
+  </figure>
+</EmbedLayout>

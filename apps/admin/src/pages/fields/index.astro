@@ -1,0 +1,108 @@
+---
+/** Custom fields (ADM-08, D-78, D-79): every field, and a form for a new one. */
+import { env } from 'cloudflare:workers';
+import { FIELD_TYPES, FIELD_TYPE_LABEL, listCategoryTree, listFields } from '@cg/core/admin';
+import Admin from '../../layouts/Admin.astro';
+
+const [fields, tree] = await Promise.all([listFields(env.DB), listCategoryTree(env.DB)]);
+const catName = new Map(tree.map((c) => [c.id, c.name]));
+const live = fields.filter((f) => f.retiredAt === null);
+const retired = fields.filter((f) => f.retiredAt !== null);
+---
+
+<Admin title="Fields · Admin">
+  <h1>Fields</h1>
+  <p class="hint">
+    A field is defined once and each category picks the fields it uses; its subcategories get them
+    too. Pick them from a category's <a href="/categories">Fields</a> link. New fields are private
+    until you make them public.
+  </p>
+
+  <form class="card" data-api="/api/fields" data-method="POST" data-then="redirect:/fields/{id}">
+    <h2>New field</h2>
+    <div class="row">
+      <div>
+        <label for="new-label">Name</label>
+        <input
+          id="new-label"
+          name="label"
+          type="text"
+          required
+          maxlength="100"
+          placeholder="e.g. Author, Weight (g)"
+        />
+      </div>
+      <div>
+        <label for="new-type">Type</label>
+        <select id="new-type" name="type">
+          {FIELD_TYPES.map((t) => (
+            <option value={t}>{FIELD_TYPE_LABEL[t]}</option>
+          ))}
+        </select>
+      </div>
+    </div>
+    <p class="hint">
+      Numbers can have decimals; put the unit in the name. Dates can be a year, a year and month, or
+      a full date. For "c. 1850" or BC dates, use Text.
+    </p>
+    <label for="new-options">Choices (for a choice list, one per line)</label>
+    <textarea id="new-options" name="options" data-type="lines" rows="3"></textarea>
+    <label class="inline">
+      <input type="checkbox" name="multiple" data-type="bool" />
+      Several values (Text only), e.g. a book's authors
+    </label>
+    <p data-api-message role="status"></p>
+    <div class="actions">
+      <button class="primary" type="submit">
+        Add field
+      </button>
+    </div>
+  </form>
+
+  <section class="card">
+    <h2>Fields in use</h2>
+    {live.length === 0 ? (
+      <p class="muted">No fields yet.</p>
+    ) : (
+      <ul class="item-list">
+        {live.map((f) => (
+          <li>
+            <a class="title" href={`/fields/${f.id}`}>
+              {f.label}
+            </a>
+            <span class={`badge ${f.visibility === 'public' ? 'public' : 'private'}`}>
+              {f.visibility === 'public' ? 'Public' : 'Private'}
+            </span>
+            <span class="hint">
+              {FIELD_TYPE_LABEL[f.type]}
+              {f.multiple ? ', several values' : ''} · {f.itemCount} item
+              {f.itemCount === 1 ? '' : 's'} ·{' '}
+              {f.categoryIds.length
+                ? f.categoryIds.map((c) => catName.get(c) ?? '?').join(', ')
+                : 'no category yet'}
+            </span>
+          </li>
+        ))}
+      </ul>
+    )}
+  </section>
+
+  {retired.length > 0 && (
+    <section class="card">
+      <h2>Retired fields</h2>
+      <p class="hint">Hidden everywhere and never public. Their values are kept.</p>
+      <ul class="item-list">
+        {retired.map((f) => (
+          <li>
+            <a class="title" href={`/fields/${f.id}`}>
+              {f.label}
+            </a>
+            <span class="hint">
+              {f.itemCount} item{f.itemCount === 1 ? '' : 's'} with values
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
+</Admin>

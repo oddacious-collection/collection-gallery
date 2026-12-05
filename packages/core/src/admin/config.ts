@@ -8,6 +8,39 @@ export const AdminConfigSchema = z
     ADMIN_ORIGIN: Origin,
     PUBLIC_ORIGIN: Origin,
     OWNER_NAME: OwnerName,
+    /**
+     * The site's real domain (e.g. example.org), for the watermark's {domain}
+     * (MED-06): staging must still name the real site. Optional: without it, the
+     * public origin's host is used.
+     */
+    SITE_DOMAIN: z
+      .string()
+      .max(253)
+      .refine((v) => {
+        try {
+          return new URL(`https://${v}`).hostname === v && v.includes('.');
+        } catch {
+          return false;
+        }
+      }, 'must be a bare domain such as example.org')
+      .optional(),
+    /**
+     * The site's public address, given to Open Library in the ISBN lookup's
+     * User-Agent (ADM-14, D-106 (5)); never the owner's own. Optional: without
+     * it the lookup paces itself to Open Library's slower anonymous rate.
+     */
+    LOOKUP_CONTACT: z.email().max(254).optional(),
+    /**
+     * Replies from the site (D-96, M6 step 8): the sending address, and the
+     * base reply address that Email Routing passes to the mail Worker (each
+     * reply adds +token). Both optional: without them, replying is off.
+     */
+    REPLY_FROM: z.email().max(254).optional(),
+    REPLY_ADDRESS: z
+      .email()
+      .max(200)
+      .refine((v) => !v.slice(0, v.lastIndexOf('@')).includes('+'), 'no + in the base address')
+      .optional(),
     /** e.g. https://myteam.cloudflareaccess.com — also the JWT issuer. */
     ACCESS_TEAM_DOMAIN: z
       .string()
@@ -17,7 +50,20 @@ export const AdminConfigSchema = z
     /** The only identity allowed into admin (SEC-02/03). A Worker secret, never committed. */
     ADMIN_EMAIL: z.string().trim().toLowerCase().pipe(z.email().max(254)),
   })
-  .superRefine((c, ctx) =>
-    checkOriginsMatchEnvironment(c.ENVIRONMENT, [c.ADMIN_ORIGIN, c.PUBLIC_ORIGIN], ctx),
-  );
+  .superRefine((c, ctx) => {
+    checkOriginsMatchEnvironment(c.ENVIRONMENT, [c.ADMIN_ORIGIN, c.PUBLIC_ORIGIN], ctx);
+    // The lookup contact goes to Open Library: only ever the site's own
+    // address, never the owner's (D-106 (5), M6 review).
+    if (c.LOOKUP_CONTACT !== undefined) {
+      const contact = c.LOOKUP_CONTACT.toLowerCase();
+      const site = (c.SITE_DOMAIN ?? new URL(c.PUBLIC_ORIGIN).hostname).toLowerCase();
+      if (!contact.endsWith(`@${site}`) || contact === c.ADMIN_EMAIL) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['LOOKUP_CONTACT'],
+          message: "must be an address at the site's own domain, not the owner's",
+        });
+      }
+    }
+  });
 export type AdminConfig = z.infer<typeof AdminConfigSchema>;

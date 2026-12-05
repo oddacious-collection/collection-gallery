@@ -17,6 +17,16 @@ function reason(fn: () => unknown): string {
   return 'ok';
 }
 
+function detailOf(fn: () => unknown): string | undefined {
+  try {
+    fn();
+  } catch (err) {
+    if (err instanceof Mp4Error) return err.detail;
+    throw err;
+  }
+  return 'ok';
+}
+
 function indexOf(bytes: Uint8Array, type: string, from = 0): number {
   for (let i = from; i < bytes.length - 4; i++) {
     if (String.fromCharCode(...bytes.subarray(i, i + 4)) === type) return i - 4;
@@ -36,6 +46,170 @@ describe('video header check (D-60)', () => {
     // Portrait and silent videos too.
     const tall = await makeMp4({ width: 1080, height: 1920, audio: false });
     expect(verifyMp4Header(tall, tall.length)).toMatchObject({ width: 1080, hasAudio: false });
+  });
+
+  it('accepts B-frame timing (ctts + cslg), but only a cslg of the standard size', async () => {
+    // Some browsers' H.264 encoders reorder frames; Mediabunny then writes
+    // cslg (owner's Instagram import, 2026-11-28: "has_metadata: box cslg").
+    const file = await makeMp4({ seconds: 2, bFrames: true });
+    const cslg = indexOf(file, 'cslg');
+    expect(cslg).toBeGreaterThan(0);
+    expect(indexOf(file, 'ctts')).toBeGreaterThan(0);
+    expect(verifyMp4Header(file, file.length)).toMatchObject({ width: 1920, hasAudio: true });
+    // An odd-length frame count too (the last frame keeps its place).
+    const odd = await makeMp4({ seconds: 61 / 30, bFrames: true, audio: false });
+    expect(reason(() => verifyMp4Header(odd, odd.length))).toBe('ok');
+    // Flags set, or a version that doesn't exist: refused.
+    const flagged = file.slice();
+    flagged[cslg + 8 + 3] = 1;
+    expect(detailOf(() => verifyMp4Header(flagged, flagged.length))).toBe('cslg size');
+    const v2 = file.slice();
+    v2[cslg + 8] = 2;
+    expect(detailOf(() => verifyMp4Header(v2, v2.length))).toBe('cslg size');
+    // A cslg that's been made longer to carry extra bytes: refused. The stbl
+    // box is rebuilt with a cslg grown by 8 bytes (every parent grows too).
+    const grown = new Uint8Array(file.length + 8);
+    const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+    const cslgEnd = cslg + view.getUint32(cslg);
+    grown.set(file.subarray(0, cslgEnd));
+    grown.set(file.subarray(cslgEnd), cslgEnd + 8);
+    const gv = new DataView(grown.buffer);
+    for (const type of ['moov', 'trak', 'mdia', 'minf', 'stbl', 'cslg']) {
+      // The enclosing box of each type that starts before the cslg.
+      let at = -1;
+      for (let i = indexOf(grown, type); i >= 0 && i <= cslg; i = indexOf(grown, type, i + 5)) {
+        if (i + gv.getUint32(i) >= cslgEnd) at = i;
+      }
+      if (at >= 0) gv.setUint32(at, gv.getUint32(at) + 8);
+    }
+    expect(detailOf(() => verifyMp4Header(grown, grown.length))).toBe('cslg size');
+  });
+
+  it('refuses any allowed box carrying bytes beyond its own fields', async () => {
+    // Boxes we descend into, and how many bytes of fields come before their children.
+    const CONTAINERS: Record<string, number> = {
+      moov: 0,
+      trak: 0,
+      edts: 0,
+      mdia: 0,
+      minf: 0,
+      dinf: 0,
+      stbl: 0,
+      dref: 8,
+      stsd: 8,
+      avc1: 78,
+      mp4a: 28,
+    };
+    /** Every box in the file: [type, start, end, depth path of parents]. */
+    const boxes = (file: Uint8Array) => {
+      const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+      const out: Array<{ type: string; start: number; end: number; parents: number[] }> = [];
+      const walk = (from: number, to: number, parents: number[]) => {
+        for (let at = from; at + 8 <= to;) {
+          const size = view.getUint32(at);
+          const type = String.fromCharCode(...file.subarray(at + 4, at + 8));
+          out.push({ type, start: at, end: at + size, parents });
+          if (type in CONTAINERS)
+            walk(at + 8 + (CONTAINERS[type] ?? 0), at + size, [...parents, at]);
+          at += size;
+        }
+      };
+      walk(0, file.length, []);
+      return out;
+    };
+    /** The file with `extra` bytes appended inside the first `type` box (`nth` of them), parents grown. */
+    const pad = (file: Uint8Array, type: string, extra: Uint8Array, nth = 0) => {
+      const target = boxes(file).filter((b) => b.type === type)[nth];
+      if (!target) throw new Error(`no ${type}`);
+      const out = new Uint8Array(file.length + extra.length);
+      out.set(file.subarray(0, target.end));
+      out.set(extra, target.end);
+      out.set(file.subarray(target.end), target.end + extra.length);
+      const v = new DataView(out.buffer);
+      for (const at of [...target.parents, target.start])
+        v.setUint32(at, v.getUint32(at) + extra.length);
+      // Chunk offsets point into mdat, which moved: shift them too.
+      for (const b of boxes(out).filter((x) => x.type === 'stco')) {
+        const n = v.getUint32(b.start + 12);
+        for (let i = 0; i < n; i++) {
+          const at = b.start + 16 + 4 * i;
+          v.setUint32(at, v.getUint32(at) + extra.length);
+        }
+      }
+      return out;
+    };
+    const file = await makeMp4({ seconds: 2, bFrames: true });
+    const present = new Set(boxes(file).map((b) => b.type));
+    const four = new Uint8Array([0x53, 0x45, 0x43, 0x52]); // "SECR"
+    // The unpadded file passes, so each refusal below is down to the padding.
+    expect(reason(() => verifyMp4Header(file, file.length))).toBe('ok');
+    const checked: string[] = [];
+    for (const type of [
+      'mvhd',
+      'tkhd',
+      'mdhd',
+      'hdlr',
+      'vmhd',
+      'smhd',
+      'url ',
+      'avcC',
+      'btrt',
+      'pasp',
+      'esds',
+      'stts',
+      'ctts',
+      'cslg',
+      'stsc',
+      'stsz',
+      'stco',
+      'stss',
+      'sgpd',
+      'sbgp',
+      'elst',
+    ]) {
+      if (!present.has(type)) continue;
+      checked.push(type);
+      const padded = pad(file, type, four);
+      const err = (() => {
+        try {
+          verifyMp4Header(padded, padded.length);
+          return 'accepted';
+        } catch (e) {
+          return e instanceof Mp4Error ? `${e.reason}: ${e.detail ?? ''}` : String(e);
+        }
+      })();
+      // The handler name is free text, so extra printable bytes there are a longer name;
+      // non-printable ones are refused as before.
+      expect(err, type).toMatch(type === 'hdlr' ? /has_metadata: handler name/ : /^has_metadata: /);
+    }
+    // Most of them are in every file the uploader makes.
+    expect(checked).toEqual(
+      expect.arrayContaining([
+        'mvhd',
+        'tkhd',
+        'mdhd',
+        'avcC',
+        'esds',
+        'stts',
+        'ctts',
+        'cslg',
+        'stsz',
+        'stco',
+        'stss',
+      ]),
+    );
+  });
+
+  it('refuses a data reference to another place and a filled encoder-name field', async () => {
+    const file = await makeMp4({ seconds: 2 });
+    const url = indexOf(file, 'url ');
+    const local = file.slice();
+    local[url + 11] = 0; // flags 0: "the media is somewhere else"
+    expect(detailOf(() => verifyMp4Header(local, local.length))).toBe('url flags');
+    const avc1 = indexOf(file, 'avc1', indexOf(file, 'stsd'));
+    const named = file.slice();
+    named[avc1 + 8 + 43 + 20] = 0x41; // a byte after the encoder name, in its padding
+    expect(detailOf(() => verifyMp4Header(named, named.length))).toBe('encoder name');
   });
 
   it('refuses descriptive metadata and real timestamps', async () => {

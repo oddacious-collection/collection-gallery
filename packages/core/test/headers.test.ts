@@ -5,6 +5,7 @@ import {
   contentSecurityPolicy,
   securityHeaders,
   staticHeadersFile,
+  withSecurityHeaders,
   type HeaderOptions,
 } from '../src/headers.ts';
 
@@ -133,6 +134,20 @@ describe('host differences', () => {
     const dev = securityHeaders({ host: 'public', environment: 'local', devServer: true });
     expect(dev['Content-Security-Policy']).toBeUndefined();
     expect(dev['Content-Security-Policy-Report-Only']).toContain("default-src 'none'");
+  });
+});
+
+describe('downloads (ABU-04)', () => {
+  it('sandboxes every attachment, and nothing else', () => {
+    const opts: HeaderOptions = { host: 'admin', environment: 'production' };
+    const download = withSecurityHeaders(
+      new Response('x', { headers: { 'content-disposition': 'attachment; filename="a.pdf"' } }),
+      opts,
+    );
+    expect(download.headers.get('content-security-policy')).toMatch(/; sandbox$/);
+    expect(download.headers.get('x-content-type-options')).toBe('nosniff');
+    const page = withSecurityHeaders(new Response('x'), opts);
+    expect(page.headers.get('content-security-policy')).not.toContain('sandbox');
   });
 });
 

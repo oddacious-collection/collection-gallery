@@ -27,17 +27,53 @@ export function json(data: unknown, status = 200): Response {
   });
 }
 
+/**
+ * A request's body, at most `maxBytes`. A declared length over the limit is
+ * refused before anything is read, and the body is counted as it arrives, so
+ * a body without a declared length (chunked) is stopped as soon as it goes
+ * over, never read whole first.
+ */
+export async function readBody(
+  request: Request,
+  maxBytes: number,
+  reason = 'too_large',
+): Promise<Uint8Array> {
+  const declared = request.headers.get('content-length');
+  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > maxBytes)) {
+    throw new DomainError('invalid', { reason });
+  }
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw new DomainError('invalid', { reason });
+    }
+    chunks.push(value);
+  }
+  if (chunks.length === 1 && chunks[0]) return chunks[0];
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.byteLength;
+  }
+  return out;
+}
+
+const utf8 = new TextDecoder('utf-8');
+
 export async function readJson(request: Request, maxBytes = MAX_JSON_BYTES): Promise<unknown> {
   const type = request.headers.get('content-type') ?? '';
   if (!/^application\/json\b/i.test(type)) {
     throw new DomainError('invalid', { reason: 'content_type' });
   }
-  const declared = Number(request.headers.get('content-length') ?? '0');
-  if (declared > maxBytes) throw new DomainError('invalid', { reason: 'too_large' });
-  const text = await request.text();
-  if (new TextEncoder().encode(text).byteLength > maxBytes) {
-    throw new DomainError('invalid', { reason: 'too_large' });
-  }
+  const text = utf8.decode(await readBody(request, maxBytes));
   try {
     return JSON.parse(text) as unknown;
   } catch {

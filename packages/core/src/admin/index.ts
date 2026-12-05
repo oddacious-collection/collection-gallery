@@ -19,6 +19,27 @@ export { AdminConfigSchema, type AdminConfig } from './config.ts';
 export type { AccessResult, AccessFailure, AccessVerifyOptions } from './access.ts';
 export * from './items.ts';
 export * from './categories.ts';
+export * from './fields.ts';
+export * from './tags.ts';
+export * from './category-tags.ts';
+export * from './settings.ts';
+export * from './pages.ts';
+export * from './watermark.ts';
+export * from './messages.ts';
+export * from './security.ts';
+export * from './analytics.ts';
+export {
+  LICENSE_INFO,
+  LICENSES,
+  SITE_DEFAULT_LICENSE,
+  isLicense,
+  resolveLicense,
+  type License,
+  type LicenseInfo,
+} from '../licenses.ts';
+export { compareTagNames, sortByTagName, sortTagNames } from '../tag-order.ts';
+export * from './item-list.ts';
+export * from './wishlist.ts';
 export * from './purge.ts';
 export * from './media.ts';
 export * from './captions.ts';
@@ -26,7 +47,12 @@ export * from './import.ts';
 export * from './review.ts';
 export * from './sheet.ts';
 export * from './archive.ts';
-export { api, json, readJson, MAX_JSON_BYTES } from './http.ts';
+export * from './records.ts';
+export * from './isbn.ts';
+export * from './grants.ts';
+export * from './replies.ts';
+export * from './dashboard.ts';
+export { api, json, readBody, readJson, MAX_JSON_BYTES } from './http.ts';
 export { DomainError, type DomainErrorCode } from './domain-error.ts';
 export {
   ItemCreate,

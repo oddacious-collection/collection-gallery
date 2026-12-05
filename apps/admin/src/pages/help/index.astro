@@ -1,0 +1,42 @@
+---
+/** Help: the owner's handbook (D-88), contents and search. */
+import { renderMarkdown } from '@cg/core/public';
+import Admin from '../../layouts/Admin.astro';
+import { helpPage, searchHelp } from '../../lib/help.ts';
+
+const q = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 100);
+const hits = q ? searchHelp(q) : [];
+const index = helpPage('index');
+const html = index ? renderMarkdown(index.body, { linkBase: `${Astro.url.origin}/help/` }) : '';
+---
+
+<Admin title={q ? `Help: ${q} · Admin` : 'Help · Admin'}>
+  <h1>Help</h1>
+  <form class="card help-search" method="get" action="/help" role="search">
+    <label for="help-q">Search the help</label>
+    <input id="help-q" name="q" type="search" maxlength="100" value={q} />
+    <div class="actions">
+      <button class="primary" type="submit">
+        Search
+      </button>
+    </div>
+  </form>
+  {q && (
+    <section class="card" aria-labelledby="hits-h">
+      <h2 id="hits-h">
+        {hits.length === 0
+          ? `Nothing found for “${q}”`
+          : `${hits.length} page${hits.length === 1 ? '' : 's'} about “${q}”`}
+      </h2>
+      <ul class="help-hits">
+        {hits.map((h) => (
+          <li>
+            <a href={`/help/${h.slug}`}>{h.title}</a>
+            <p class="hint">{h.snippet}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
+  <article class="card help" set:html={html} />
+</Admin>

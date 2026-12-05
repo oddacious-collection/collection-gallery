@@ -11,36 +11,17 @@
  * item filed under Meteorites › Pallasites). Nothing admin-only.
  */
 import { sql, type SQL } from 'drizzle-orm';
-import { searchIndex } from '../db/search.ts';
+import { SEARCH_ROW_SELECT, SEARCH_ROW_VISIBLE, searchIndex } from '../db/search.ts';
 import type { Db, Op } from './db-util.ts';
 
 /** Rewrites the index rows of the items matched by `itemIdsSql` (a subquery or list). */
 function reindexOps(db: Db, itemIdsSql: SQL): Op[] {
   return [
     db.delete(searchIndex).where(sql`item_id IN (${itemIdsSql})`),
-    db.insert(searchIndex).select(sql`
-      SELECT
-        i.id,
-        i.title,
-        i.description,
-        coalesce((
-          SELECT group_concat(t.name, ' ')
-          FROM item_tags it JOIN tags t ON t.id = it.tag_id
-          WHERE it.item_id = i.id
-        ), ''),
-        coalesce((
-          SELECT group_concat(c.name, ' ')
-          FROM categories c
-          WHERE c.id IN (
-            SELECT cc.ancestor_id
-            FROM item_categories ic
-            JOIN category_closure cc ON cc.descendant_id = ic.category_id
-            WHERE ic.item_id = i.id
-          )
-        ), '')
-      FROM items i
-      WHERE i.id IN (${itemIdsSql})
-        AND i.status = 'public' AND i.kind = 'owned' AND i.deleted_at IS NULL`),
+    db.insert(searchIndex).select(
+      sql`SELECT ${sql.raw(SEARCH_ROW_SELECT)} FROM items i
+            WHERE i.id IN (${itemIdsSql}) AND ${sql.raw(SEARCH_ROW_VISIBLE)}`,
+    ),
   ];
 }
 
@@ -57,6 +38,22 @@ export function reindexCategoryOps(db: Db, categoryId: string): Op[] {
         JOIN category_closure cc ON cc.descendant_id = ic.category_id
         WHERE cc.ancestor_id = ${categoryId}`,
   );
+}
+
+/**
+ * After a field changes visibility, is retired or brought back, or its
+ * values are rewritten by a type change: every item holding a value (D-79).
+ */
+export function reindexFieldOps(db: Db, fieldId: string): Op[] {
+  return reindexOps(
+    db,
+    sql`SELECT DISTINCT item_id FROM item_field_values WHERE field_id = ${fieldId}`,
+  );
+}
+
+/** After a tag is renamed, merged, trashed or restored: every item carrying it (D-84). */
+export function reindexItemsByTagOps(db: Db, tagId: string): Op[] {
+  return reindexOps(db, sql`SELECT item_id FROM item_tags WHERE tag_id = ${tagId}`);
 }
 
 /** When items are deleted for good (FTS tables have no foreign keys). */

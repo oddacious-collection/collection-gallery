@@ -2,16 +2,28 @@
 import { env } from 'cloudflare:workers';
 import {
   DomainError,
+  displayFieldValue,
   getItem,
+  itemFieldsView,
+  parseOptions,
   countInbox,
   listItemMedia,
   listCategoryTree,
+  listGrants,
+  listRecords,
+  listTags,
   publishBlockers,
+  sortTagNames,
+  suggestedTagsForItem,
+  watermarkFor,
   type CategoryNode,
 } from '@cg/core/admin';
 import Admin from '../../../layouts/Admin.astro';
 import CategoryChecks from '../../../components/CategoryChecks.astro';
+import CollectorRecords from '../../../components/CollectorRecords.astro';
 import { LICENSE_LABEL, STATUS_LABEL, centsToInput, shortDateTime } from '../../../lib/format.ts';
+import { embedSnippet } from '../../../lib/embed.ts';
+import { watermarkDefaults } from '../../../lib/watermark.ts';
 
 const id = String(Astro.params['id']);
 let item;
@@ -23,11 +35,23 @@ try {
   }
   throw err;
 }
-const [tree, blockers, photos, inboxCount] = await Promise.all([
-  listCategoryTree(env.DB),
-  publishBlockers(env.DB, id),
-  listItemMedia(env.DB, id),
-  countInbox(env.DB),
+const [tree, blockers, photos, inboxCount, fieldsView, allTags, categoryTags, records, grants] =
+  await Promise.all([
+    listCategoryTree(env.DB),
+    publishBlockers(env.DB, id),
+    listItemMedia(env.DB, id),
+    countInbox(env.DB),
+    itemFieldsView(env.DB, id),
+    listTags(env.DB),
+    suggestedTagsForItem(env.DB, id),
+    listRecords(env.DB, id),
+    listGrants(env.DB, { itemId: id }),
+  ]);
+// The watermark text for this item's new photos and video posters (D-100).
+const watermark = (await watermarkFor(env.DB, id, watermarkDefaults())) ?? '';
+// Existing tag names, for suggestions and "Did you mean…?" (scripts/item-tags.ts).
+const knownTags = JSON.stringify([
+  ...new Set([...allTags.filter((t) => t.deletedAt === null).map((t) => t.name), ...categoryTags]),
 ]);
 /** Thumbnail size within a square box, aspect kept. */
 /** 83 → "1:23". */
@@ -51,7 +75,10 @@ const isPublic = item.status === 'public' && item.kind === 'owned' && !trashed;
 const suggestions: string[] = item.suggestedTags
   ? (JSON.parse(item.suggestedTags) as string[])
   : [];
-const unusedSuggestions = suggestions.filter(
+// Tags its categories suggest (D-91) that it doesn't have yet.
+const hasTag = (s: string) => item.tagNames.some((t) => t.toLowerCase() === s.toLowerCase());
+const categorySuggestions = categoryTags.filter((s) => !hasTag(s));
+const unusedSuggestions = sortTagNames(suggestions).filter(
   (s) => !item.tagNames.some((t) => t.toLowerCase() === s.toLowerCase()),
 );
 const REASON: Record<string, string> = {
@@ -97,6 +124,19 @@ const REASON: Record<string, string> = {
         details are visible in the photos.
       </p>
     )}
+    {!trashed && item.kind === 'wishlist' && (
+      <div class="actions">
+        <button
+          class="primary"
+          data-api={`/api/items/${id}/acquired`}
+          data-method="POST"
+          data-confirm="Got it? This makes a new draft with this entry's text, categories, tags and fields (no photos: add your own), and moves this wishlist entry to the trash."
+          data-then="redirect:/items/{id}"
+        >
+          I got it
+        </button>
+      </div>
+    )}
     {!trashed && item.kind === 'owned' && (
       <div class="actions">
         {isPublic ? (
@@ -125,6 +165,21 @@ const REASON: Record<string, string> = {
           </button>
         )}
       </div>
+    )}
+    {isPublic && (
+      <details class="embed-code">
+        <summary>Show it on another website</summary>
+        <label for="embed-snippet">Copy this code into the other site's page</label>
+        <textarea
+          id="embed-snippet"
+          readonly
+          rows="3"
+          set:text={embedSnippet(env.PUBLIC_ORIGIN, 'item', item.slug, item.title)}
+        />
+        <p class="hint">
+          It shows the first photo, the title, your credit and licence, and links back.
+        </p>
+      </details>
     )}
   </section>
 
@@ -239,6 +294,8 @@ const REASON: Record<string, string> = {
       <input type="checkbox" name="openToParting" data-type="bool" checked={item.openToParting} />
       Open to parting with
     </label>
+    <label for="notes">Notes</label>
+    <textarea id="notes" name="notes" rows="4" maxlength="20000" set:text={item.notes}></textarea>
     <p data-api-message role="status"></p>
     <div class="actions">
       <button class="primary" type="submit">
@@ -247,12 +304,42 @@ const REASON: Record<string, string> = {
     </div>
   </form>
 
+  <CollectorRecords itemId={id} records={records} trashed={trashed} />
+
+  <section class="card" aria-labelledby="grants-h">
+    <h2 id="grants-h">Permission grants</h2>
+    {grants.length === 0 ? (
+      <p class="hint">No one has been given permission to use this item's photos yet.</p>
+    ) : (
+      <ul class="record-list">
+        {grants.map((g) => (
+          <li>
+            <a href={`/grants/${g.id}`}>{g.requesterName}</a>, {g.grantedOn}
+            {g.photoNos.length > 0 && ` (photo ${g.photoNos.join(', ')})`}
+            {g.withdrawnOn && (
+              <>
+                {' '}
+                <span class="badge">withdrawn {g.withdrawnOn}</span>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    )}
+    <div class="actions">
+      <a class="button-link" href={`/grants/new?item=${id}`}>
+        Record a grant
+      </a>
+    </div>
+  </section>
+
   <form
     class="card"
     data-api={`/api/items/${id}/categories`}
     data-method="PUT"
     data-category-form
     data-label="Categories"
+    data-then="reload"
     data-item-id={id}
   >
     <h2>Categories</h2>
@@ -306,10 +393,163 @@ const REASON: Record<string, string> = {
     </details>
   </form>
 
+  {!trashed && (
+    <section class="card" aria-labelledby="isbn-h" data-isbn={id}>
+      <details>
+        <summary>
+          <h2 id="isbn-h" class="inline-heading">
+            Look up a book by ISBN
+          </h2>
+        </summary>
+        <p class="hint">
+          Asks Open Library (openlibrary.org) for the book's title, authors, publisher and year; you
+          choose what to fill in. Covers are never added: they belong to their publishers.
+        </p>
+        <label for="isbn-input">ISBN (10 or 13 digits)</label>
+        <div class="isbn-row">
+          <input
+            id="isbn-input"
+            type="text"
+            inputmode="text"
+            autocomplete="off"
+            maxlength="40"
+            data-isbn-input
+          />
+          <button type="button" data-isbn-look>
+            Look up
+          </button>
+        </div>
+        <p data-isbn-message role="status"></p>
+        <div data-isbn-result hidden></div>
+      </details>
+    </section>
+  )}
+
+  <form
+    class="card"
+    data-api={`/api/items/${id}/fields`}
+    data-method="PUT"
+    data-label="Fields"
+    data-then="reload"
+  >
+    <h2>Fields</h2>
+    {fieldsView.fields.length === 0 ? (
+      <p class="muted">
+        This item's categories have no fields. Pick fields for a category from its{' '}
+        <a href="/categories">Fields</a> link.
+      </p>
+    ) : (
+      fieldsView.fields.map(({ field: f, values }) => {
+        const fid = `field-${f.id}`;
+        const one = displayFieldValue(f, values[0] ?? '');
+        const badge = f.visibility === 'public' ? 'public' : 'private';
+        return (
+          <div class="field">
+            <label for={fid}>
+              {f.label}{' '}
+              <span class={`badge ${badge}`}>{badge === 'public' ? 'Public' : 'Private'}</span>
+            </label>
+            {f.type === 'text' && f.multiple ? (
+              <>
+                {[...values, ''].map((v, i) => (
+                  <input
+                    id={i === 0 ? fid : undefined}
+                    name={f.id}
+                    type="text"
+                    maxlength="500"
+                    data-type="multi"
+                    value={v}
+                    aria-label={i === 0 ? undefined : `${f.label} ${i + 1}`}
+                  />
+                ))}
+                <p class="hint">One per box. Save to get another empty box.</p>
+              </>
+            ) : f.type === 'text' ? (
+              <input id={fid} name={f.id} type="text" maxlength="500" value={one} />
+            ) : f.type === 'long_text' ? (
+              <textarea id={fid} name={f.id} maxlength="20000" set:text={one}></textarea>
+            ) : f.type === 'number' ? (
+              <input id={fid} name={f.id} type="text" inputmode="decimal" value={one} />
+            ) : f.type === 'date' ? (
+              <input
+                id={fid}
+                name={f.id}
+                type="text"
+                inputmode="numeric"
+                placeholder="1923, 1923-05 or 1923-05-31"
+                value={one}
+              />
+            ) : f.type === 'url' ? (
+              <input id={fid} name={f.id} type="url" maxlength="2000" value={one} />
+            ) : f.type === 'bool' ? (
+              <select id={fid} name={f.id}>
+                <option value="" selected={values.length === 0}>
+                  (not set)
+                </option>
+                <option value="yes" selected={values[0] === '1'}>
+                  Yes
+                </option>
+                <option value="no" selected={values[0] === '0'}>
+                  No
+                </option>
+              </select>
+            ) : (
+              <select id={fid} name={f.id}>
+                <option value="" selected={values.length === 0}>
+                  (not set)
+                </option>
+                {parseOptions(f.options).map((o) => (
+                  <option value={o} selected={values[0] === o}>
+                    {o}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        );
+      })
+    )}
+    {fieldsView.hiddenValueCount > 0 && (
+      <p class="hint">
+        {fieldsView.hiddenValueCount} value{fieldsView.hiddenValueCount === 1 ? '' : 's'} from
+        fields that no longer apply (or are retired){' '}
+        {fieldsView.hiddenValueCount === 1 ? 'is' : 'are'} kept, hidden and never public.
+      </p>
+    )}
+    <p data-api-message role="status"></p>
+    {fieldsView.fields.length > 0 && (
+      <div class="actions">
+        <button type="submit">Save fields</button>
+      </div>
+    )}
+  </form>
+
   <form class="card" data-api={`/api/items/${id}/tags`} data-method="PUT" data-label="Tags">
     <h2>Tags</h2>
     <label for="tags">Tags, separated by commas</label>
-    <input id="tags" name="tags" type="text" data-type="list" value={item.tagNames.join(', ')} />
+    <input
+      id="tags"
+      name="tags"
+      type="text"
+      data-type="list"
+      autocomplete="off"
+      aria-describedby="tag-hints"
+      data-known-tags={knownTags}
+      value={item.tagNames.join(', ')}
+    />
+    <div id="tag-hints" data-tag-hints aria-live="polite"></div>
+    {categorySuggestions.length > 0 && (
+      <>
+        <p class="hint">Suggested for its categories (click to add):</p>
+        <div class="suggestions" data-category-suggestions>
+          {categorySuggestions.map((s) => (
+            <button type="button" class="small" data-add-tag={s}>
+              + {s}
+            </button>
+          ))}
+        </div>
+      </>
+    )}
     {unusedSuggestions.length > 0 && (
       <>
         <p class="hint">
@@ -330,7 +570,14 @@ const REASON: Record<string, string> = {
     </div>
   </form>
 
-  <section class="card" id="photos" data-photos data-item-id={id} aria-labelledby="photos-h">
+  <section
+    class="card"
+    id="photos"
+    data-photos
+    data-item-id={id}
+    data-watermark={watermark}
+    aria-labelledby="photos-h"
+  >
     <h2 id="photos-h">Photos and videos</h2>
     {photos.active.length === 0 ? (
       <p class="muted">No photos or videos yet.</p>
@@ -487,7 +734,7 @@ two lines.</pre>
           the cleaned copies are uploaded.
         </p>
         <ul class="photo-progress" data-photo-progress aria-live="polite"></ul>
-        <div class="video-add" data-videos data-item-id={id}>
+        <div class="video-add" data-videos data-item-id={id} data-watermark={watermark}>
           <label for="video-input">Add a video</label>
           <input
             id="video-input"
@@ -631,4 +878,7 @@ two lines.</pre>
   import '../../../scripts/video/upload.ts';
   import '../../../scripts/video/captions.ts';
   import '../../../scripts/new-category.ts';
+  import '../../../scripts/item-tags.ts';
+  import '../../../scripts/documents.ts';
+  import '../../../scripts/isbn.ts';
 </script>

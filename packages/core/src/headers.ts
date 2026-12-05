@@ -19,7 +19,22 @@ export interface HeaderOptions {
    * console. Builds and deployments never set this.
    */
   devServer?: boolean;
+  /**
+   * An embed page (PUB-13, /embed/ on the public host only): other websites
+   * may frame it, so `frame-ancestors *` and no X-Frame-Options. Every other
+   * response keeps `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
+   */
+  embeddable?: boolean;
+  /**
+   * The contact page (CON-07, public host only): the one page allowed to load
+   * Cloudflare Turnstile, so its CSP adds exactly the Turnstile origin to
+   * `script-src` and `frame-src`. Nothing else changes.
+   */
+  turnstile?: boolean;
 }
+
+/** Turnstile's only origin (CON-07). */
+export const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
 
 export const HSTS_VALUE = 'max-age=63072000; includeSubDomains';
 
@@ -64,7 +79,11 @@ export function contentSecurityPolicy(opts: HeaderOptions): string {
     // Admin compiles the WebP encoder (WebAssembly) in the browser (D-44).
     // 'wasm-unsafe-eval' allows WebAssembly compilation only; JavaScript
     // eval and inline scripts stay blocked. Public never gets it.
-    opts.host === 'admin' ? "script-src 'self' 'wasm-unsafe-eval'" : "script-src 'self'",
+    opts.host === 'admin'
+      ? "script-src 'self' 'wasm-unsafe-eval'"
+      : opts.turnstile
+        ? `script-src 'self' ${TURNSTILE_ORIGIN}`
+        : "script-src 'self'",
     "style-src 'self'",
     "img-src 'self'",
     "font-src 'self'",
@@ -72,10 +91,11 @@ export function contentSecurityPolicy(opts: HeaderOptions): string {
     "media-src 'self'",
     "manifest-src 'none'",
     "form-action 'self'",
-    "frame-ancestors 'none'",
+    opts.embeddable && opts.host === 'public' ? 'frame-ancestors *' : "frame-ancestors 'none'",
     "base-uri 'none'",
     "object-src 'none'",
   ];
+  if (opts.turnstile && opts.host === 'public') directives.push(`frame-src ${TURNSTILE_ORIGIN}`);
   if (opts.host === 'admin') {
     directives.push("require-trusted-types-for 'script'", "trusted-types 'none'");
   }
@@ -99,6 +119,7 @@ export function securityHeaders(opts: HeaderOptions): Record<string, string> {
     'X-Frame-Options': 'DENY',
     'Origin-Agent-Cluster': '?1',
   };
+  if (opts.embeddable && opts.host === 'public') delete headers['X-Frame-Options'];
   // Staging and local must never be indexed; admin never, anywhere.
   if (opts.host === 'admin' || opts.environment !== 'production') {
     headers['X-Robots-Tag'] = 'noindex, nofollow, noarchive';
@@ -123,8 +144,12 @@ export function withSecurityHeaders(response: Response, opts: HeaderOptions): Re
   const out = new Response(response.body, response);
   for (const name of STRIPPED_HEADERS) out.headers.delete(name);
   out.headers.delete('set-cookie');
+  const attachment = /^\s*attachment/i.test(out.headers.get('content-disposition') ?? '');
   for (const [name, value] of Object.entries(securityHeaders(opts))) {
-    out.headers.set(name, value);
+    // A download (ABU-04: documents, originals, exports) is also sandboxed, so
+    // even if a browser ever rendered one it could run nothing.
+    const sandboxed = attachment && name.startsWith('Content-Security-Policy');
+    out.headers.set(name, sandboxed ? `${value}; sandbox` : value);
   }
   return out;
 }

@@ -1,0 +1,192 @@
+---
+/**
+ * One custom field (ADM-08, D-78): rename, type, choices, several values,
+ * public or private (with the count of public items that will show it),
+ * retire, or delete while it holds no values.
+ */
+import { env } from 'cloudflare:workers';
+import {
+  DomainError,
+  FIELD_TYPES,
+  FIELD_TYPE_LABEL,
+  getField,
+  listCategoryTree,
+  parseOptions,
+  publicItemsWithField,
+} from '@cg/core/admin';
+import Admin from '../../layouts/Admin.astro';
+
+const id = String(Astro.params['id']);
+let field;
+try {
+  field = await getField(env.DB, id);
+} catch (err) {
+  if (err instanceof DomainError && err.code === 'not_found') {
+    return new Response(null, { status: 404 });
+  }
+  throw err;
+}
+const [tree, showing] = await Promise.all([
+  listCategoryTree(env.DB),
+  field.visibility === 'admin' ? publicItemsWithField(env.DB, id) : Promise.resolve(0),
+]);
+const cats = tree.filter((c) => field.categoryIds.includes(c.id));
+const options = parseOptions(field.options);
+const retired = field.retiredAt !== null;
+---
+
+<Admin title={`${field.label} · Fields · Admin`}>
+  <p>
+    <a href="/fields">← Fields</a>
+  </p>
+  <h1>{field.label}</h1>
+  {retired && (
+    <p class="hint">
+      Retired: hidden everywhere and never public. Its values are kept ({field.itemCount} item
+      {field.itemCount === 1 ? '' : 's'}).
+    </p>
+  )}
+
+  <form class="card" data-api={`/api/fields/${id}`} data-method="PATCH" data-then="reload">
+    <h2>Details</h2>
+    <div class="row">
+      <div>
+        <label for="label">Name</label>
+        <input id="label" name="label" type="text" required maxlength="100" value={field.label} />
+      </div>
+      <div>
+        <label for="type">Type</label>
+        <select id="type" name="type">
+          {FIELD_TYPES.map((t) => (
+            <option value={t} selected={t === field.type}>
+              {FIELD_TYPE_LABEL[t]}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+    <p class="hint">
+      Changing the type works only if every value fits the new type; nothing is changed otherwise.
+      Address name: <code>{field.key}</code>.
+    </p>
+    <label for="options">Choices (for a choice list, one per line)</label>
+    <textarea
+      id="options"
+      name="options"
+      data-type="lines"
+      rows="4"
+      set:text={options.join('\n')}
+    ></textarea>
+    <label class="inline">
+      <input type="checkbox" name="multiple" data-type="bool" checked={field.multiple} />
+      Several values (Text only)
+    </label>
+    <p data-api-message role="status"></p>
+    <div class="actions">
+      <button class="primary" type="submit">
+        Save
+      </button>
+    </div>
+  </form>
+
+  <section class="card">
+    <h2>Who sees it</h2>
+    {field.visibility === 'public' ? (
+      <>
+        <p>
+          <span class="badge public">Public</span> Shown on public items that have a value.
+        </p>
+        <div class="actions">
+          <button
+            type="button"
+            data-api={`/api/fields/${id}/visibility`}
+            data-method="POST"
+            data-body={JSON.stringify({ visibility: 'admin' })}
+            data-then="reload"
+          >
+            Make private
+          </button>
+        </div>
+      </>
+    ) : (
+      <>
+        <p>
+          <span class="badge private">Private</span> Only you see it, in the admin.
+        </p>
+        {!retired && (
+          <div class="actions">
+            <button
+              type="button"
+              data-api={`/api/fields/${id}/visibility`}
+              data-method="POST"
+              data-body={JSON.stringify({ visibility: 'public', count: showing })}
+              data-confirm={`Make "${field.label}" public? It will start showing on ${showing} public item${showing === 1 ? '' : 's'} that already have a value.`}
+              data-then="reload"
+            >
+              Make public ({showing} public item{showing === 1 ? '' : 's'} will show it)
+            </button>
+          </div>
+        )}
+      </>
+    )}
+  </section>
+
+  <section class="card">
+    <h2>Categories that use it</h2>
+    {cats.length === 0 ? (
+      <p class="muted">None yet. Pick it from a category's Fields page.</p>
+    ) : (
+      <ul>
+        {cats.map((c) => (
+          <li>
+            <a href={`/categories/${c.id}/fields`}>{c.name}</a>
+          </li>
+        ))}
+      </ul>
+    )}
+    <p class="hint">Their subcategories use it too.</p>
+  </section>
+
+  <section class="card">
+    <h2>Retire or delete</h2>
+    <div class="actions">
+      {retired ? (
+        <button
+          type="button"
+          data-api={`/api/fields/${id}/retire`}
+          data-method="POST"
+          data-body={JSON.stringify({ retired: false })}
+          data-then="reload"
+        >
+          Bring back
+        </button>
+      ) : (
+        <button
+          type="button"
+          data-api={`/api/fields/${id}/retire`}
+          data-method="POST"
+          data-body={JSON.stringify({ retired: true })}
+          data-confirm={`Retire "${field.label}"? It disappears from items and the public site; its values are kept and you can bring it back.`}
+          data-then="reload"
+        >
+          Retire
+        </button>
+      )}
+      {field.itemCount === 0 && (
+        <button
+          type="button"
+          class="danger"
+          data-api={`/api/fields/${id}`}
+          data-method="DELETE"
+          data-confirm={`Delete "${field.label}"? No item has a value in it.`}
+          data-then="redirect:/fields"
+        >
+          Delete
+        </button>
+      )}
+    </div>
+    {field.itemCount > 0 && (
+      <p class="hint">A field that holds values can only be retired, never deleted.</p>
+    )}
+  </section>
+</Admin>

@@ -1,0 +1,70 @@
+---
+/**
+ * Re-making public files with the current watermark (MED-06, D-100). Runs in
+ * this browser: for each photo that's out of date, the private master is
+ * downloaded, the public sizes are made again with the watermark, uploaded,
+ * and swapped in. The old files keep serving until each swap. Safe to stop
+ * and start again: it only ever works on what's still out of date.
+ */
+import { env } from 'cloudflare:workers';
+import { watermarkStatus } from '@cg/core/admin';
+import Admin from '../../layouts/Admin.astro';
+import { watermarkDefaults } from '../../lib/watermark.ts';
+
+const status = await watermarkStatus(env.DB, watermarkDefaults());
+---
+
+<Admin title="Watermark · Admin">
+  <p>
+    <a href="/settings">← Settings</a>
+  </p>
+  <h1>Watermark</h1>
+  <section class="card" aria-labelledby="wm-status-h" data-watermark-job>
+    <h2 id="wm-status-h">Out of date</h2>
+    <p>
+      {status.text ? (
+        <>
+          Watermark: <strong>{status.text}</strong>
+        </>
+      ) : (
+        'The watermark is switched off in Settings.'
+      )}
+    </p>
+    <p data-wm-counts>
+      {status.photos.length} photo{status.photos.length === 1 ? '' : 's'} and {status.videos.length}{' '}
+      video{status.videos.length === 1 ? '' : 's'} to re-make (of {status.checked} checked).
+    </p>
+    <p class="hint">
+      Use a computer and keep this tab open; the screen stays awake. Each photo takes a few seconds;
+      a video about as long as it plays, or longer. Stopping is safe: starting again carries on with
+      whatever is still out of date. Your originals are never changed.
+    </p>
+    <div class="actions">
+      <button
+        type="button"
+        class="primary"
+        data-wm-start
+        disabled={status.photos.length + status.videos.length === 0}
+        data-photos={JSON.stringify(status.photos)}
+        data-videos={JSON.stringify(status.videos)}
+      >
+        Re-make them
+      </button>
+      <button type="button" data-wm-stop hidden>
+        Stop after this one
+      </button>
+    </div>
+    <progress
+      data-wm-progress
+      max={status.photos.length + status.videos.length}
+      value="0"
+      hidden
+    ></progress>
+    <p data-wm-message role="status" aria-live="polite"></p>
+    <ul class="hint" data-wm-errors></ul>
+  </section>
+</Admin>
+
+<script>
+  import '../../scripts/watermark-job.ts';
+</script>

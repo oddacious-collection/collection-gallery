@@ -26,6 +26,15 @@ export interface Make {
   title?: string;
   /** Bytes per video frame (default 6): large frames make multi-chunk files. */
   frameBytes?: number;
+  /** Frames out of display order (I P B P B ...), as B-frame encoders write: adds ctts and cslg. */
+  bFrames?: boolean;
+}
+
+/** Frame i's display position: swapped in pairs after the key frame (1↔2, 3↔4, …) with B-frames. */
+function displayOrder(i: number, frames: number, bFrames = false): number {
+  if (!bFrames || i === 0) return i;
+  if (i % 2 === 1) return i + 1 < frames ? i + 1 : i;
+  return i - 1;
 }
 
 export async function makeMp4(o: Make = {}): Promise<Uint8Array> {
@@ -45,7 +54,12 @@ export async function makeMp4(o: Make = {}): Promise<Uint8Array> {
   const frames = Math.round((o.seconds ?? 2) * 30);
   for (let i = 0; i < frames; i++) {
     await video.add(
-      new EncodedPacket(frame(i, o.frameBytes ?? 6), i === 0 ? 'key' : 'delta', i / 30, 1 / 30),
+      new EncodedPacket(
+        frame(i, o.frameBytes ?? 6),
+        i === 0 ? 'key' : 'delta',
+        displayOrder(i, frames, o.bFrames) / 30,
+        1 / 30,
+      ),
       i === 0
         ? {
             decoderConfig: {

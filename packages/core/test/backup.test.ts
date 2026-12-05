@@ -11,6 +11,8 @@ import {
   isRetryable,
   retryPolicy,
   alertText,
+  ExportTooLargeError,
+  MAX_EXPORT_BYTES,
   exportDatabase,
   exportableTables,
   gunzip,
@@ -163,6 +165,14 @@ describe('database export', () => {
     expect(parseExport(JSON.stringify(data)).exportedAt).toBe('2026-12-01T03:30:00.000Z');
     expect(() => parseExport('{"format":"other"}')).toThrow();
   });
+
+  it('stops with a clear error when the export would be too large to build in memory', async () => {
+    await createItem(env.DB, { title: 'A'.repeat(200) }, ACTOR);
+    await expect(exportDatabase(env.DB, new Date(), 100)).rejects.toBeInstanceOf(
+      ExportTooLargeError,
+    );
+    expect(MAX_EXPORT_BYTES).toBeGreaterThanOrEqual(16 * 1024 * 1024);
+  });
 });
 
 describe('a backup run', () => {
@@ -244,6 +254,38 @@ describe('a backup run', () => {
       /refusing to hide/,
     );
     expect(fake.files.every((x) => !x.hidden)).toBe(true);
+  });
+
+  it('retries an R2 listing that fails with an internal error (staging, 2026-12-01)', async () => {
+    const r2Error = () =>
+      new Error('list: We encountered an internal error. Please try again. (10001)');
+    const flaky = (failures: number): R2Bucket => {
+      let left = failures;
+      return new Proxy(env.MEDIA_PRIVATE, {
+        get(target, prop) {
+          if (prop === 'list') {
+            return (opts?: R2ListOptions) =>
+              left-- > 0 ? Promise.reject(r2Error()) : target.list(opts);
+          }
+          const value = Reflect.get(target, prop) as unknown;
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+    };
+    await env.MEDIA_PRIVATE.put('flakylist000000000000001', new Uint8Array([7]));
+
+    // Two failures, then a good answer: the run carries on as normal.
+    const fake = new FakeB2();
+    const bindings = { DB: env.DB, MEDIA_PRIVATE: flaky(2) };
+    const report = await runBackup(config, bindings, 'media', new Date(), fake.fetch);
+    expect(report.media.failed).toBe(0);
+    expect(fake.named('media-private/flakylist000000000000001')).toHaveLength(1);
+
+    // Failing every time still fails the run (and so sends the alert).
+    const broken = { DB: env.DB, MEDIA_PRIVATE: flaky(retryPolicy.attempts) };
+    await expect(
+      runBackup(config, broken, 'media', new Date(), new FakeB2().fetch),
+    ).rejects.toThrow(/10001/);
   });
 
   it('streams a large original (a video master) instead of reading it into memory', async () => {

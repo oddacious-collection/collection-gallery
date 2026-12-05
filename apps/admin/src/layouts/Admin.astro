@@ -1,7 +1,7 @@
 ---
 import '../styles/admin.css';
 import { env } from 'cloudflare:workers';
-import { countInbox, countReviewQueue } from '@cg/core/admin';
+import { countInbox, countNewMessages, countReviewQueue } from '@cg/core/admin';
 
 interface Props {
   title: string;
@@ -9,7 +9,11 @@ interface Props {
 const { title } = Astro.props;
 const path = Astro.url.pathname;
 const view = Astro.url.searchParams.get('view');
-const [inbox, toReview] = await Promise.all([countInbox(env.DB), countReviewQueue(env.DB)]);
+const [inbox, toReview, newMessages] = await Promise.all([
+  countInbox(env.DB),
+  countReviewQueue(env.DB),
+  countNewMessages(env.DB),
+]);
 const nav = [
   { href: '/items', label: 'Items', current: path === '/items' && view !== 'trash' },
   { href: '/items/new', label: 'New item', current: path === '/items/new' },
@@ -19,6 +23,19 @@ const nav = [
     current: path === '/inbox',
   },
   { href: '/categories', label: 'Categories', current: path === '/categories' },
+  { href: '/fields', label: 'Fields', current: path.startsWith('/fields') },
+  { href: '/tags', label: 'Tags', current: path === '/tags' },
+  {
+    href: '/messages',
+    label: newMessages > 0 ? `Messages (${newMessages})` : 'Messages',
+    current: path === '/messages',
+  },
+  { href: '/grants', label: 'Grants', current: path.startsWith('/grants') },
+  { href: '/dashboard', label: 'Dashboard', current: path === '/dashboard' },
+  { href: '/security', label: 'Security', current: path === '/security' },
+  { href: '/pages', label: 'Pages', current: path === '/pages' },
+  { href: '/settings', label: 'Settings', current: path === '/settings' },
+  { href: '/help', label: 'Help', current: path.startsWith('/help') },
   { href: '/import', label: 'Import', current: path === '/import' },
   ...(toReview > 0 || path.startsWith('/review')
     ? [

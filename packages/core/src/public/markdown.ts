@@ -5,7 +5,9 @@
  * Supported: paragraphs (blank line), line breaks (single newline), headings
  * (`## `, `### `), bullet lists (`- `, `* `), numbered lists (`1. `),
  * **bold**, *italic*, and [links](https://…) to http, https and mailto only.
- * Everything else is shown as plain text.
+ * Everything else is shown as plain text. With `linkBase` (the admin's Help,
+ * D-88) relative links are resolved against it first; public text never
+ * passes one, so there only absolute links work.
  *
  * Safety: every character of input text goes through `escapeHtml` before it
  * is placed in the output; the only tags emitted are the fixed ones above.
@@ -38,13 +40,13 @@ export function escapeHtml(s: string): string {
   return out;
 }
 
-/** A link target we allow, or null. */
-export function safeHref(raw: string): string | null {
+/** A link target we allow, or null. `base` resolves relative links (Help only). */
+export function safeHref(raw: string, base?: string): string | null {
   const url = raw.trim();
   if (url.length === 0 || url.length > 2000) return null;
   let parsed: URL;
   try {
-    parsed = new URL(url);
+    parsed = base === undefined ? new URL(url) : new URL(url, base);
   } catch {
     return null;
   }
@@ -59,7 +61,7 @@ export function safeHref(raw: string): string | null {
 }
 
 /** Inline formatting of one line or paragraph of text. */
-export function renderInline(text: string): string {
+export function renderInline(text: string, linkBase?: string): string {
   let out = '';
   let i = 0;
   let strong = false;
@@ -100,10 +102,10 @@ export function renderInline(text: string): string {
       const close = text.indexOf('](', i + 1);
       const end = close === -1 ? -1 : text.indexOf(')', close + 2);
       if (close !== -1 && end !== -1 && !text.slice(i + 1, close).includes('[')) {
-        const href = safeHref(text.slice(close + 2, end));
+        const href = safeHref(text.slice(close + 2, end), linkBase);
         const label = text.slice(i + 1, close);
         if (href && label.trim()) {
-          out += `<a href="${escapeHtml(href)}" rel="nofollow noopener noreferrer">${renderInline(label)}</a>`;
+          out += `<a href="${escapeHtml(href)}" rel="nofollow noopener noreferrer">${renderInline(label, linkBase)}</a>`;
           i = end + 1;
           continue;
         }
@@ -134,8 +136,12 @@ function listMarker(line: string): { kind: 'ul' | 'ol'; text: string } | null {
 }
 
 /** Renders restricted Markdown to safe HTML. `headingBase` shifts heading levels (2 → h2). */
-export function renderMarkdown(source: string, opts: { headingBase?: 2 | 3 } = {}): string {
+export function renderMarkdown(
+  source: string,
+  opts: { headingBase?: 2 | 3; linkBase?: string } = {},
+): string {
   const base = opts.headingBase ?? 2;
+  const inline = (t: string) => renderInline(t, opts.linkBase);
   const blocks: Block[] = [];
   let para: string[] = [];
   const flush = () => {
@@ -169,12 +175,12 @@ export function renderMarkdown(source: string, opts: { headingBase?: 2 | 3 } = {
 
   return blocks
     .map((b) => {
-      if (b.kind === 'p') return `<p>${b.lines.map(renderInline).join('<br>')}</p>`;
+      if (b.kind === 'p') return `<p>${b.lines.map(inline).join('<br>')}</p>`;
       if (b.kind === 'h') {
         const level = Math.min(6, b.level + (base - 2));
-        return `<h${level}>${renderInline(b.text)}</h${level}>`;
+        return `<h${level}>${inline(b.text)}</h${level}>`;
       }
-      return `<${b.kind}>${b.items.map((x) => `<li>${renderInline(x)}</li>`).join('')}</${b.kind}>`;
+      return `<${b.kind}>${b.items.map((x) => `<li>${inline(x)}</li>`).join('')}</${b.kind}>`;
     })
     .join('\n');
 }

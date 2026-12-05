@@ -62,6 +62,7 @@ const LEAVES = new Set([
   'esds',
   'stts',
   'ctts',
+  'cslg', // frame-reordering (B-frame) timing: five numbers, size-checked in readLeaf
   'stsc',
   'stsz',
   'stco',
@@ -123,6 +124,8 @@ interface Track {
   sizes: number[];
   stsc: Array<{ firstChunk: number; samplesPerChunk: number }>;
   offsets: number[];
+  /** Length of the `sdtp` table, if any: must equal the sample count. */
+  sdtpBytes?: number;
 }
 
 class Reader {
@@ -208,6 +211,112 @@ function zeroTimes(r: Reader, body: number): void {
   if (c !== 0 || m !== 0) throw new Mp4Error('has_metadata', 'timestamp');
 }
 
+/**
+ * Every allowed box must be exactly as long as its own fields say, so no
+ * bytes can ride along after them (they'd be stored, unchecked, with the
+ * file). A box of any other length is refused as `has_metadata: <type> size`.
+ */
+function exactly(b: Box, bodyBytes: number): void {
+  if (b.end - b.body !== bodyBytes) throw new Mp4Error('has_metadata', `${b.type} size`);
+}
+
+/** A full box's version, which must be one of `allowed`. */
+function versionOf(r: Reader, b: Box, allowed: readonly number[]): number {
+  const v = r.u8(b.body);
+  if (!allowed.includes(v)) throw new Mp4Error('has_metadata', `${b.type} size`);
+  return v;
+}
+
+/** An entry count, bounded so a forged one can't make the check run for ever. */
+function countAt(r: Reader, at: number, type: string): number {
+  const n = r.u32(at);
+  if (n > 1_000_000) throw new Mp4Error('malformed', `${type} count`);
+  return n;
+}
+
+/** Bytes that must all be zero (reserved fields). */
+function zeros(r: Reader, from: number, to: number, type: string): void {
+  for (let i = from; i < to; i++) if (r.u8(i) !== 0) throw new Mp4Error('has_metadata', type);
+}
+
+/**
+ * The AVC decoder configuration (ISO 14496-15): its parameter sets, then
+ * (High profiles only) the optional extension, and nothing after.
+ */
+function checkAvcC(r: Reader, b: Box): void {
+  let at = b.body;
+  const need = (n: number) => {
+    if (at + n > b.end) throw new Mp4Error('has_metadata', 'avcC size');
+  };
+  need(6);
+  if (r.u8(at) !== 1) throw new Mp4Error('wrong_codec', 'avcC version');
+  const profile = r.u8(at + 1);
+  const sps = r.u8(at + 5) & 0x1f;
+  at += 6;
+  const sets = (n: number) => {
+    for (let i = 0; i < n; i++) {
+      need(2);
+      const len = r.u16(at);
+      at += 2;
+      need(len);
+      at += len;
+    }
+  };
+  sets(sps);
+  need(1);
+  const pps = r.u8(at);
+  at += 1;
+  sets(pps);
+  if (at < b.end && [100, 110, 122, 144].includes(profile)) {
+    need(4);
+    const spsExt = r.u8(at + 3);
+    at += 4;
+    sets(spsExt);
+  }
+  if (at !== b.end) throw new Mp4Error('has_metadata', 'avcC size');
+}
+
+/** An MPEG-4 descriptor's tag and length (1 to 4 length bytes, 7 bits each). */
+function descriptor(
+  r: Reader,
+  at: number,
+  end: number,
+): { tag: number; body: number; end: number } {
+  const tag = r.u8(at);
+  let len = 0;
+  let p = at + 1;
+  for (let i = 0; i < 4; i++) {
+    const c = r.u8(p++);
+    len = (len << 7) | (c & 0x7f);
+    if (!(c & 0x80)) break;
+    if (i === 3) throw new Mp4Error('malformed', 'esds length');
+  }
+  if (p + len > end) throw new Mp4Error('has_metadata', 'esds size');
+  return { tag, body: p, end: p + len };
+}
+
+/**
+ * The AAC elementary stream descriptor: exactly one ES descriptor (no URL,
+ * no dependencies) holding one decoder config (with the short AAC setup) and
+ * one sync-layer config, and nothing else anywhere.
+ */
+function checkEsds(r: Reader, b: Box): void {
+  versionOf(r, b, [0]);
+  const es = descriptor(r, b.body + 4, b.end);
+  if (es.tag !== 3 || es.end !== b.end) throw new Mp4Error('has_metadata', 'esds size');
+  if (r.u8(es.body + 2) !== 0) throw new Mp4Error('has_metadata', 'esds flags');
+  const dc = descriptor(r, es.body + 3, es.end);
+  if (dc.tag !== 4) throw new Mp4Error('has_metadata', 'esds size');
+  const dsi = descriptor(r, dc.body + 13, dc.end);
+  if (dsi.tag !== 5 || dsi.end !== dc.end || dsi.end - dsi.body > 16) {
+    throw new Mp4Error('has_metadata', 'esds size');
+  }
+  const sl = descriptor(r, dc.end, es.end);
+  if (sl.tag !== 6 || sl.end !== es.end || sl.end - sl.body !== 1) {
+    throw new Mp4Error('has_metadata', 'esds size');
+  }
+}
+
 function readLeaf(
   r: Reader,
   b: Box,
@@ -217,11 +326,13 @@ function readLeaf(
   const v = r.u8(b.body);
   switch (b.type) {
     case 'mvhd':
+      exactly(b, versionOf(r, b, [0, 1]) === 1 ? 112 : 100);
       zeroTimes(r, b.body);
       movie.timescale = v === 1 ? r.u32(b.body + 20) : r.u32(b.body + 12);
       movie.duration = v === 1 ? r.u64(b.body + 24) : r.u32(b.body + 16);
       return;
     case 'tkhd': {
+      exactly(b, versionOf(r, b, [0, 1]) === 1 ? 96 : 84);
       zeroTimes(r, b.body);
       if (!track) throw new Mp4Error('malformed', 'tkhd');
       const wAt = b.body + (v === 1 ? 88 : 76);
@@ -230,6 +341,7 @@ function readLeaf(
       return;
     }
     case 'mdhd':
+      exactly(b, versionOf(r, b, [0, 1]) === 1 ? 36 : 24);
       zeroTimes(r, b.body);
       if (!track) throw new Mp4Error('malformed', 'mdhd');
       track.timescale = v === 1 ? r.u32(b.body + 20) : r.u32(b.body + 12);
@@ -237,20 +349,99 @@ function readLeaf(
       return;
     case 'hdlr':
       if (!track) throw new Mp4Error('malformed', 'hdlr');
+      versionOf(r, b, [0]);
       track.handler = r.type(b.body + 8);
+      zeros(r, b.body + 12, b.body + 24, 'hdlr reserved');
       if (!r.plainText(b.body + 24, b.end, 64)) throw new Mp4Error('has_metadata', 'handler name');
       return;
+    case 'vmhd':
+      exactly(b, 12);
+      return;
+    case 'smhd':
+      exactly(b, 8);
+      return;
+    case 'url ':
+      // Flag 1: the media is in this file. Without it, the box would carry a location string.
+      exactly(b, 4);
+      if ((r.u32(b.body) & 0xffffff) !== 1) throw new Mp4Error('has_metadata', 'url flags');
+      return;
+    case 'btrt':
+      exactly(b, 12);
+      return;
+    case 'pasp':
+      exactly(b, 8);
+      return;
+    case 'colr':
+      // Only the plain colour description (nclx); an ICC profile can name the device.
+      if (r.type(b.body) !== 'nclx') throw new Mp4Error('has_metadata', 'colr profile');
+      exactly(b, 11);
+      return;
+    case 'avcC':
+      checkAvcC(r, b);
+      return;
+    case 'esds':
+      checkEsds(r, b);
+      return;
+    case 'elst': {
+      const ver = versionOf(r, b, [0, 1]);
+      exactly(b, 8 + countAt(r, b.body + 4, 'elst') * (ver === 1 ? 20 : 12));
+      return;
+    }
+    case 'stts':
+    case 'ctts':
+      versionOf(r, b, b.type === 'ctts' ? [0, 1] : [0]);
+      exactly(b, 8 + countAt(r, b.body + 4, b.type) * 8);
+      return;
+    case 'stss':
+      versionOf(r, b, [0]);
+      exactly(b, 8 + countAt(r, b.body + 4, 'stss') * 4);
+      return;
+    case 'cslg': {
+      // Composition-to-decode timing, written when the encoder uses B-frames
+      // (Mediabunny, from some browsers' H.264 encoders): exactly five numbers
+      // (32-bit in version 0, 64-bit in version 1), no flags, nothing else.
+      if (!track) throw new Mp4Error('malformed', 'cslg');
+      const flags = r.u32(b.body) & 0xffffff;
+      if (v > 1 || flags !== 0 || b.end - b.body !== (v === 1 ? 44 : 24)) {
+        throw new Mp4Error('has_metadata', 'cslg size');
+      }
+      return;
+    }
+    case 'sdtp':
+      // One byte per sample: checked against the sample count once the table is read.
+      versionOf(r, b, [0]);
+      if (track) track.sdtpBytes = b.end - b.body - 4;
+      return;
+    case 'sgpd': {
+      // Sample group descriptions (e.g. AAC's pre-roll): version 1 or 2 with a
+      // fixed entry length, so the size follows from the count.
+      const ver = versionOf(r, b, [1, 2]);
+      const length = r.u32(b.body + 8);
+      const countAtOffset = b.body + (ver === 2 ? 16 : 12);
+      if (length === 0 || length > 64) throw new Mp4Error('has_metadata', 'sgpd size');
+      exactly(b, countAtOffset - b.body + 4 + countAt(r, countAtOffset, 'sgpd') * length);
+      return;
+    }
+    case 'sbgp': {
+      const ver = versionOf(r, b, [0, 1]);
+      const countAtOffset = b.body + (ver === 1 ? 12 : 8);
+      exactly(b, countAtOffset - b.body + 4 + countAt(r, countAtOffset, 'sbgp') * 8);
+      return;
+    }
     case 'stsz': {
       if (!track) throw new Mp4Error('malformed', 'stsz');
+      versionOf(r, b, [0]);
       const fixed = r.u32(b.body + 4);
-      const n = r.u32(b.body + 8);
-      if (n > 1_000_000) throw new Mp4Error('malformed', 'stsz count');
+      const n = countAt(r, b.body + 8, 'stsz');
+      exactly(b, 12 + (fixed ? 0 : 4 * n));
       for (let i = 0; i < n; i++) track.sizes.push(fixed || r.u32(b.body + 12 + 4 * i));
       return;
     }
     case 'stsc': {
       if (!track) throw new Mp4Error('malformed', 'stsc');
-      const n = r.u32(b.body + 4);
+      versionOf(r, b, [0]);
+      const n = countAt(r, b.body + 4, 'stsc');
+      exactly(b, 8 + 12 * n);
       for (let i = 0; i < n; i++) {
         track.stsc.push({
           firstChunk: r.u32(b.body + 8 + 12 * i),
@@ -262,7 +453,9 @@ function readLeaf(
     case 'stco':
     case 'co64': {
       if (!track) throw new Mp4Error('malformed', b.type);
-      const n = r.u32(b.body + 4);
+      versionOf(r, b, [0]);
+      const n = countAt(r, b.body + 4, b.type);
+      exactly(b, 8 + (b.type === 'stco' ? 4 : 8) * n);
       for (let i = 0; i < n; i++) {
         track.offsets.push(
           b.type === 'stco' ? r.u32(b.body + 8 + 4 * i) : r.u64(b.body + 8 + 8 * i),
@@ -271,7 +464,8 @@ function readLeaf(
       return;
     }
     default:
-      return;
+      // Every leaf on the allow-list has a case above.
+      throw new Mp4Error('has_metadata', `box ${JSON.stringify(b.type)}`);
   }
 }
 
@@ -302,6 +496,8 @@ function walk(
           if (len > 31 || !r.plainText(b.body + 43, b.body + 43 + len, 31)) {
             throw new Mp4Error('has_metadata', 'encoder name');
           }
+          // The rest of the 32-byte field is padding, and must be empty.
+          zeros(r, b.body + 43 + len, b.body + 74, 'encoder name');
           const w = r.u16(b.body + 24);
           const h = r.u16(b.body + 26);
           if (!fitsPicture(w, h)) throw new Mp4Error('too_large_picture', `${w}x${h}`);
@@ -396,6 +592,11 @@ export function verifyMp4Header(
     if (v.entry !== 'avc1') throw new Mp4Error('wrong_codec', 'video');
     if (audio[0] && audio[0].entry !== 'mp4a') throw new Mp4Error('wrong_codec', 'audio');
 
+    for (const t of tracks) {
+      if (t.sdtpBytes !== undefined && t.sdtpBytes !== t.sizes.length) {
+        throw new Mp4Error('has_metadata', 'sdtp size');
+      }
+    }
     if (!movie.timescale) throw new Mp4Error('malformed', 'mvhd');
     const durations = [movie.duration / movie.timescale];
     for (const t of tracks) {

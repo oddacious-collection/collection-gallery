@@ -1,0 +1,82 @@
+---
+/**
+ * A new permission grant (ADM-17): from a message (?request=, filled in
+ * from it, D-102's exact photos), from an item (?item=), or on its own.
+ */
+import { env } from 'cloudflare:workers';
+import { DomainError, getItem, grantDraftFromMessage, grantPhotoChoices } from '@cg/core/admin';
+import Admin from '../../layouts/Admin.astro';
+import GrantForm from '../../components/GrantForm.astro';
+
+const requestId = Astro.url.searchParams.get('request');
+const itemParam = Astro.url.searchParams.get('item');
+const today = new Date().toISOString().slice(0, 10);
+let values = {
+  requesterName: '',
+  requesterEmail: '',
+  intendedUse: '',
+  whereUsed: '',
+  creditLine: '',
+  grantedOn: today,
+  terms: '',
+  notes: '',
+  mediaIds: [] as string[],
+};
+let itemId: string | null = null;
+let itemTitle = '';
+try {
+  if (requestId) {
+    const draft = await grantDraftFromMessage(env.DB, requestId);
+    if (draft.alreadyGrantedId) return Astro.redirect(`/grants/${draft.alreadyGrantedId}`);
+    itemId = draft.itemId ?? null;
+    values = {
+      requesterName: draft.requesterName,
+      requesterEmail: draft.requesterEmail,
+      intendedUse: draft.intendedUse ?? '',
+      whereUsed: draft.whereUsed ?? '',
+      creditLine: draft.creditLine ?? '',
+      grantedOn: today,
+      terms: '',
+      notes: '',
+      mediaIds: draft.mediaIds ?? [],
+    };
+  } else if (itemParam) {
+    itemId = itemParam;
+  }
+  if (itemId) itemTitle = (await getItem(env.DB, itemId)).title;
+} catch (err) {
+  if (err instanceof DomainError && err.code === 'not_found') {
+    return new Response(null, { status: 404 });
+  }
+  throw err;
+}
+const photos = itemId ? await grantPhotoChoices(env.DB, itemId) : [];
+---
+
+<Admin title="New grant · Admin">
+  <p>
+    <a href="/grants">← Grants</a>
+  </p>
+  <h1>Grant permission</h1>
+  <p class="hint">
+    {itemId ? (
+      <>
+        For <a href={`/items/${itemId}`}>{itemTitle}</a>.{' '}
+      </>
+    ) : (
+      'Not tied to an item. '
+    )}
+    {requestId && 'Filled in from their message, which is kept with the grant. '}
+    Recording a grant sends nothing: tell them yourself.
+  </p>
+  <GrantForm
+    api="/api/grants"
+    method="POST"
+    then="redirect:/grants/{id}"
+    values={values}
+    photos={photos}
+    itemId={itemId}
+    requestId={requestId}
+    submit="Record the grant"
+  />
+</Admin>

@@ -1,0 +1,81 @@
+---
+/**
+ * The site's own pages (PUB-12): About, Using my photos (RGT-05) and
+ * Privacy (PRV-05). Each shows its default text until saved; "Restore the
+ * default" forgets the saved text.
+ */
+import { env } from 'cloudflare:workers';
+import { PAGE_BODY_MAX, getSettings, listPages } from '@cg/core/admin';
+import Admin from '../layouts/Admin.astro';
+import { shortDateTime } from '../lib/format.ts';
+
+const settings = await getSettings(env.DB, { ownerName: env.OWNER_NAME });
+const pages = await listPages(env.DB, settings.defaultLicense === 'arr');
+const NAMES: Record<string, string> = {
+  about: 'About',
+  'using-photos': 'Using my photos',
+  privacy: 'Privacy',
+};
+---
+
+<Admin title="Pages · Admin">
+  <h1>Pages</h1>
+  <p class="hint">
+    The site's own pages, linked at the bottom of every public page. Write them like item
+    descriptions: <strong>**bold**</strong>, <em>*italic*</em>, "## " for a heading, "- " for a
+    list, and [text](https://…) or [text](/collections) for a link. In the text, {'{owner}'} becomes
+    your pen name, {'{domain}'} the site's address, and {'{license}'} with {'{licenseUrl}'} the
+    default licence and its link.
+  </p>
+  {pages.map((p) => (
+    <form
+      class="card"
+      data-api={`/api/pages/${p.slug}`}
+      data-method="PUT"
+      data-label={NAMES[p.slug] ?? p.slug}
+    >
+      <h2>{NAMES[p.slug] ?? p.slug}</h2>
+      <p class="hint">
+        {p.isDefault ? (
+          'Showing the default text.'
+        ) : (
+          <>Saved {p.updatedAt ? shortDateTime(p.updatedAt) : ''}.</>
+        )}{' '}
+        <a href={`${env.PUBLIC_ORIGIN}/${p.slug}`}>See it on the site</a>
+      </p>
+      <label for={`title-${p.slug}`}>Title</label>
+      <input
+        id={`title-${p.slug}`}
+        name="title"
+        type="text"
+        required
+        maxlength="100"
+        value={p.title}
+      />
+      <label for={`body-${p.slug}`}>Text</label>
+      <textarea
+        id={`body-${p.slug}`}
+        name="body"
+        rows="16"
+        maxlength={PAGE_BODY_MAX}
+        set:text={p.body}
+      />
+      <p data-api-message role="status" />
+      <div class="actions">
+        <button class="primary" type="submit">
+          Save
+        </button>
+        {!p.isDefault && (
+          <button
+            type="button"
+            data-api={`/api/pages/${p.slug}`}
+            data-method="DELETE"
+            data-confirm={`Replace your text on "${NAMES[p.slug] ?? p.slug}" with the default text?`}
+          >
+            Restore the default
+          </button>
+        )}
+      </div>
+    </form>
+  ))}
+</Admin>

@@ -21,7 +21,7 @@ import { items, media } from '../db/schema.ts';
 import { IMPORT_KEY_PATTERN } from '../import/instagram.ts';
 import { PostAction, TitleConfidence } from '../import/plan.ts';
 import { createItem } from './items.ts';
-import { DESCRIPTION_MAX, TAG_NAME_MAX, TITLE_MAX } from './validation.ts';
+import { DESCRIPTION_MAX, TAG_NAME_MAX, TITLE_MAX, singleLine } from './validation.ts';
 
 export const SOURCE_HASH_PATTERN = /^[0-9a-f]{64}$/;
 
@@ -35,6 +35,8 @@ export const ImportReview = z.strictObject({
     .regex(/^[a-z0-9-]{1,60}$/)
     .optional(),
   mentionsRemoved: z.int().min(0).max(1000),
+  /** Plan caption edits (they remove private details) that matched nothing. */
+  captionEditsUnmatched: z.int().min(1).max(100).optional(),
   /** The plan had no entry for this post (title made from the caption). */
   notInPlan: z.boolean().optional(),
   /** Set by the review queue (json_set writes 1) once the owner has dealt with it. */
@@ -44,7 +46,7 @@ export type ImportReview = z.infer<typeof ImportReview>;
 
 export const ImportedItem = z.strictObject({
   importKey: z.string().regex(IMPORT_KEY_PATTERN),
-  title: z.string().trim().min(1).max(TITLE_MAX),
+  title: singleLine(TITLE_MAX),
   description: z.string().max(DESCRIPTION_MAX),
   postedAt: z.iso.datetime({ offset: false }),
   sourceCaption: z.string().max(10_000),

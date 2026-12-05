@@ -16,8 +16,9 @@
 import { eq, inArray, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { z } from 'zod';
-import { categories, hashtagRules, items } from '../db/schema.ts';
+import { LICENSES, WATERMARK_OVERRIDES, categories, hashtagRules, items } from '../db/schema.ts';
 import { ULID_PATTERN } from '../ids.ts';
+import { slugify } from '../slug.ts';
 import { importReviewOf, type ImportReview } from './import.ts';
 import { audit, run } from './db-util.ts';
 import { DomainError } from './domain-error.ts';
@@ -34,6 +35,7 @@ import {
   MAX_CATEGORIES_PER_ITEM,
   TAG_NAME_MAX,
   TITLE_MAX,
+  TagName,
   TagNames,
 } from './validation.ts';
 
@@ -49,6 +51,7 @@ const FLAGGED = sql`(json_extract(items.import_review, '$.action') = 'maybe-skip
   OR json_extract(items.import_review, '$.titleConfidence') IN ('low', 'medium')
   OR json_extract(items.import_review, '$.duplicateGroup') IS NOT NULL
   OR json_extract(items.import_review, '$.mentionsRemoved') > 0
+  OR json_extract(items.import_review, '$.captionEditsUnmatched') > 0
   OR json_extract(items.import_review, '$.notInPlan') = 1)`;
 const REPEATS = sql`json_extract(items.import_review, '$.duplicateGroup') IS NOT NULL`;
 
@@ -182,6 +185,8 @@ export async function saveReview(
   if (!ULID_PATTERN.test(id)) throw new DomainError('not_found');
   const item = await getItem(d1, id);
   if (item.importKey === null) throw new DomainError('not_found');
+  // Trashed in another tab since this page was opened: nothing is changed.
+  if (item.deletedAt !== null) throw new DomainError('conflict', { reasons: ['in_trash'] });
   const at = now.toISOString();
   if (data.then === 'trash') {
     await trashItem(d1, id, actor, now);
@@ -253,12 +258,14 @@ export const HashtagRule = z.strictObject({
     .transform((s) => s.replace(/^#/, '').toLowerCase())
     .pipe(z.string().min(1).max(100)),
   categoryId: z.string().regex(ULID_PATTERN).nullable(),
+  // Empty means no tag; otherwise the same rules as any tag name.
   tagName: z
     .string()
     .trim()
     .max(TAG_NAME_MAX)
     .nullable()
-    .transform((s) => (s ? s : null)),
+    .transform((s) => (s ? s : null))
+    .pipe(TagName.nullable()),
 });
 export type HashtagRuleInput = z.input<typeof HashtagRule>;
 
@@ -325,10 +332,10 @@ export async function applyHashtagRules(
   actor: string,
   cursor: string | null = null,
   now: Date = new Date(),
-): Promise<{ processed: number; changed: number; nextCursor: string | null }> {
+): Promise<{ processed: number; changed: number; failed: number; nextCursor: string | null }> {
   const db = drizzle(d1);
   const rules = await db.select().from(hashtagRules);
-  if (rules.length === 0) return { processed: 0, changed: 0, nextCursor: null };
+  if (rules.length === 0) return { processed: 0, changed: 0, failed: 0, nextCursor: null };
   const byTag = new Map(rules.map((r) => [r.hashtag, r]));
   const batch = await db.all<{ id: string; suggested: string | null }>(sql`
     SELECT id, suggested_tags AS suggested FROM items
@@ -336,6 +343,7 @@ export async function applyHashtagRules(
       ${cursor && ULID_PATTERN.test(cursor) ? sql`AND id > ${cursor}` : sql``}
     ORDER BY id LIMIT ${APPLY_BATCH}`);
   let changed = 0;
+  let failed = 0;
   for (const row of batch) {
     let words: string[] = [];
     try {
@@ -361,14 +369,22 @@ export async function applyHashtagRules(
         dirtyTags = true;
       }
     }
-    if (dirtyCats) await setItemCategories(d1, row.id, [...cats], actor, now);
-    if (dirtyTags) await setItemTags(d1, row.id, tagNames, actor, now);
-    if (dirtyCats || dirtyTags) changed++;
+    // One draft that can't take more (50 categories or tags at most) is
+    // skipped and counted, so the batch always moves on.
+    try {
+      if (dirtyCats) await setItemCategories(d1, row.id, [...cats], actor, now);
+      if (dirtyTags) await setItemTags(d1, row.id, tagNames, actor, now);
+      if (dirtyCats || dirtyTags) changed++;
+    } catch (err) {
+      if (!(err instanceof z.ZodError) && !(err instanceof DomainError)) throw err;
+      failed++;
+    }
   }
   const last = batch[batch.length - 1];
   return {
     processed: batch.length,
     changed,
+    failed,
     nextCursor: batch.length === APPLY_BATCH && last ? last.id : null,
   };
 }
@@ -377,15 +393,48 @@ export async function applyHashtagRules(
 
 export const BULK_MAX = 50;
 
+/**
+ * Bulk actions (ADM-09, D-85) on ticked items only. Watermark and licence
+ * overrides are saved now and take effect when M5 builds them.
+ */
+export const BULK_ACTIONS = [
+  'publish',
+  'private',
+  'draft',
+  'add-category',
+  'remove-category',
+  'add-tag',
+  'remove-tag',
+  'watermark',
+  'license',
+  'trash',
+] as const;
+
 export const BulkAction = z
   .strictObject({
     ids: z.array(z.string().regex(ULID_PATTERN)).min(1).max(BULK_MAX),
-    action: z.enum(['publish', 'trash', 'add-category']),
+    action: z.enum(BULK_ACTIONS),
     categoryId: z.string().regex(ULID_PATTERN).optional(),
+    tagName: TagName.optional(),
+    watermark: z.enum(WATERMARK_OVERRIDES).optional(),
+    /** A licence, or "" for the category's or site's default. */
+    license: z.union([z.enum(LICENSES), z.literal('')]).optional(),
   })
-  .refine((b) => b.action !== 'add-category' || b.categoryId !== undefined, {
-    message: 'choose a category',
-    path: ['categoryId'],
+  .refine(
+    (b) => !['add-category', 'remove-category'].includes(b.action) || b.categoryId !== undefined,
+    { message: 'choose a category', path: ['categoryId'] },
+  )
+  .refine((b) => !['add-tag', 'remove-tag'].includes(b.action) || b.tagName !== undefined, {
+    message: 'type a tag',
+    path: ['tagName'],
+  })
+  .refine((b) => b.action !== 'watermark' || b.watermark !== undefined, {
+    message: 'choose a watermark setting',
+    path: ['watermark'],
+  })
+  .refine((b) => b.action !== 'license' || b.license !== undefined, {
+    message: 'choose a licence',
+    path: ['license'],
   });
 export type BulkActionInput = z.input<typeof BulkAction>;
 
@@ -396,6 +445,8 @@ export interface BulkResult {
   reasons?: string[];
 }
 
+const sameTag = (a: string, b: string) => slugify(a, '') === slugify(b, '');
+
 /** One action on several items; each succeeds or fails on its own. */
 export async function bulkItems(
   d1: D1Database,
@@ -404,7 +455,7 @@ export async function bulkItems(
   now: Date = new Date(),
 ): Promise<BulkResult[]> {
   const data = BulkAction.parse(input);
-  if (data.action === 'add-category') {
+  if (data.action === 'add-category' || data.action === 'remove-category') {
     const db = drizzle(d1);
     const found = await db
       .select({ id: categories.id })
@@ -412,17 +463,64 @@ export async function bulkItems(
       .where(inArray(categories.id, [data.categoryId ?? '']));
     if (found.length === 0) throw new DomainError('invalid', { reason: 'unknown_category' });
   }
+  const categoryId = data.categoryId ?? '';
+  const tagName = data.tagName ?? '';
   const results: BulkResult[] = [];
   for (const id of [...new Set(data.ids)]) {
     try {
-      if (data.action === 'publish') {
-        await setItemStatus(d1, id, 'public', actor, now);
-      } else if (data.action === 'trash') {
-        await trashItem(d1, id, actor, now);
-      } else {
-        const item = await getItem(d1, id);
-        if (!item.categoryIds.includes(data.categoryId ?? '')) {
-          await setItemCategories(d1, id, [...item.categoryIds, data.categoryId ?? ''], actor, now);
+      switch (data.action) {
+        case 'publish':
+          await setItemStatus(d1, id, 'public', actor, now);
+          break;
+        case 'private':
+        case 'draft':
+          await setItemStatus(d1, id, data.action, actor, now);
+          break;
+        case 'trash':
+          await trashItem(d1, id, actor, now);
+          break;
+        case 'add-category':
+        case 'remove-category': {
+          const item = await getItem(d1, id);
+          const has = item.categoryIds.includes(categoryId);
+          if (data.action === 'add-category' && !has) {
+            await setItemCategories(d1, id, [...item.categoryIds, categoryId], actor, now);
+          } else if (data.action === 'remove-category' && has) {
+            const rest = item.categoryIds.filter((c) => c !== categoryId);
+            // A public item keeps at least one category (§4.1).
+            if (rest.length === 0 && item.status === 'public' && item.kind === 'owned') {
+              throw new DomainError('conflict', { reasons: ['needs_category'] });
+            }
+            await setItemCategories(d1, id, rest, actor, now);
+          }
+          break;
+        }
+        case 'add-tag':
+        case 'remove-tag': {
+          const item = await getItem(d1, id);
+          const has = item.tagNames.some((t) => sameTag(t, tagName));
+          if (data.action === 'add-tag' && !has) {
+            await setItemTags(d1, id, [...item.tagNames, tagName], actor, now);
+          } else if (data.action === 'remove-tag' && has) {
+            const rest = item.tagNames.filter((t) => !sameTag(t, tagName));
+            await setItemTags(d1, id, rest, actor, now);
+          }
+          break;
+        }
+        case 'watermark': {
+          const item = await getItem(d1, id);
+          if (item.watermarkOverride !== data.watermark) {
+            await updateItem(d1, id, { watermarkOverride: data.watermark }, actor, now);
+          }
+          break;
+        }
+        case 'license': {
+          const item = await getItem(d1, id);
+          const license = data.license === '' || data.license === undefined ? null : data.license;
+          if (item.licenseOverride !== license) {
+            await updateItem(d1, id, { licenseOverride: license }, actor, now);
+          }
+          break;
         }
       }
       results.push({ id, ok: true });
@@ -434,6 +532,9 @@ export async function bulkItems(
           ok: false,
           reasons: Array.isArray(reasons) ? (reasons as string[]) : [err.code],
         });
+      } else if (err instanceof z.ZodError) {
+        // e.g. an item that already has 50 tags.
+        results.push({ id, ok: false, reasons: ['invalid'] });
       } else {
         throw err;
       }

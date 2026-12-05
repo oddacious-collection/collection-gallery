@@ -16,6 +16,7 @@ import {
   updateItem,
 } from '../src/admin/items.ts';
 import { DomainError } from '../src/admin/domain-error.ts';
+import { TagNames, hasInvisible } from '../src/admin/validation.ts';
 import { ACTOR, count, insertCategory, insertMedia } from './db-helpers.ts';
 
 async function publishable(title = 'Seymchan pallasite') {
@@ -152,6 +153,46 @@ describe('tags', () => {
     await setItemTags(env.DB, item.id, ['Meteorite'], ACTOR);
     expect((await getItem(env.DB, item.id)).tagNames).toEqual(['Meteorite']);
     expect(await count('tags')).toBe(2);
+  });
+
+  it('allows words in Latin-alphabet languages and refuses anything else, never dropping it silently', async () => {
+    const ok = [
+      'Ötzi',
+      'Rock & roll',
+      'St. Helens',
+      '1950s',
+      'Gibeon (Namibia)',
+      "Collector's",
+      'Ærø',
+    ];
+    for (const name of ok) expect(TagNames.safeParse([name]).success, name).toBe(true);
+    const bad = [
+      'iron; nickel', // ";" separates tags in the spreadsheet
+      '🐜',
+      'ant🐜hill',
+      'पत्थर',
+      '<b>',
+      '...',
+      'rock​hound', // zero-width space
+      'abc‮def', // text-direction override
+    ];
+    for (const name of bad) expect(TagNames.safeParse([name]).success, name).toBe(false);
+
+    const item = await createItem(env.DB, { title: 'Tag rules' }, ACTOR);
+    await expect(setItemTags(env.DB, item.id, ['Meteorite', '🐜'], ACTOR)).rejects.toThrow();
+    expect((await getItem(env.DB, item.id)).tagNames).toEqual([]);
+  });
+});
+
+describe('names and titles', () => {
+  it('refuses invisible characters, squeezes spaces and normalizes accents', async () => {
+    await expect(createItem(env.DB, { title: 'Gibeon​ slice' }, ACTOR)).rejects.toThrow();
+    await expect(createItem(env.DB, { title: 'evil‮txt.exe' }, ACTOR)).rejects.toThrow();
+    const item = await createItem(env.DB, { title: '  Café   meteorite 👨‍👩‍👧 ' }, ACTOR);
+    expect(item.title).toBe('Café meteorite 👨‍👩‍👧');
+    expect(item.title.length).toBe('Café meteorite 👨‍👩‍👧'.normalize('NFC').length);
+    await expect(updateItem(env.DB, item.id, { title: 'soft­hyphen' }, ACTOR)).rejects.toThrow();
+    expect(hasInvisible('plain text')).toBe(false);
   });
 });
 

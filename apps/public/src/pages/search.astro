@@ -3,21 +3,29 @@
  * Search (PUB-08): full text over public titles, descriptions, tags and
  * category names, optionally within one category. The index holds only
  * public data (admin/search-index.ts); queries are words only (toFtsQuery).
- * Rate-limited per Cloudflare location (SEC-11, D-53); no visitor data is
- * used as the key.
+ * Limited per visitor, escalating (SEC-11, D-105): the visitor's limiter
+ * keeps their recent tries; a limited visitor is told only "try again later".
  */
-import { env } from 'cloudflare:workers';
+import { env, waitUntil } from 'cloudflare:workers';
 import {
   SEARCH_MAX_QUERY,
+  isLikelyBot,
   listContextCards,
   listContextItems,
   listPublicCategories,
+  listPublicFilterFields,
+  listPublicTags,
+  publicTagRedirect,
+  recordSearchMiss,
   type CardPage,
   type PublicItemDetail,
   type ListContext,
 } from '@cg/core/public';
 import Base from '../layouts/Base.astro';
+import { visitorAllowed } from '../lib/visitor-limiter.ts';
 import CardGrid from '../components/CardGrid.astro';
+import CardList from '../components/CardList.astro';
+import FilterPanel from '../components/FilterPanel.astro';
 import Pager from '../components/Pager.astro';
 import FeedList from '../components/FeedList.astro';
 import ViewSwitch from '../components/ViewSwitch.astro';
@@ -25,13 +33,24 @@ import {
   FEED_PAGE_SIZE,
   PAGE_SIZE,
   contextQuery,
+  listOptionsFromUrl,
+  oldTagRedirect,
+  scopeQuery,
   pageFromUrl,
   viewFromUrl,
 } from '../lib/context.ts';
 
 const q = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, SEARCH_MAX_QUERY);
 const inCategory = Astro.url.searchParams.get('in') ?? '';
-const categories = (await listPublicCategories(env.DB)).filter((c) => c.parentSlug === null);
+const moved = await oldTagRedirect(Astro.url, (t) => publicTagRedirect(env.DB, t));
+if (moved) return moved;
+const [allCategories, allTags, filterFields] = await Promise.all([
+  listPublicCategories(env.DB),
+  listPublicTags(env.DB),
+  listPublicFilterFields(env.DB),
+]);
+const categories = allCategories.filter((c) => c.parentSlug === null);
+const options = listOptionsFromUrl(Astro.url);
 const scope = categories.find((c) => c.slug === inCategory);
 const page = pageFromUrl(Astro.url, 42);
 
@@ -42,25 +61,38 @@ const view = viewFromUrl(Astro.url, 'grid');
 const size = view === 'feed' ? FEED_PAGE_SIZE : PAGE_SIZE;
 const offset = (page - 1) * size;
 const context: ListContext = scope
-  ? { kind: 'search', q, category: scope.slug }
-  : { kind: 'search', q };
+  ? { kind: 'search', q, category: scope.slug, ...options }
+  : { kind: 'search', q, ...options };
 if (q) {
-  const { success } = await env.SEARCH_LIMITER.limit({ key: 'search' });
-  if (!success) {
+  // Limited per visitor, escalating (D-105); each results page counts.
+  if (!(await visitorAllowed(Astro.request, 'search'))) {
     limited = true;
+    // No Retry-After and no time in the text: limits are never described
+    // to whoever hits them (D-103).
     Astro.response.status = 429;
-    Astro.response.headers.set('Retry-After', '60');
   } else if (view === 'feed') {
     feed = await listContextItems(env.DB, context, offset, size);
     results = { cards: [], total: feed.total };
   } else {
     results = await listContextCards(env.DB, context, offset, size);
   }
+  // Searches that found nothing (D-106): the words only, counted per day,
+  // when they alone found nothing (no category or filters), from a browser.
+  if (
+    results?.total === 0 &&
+    page === 1 &&
+    !scope &&
+    !options.filters &&
+    Astro.request.headers.get('sec-fetch-mode') === 'navigate' &&
+    !isLikelyBot(Astro.request.headers.get('user-agent'))
+  ) {
+    waitUntil(recordSearchMiss(env.DB, q).catch(() => undefined));
+  }
 }
 Astro.response.headers.set('Cache-Control', 'no-store');
 ---
 
-<Base title={q ? `Search: ${q}` : 'Search'} description="Search the collection." query={q}>
+<Base title={q ? `Search: ${q}` : 'Search'} description="Search the collection." query={q} noindex>
   <h1>Search</h1>
   <form class="search-form" action="/search" method="get" role="search">
     <div>
@@ -85,7 +117,7 @@ Astro.response.headers.set('Cache-Control', 'no-store');
 
   {limited && (
     <p class="notice" role="status">
-      Too many searches right now. Please try again in a minute.
+      Too many searches right now. Please try again later.
     </p>
   )}
   {results && (
@@ -96,8 +128,29 @@ Astro.response.headers.set('Cache-Control', 'no-store');
             ? 'No matches'
             : `${results.total} match${results.total === 1 ? '' : 'es'}`}
         </h2>
-        {results.total > 0 && <ViewSwitch view={view} defaultView="grid" />}
+        {results.total > 0 && (
+          <>
+            <a class="surprise" href={`/shuffle${scopeQuery(context)}`} data-surprise>
+              Surprise me
+            </a>
+            <a class="surprise" href={`/slideshow${contextQuery(context)}`}>
+              Play slideshow
+            </a>
+            <ViewSwitch view={view} defaultView="grid" />
+          </>
+        )}
       </div>
+      <FilterPanel
+        context={context}
+        categories={allCategories}
+        tags={allTags}
+        fields={filterFields}
+        keep={{
+          q,
+          ...(scope ? { in: scope.slug } : {}),
+          ...(view === 'grid' ? {} : { view }),
+        }}
+      />
       {results.total === 0 ? (
         <p class="muted">Try fewer or shorter words.</p>
       ) : (
@@ -110,8 +163,15 @@ Astro.response.headers.set('Cache-Control', 'no-store');
               total={feed.total}
               contextQuery={contextQuery(context)}
             />
+          ) : view === 'list' ? (
+            <CardList cards={results.cards} context={context} />
           ) : (
-            <CardGrid cards={results.cards} context={context} eagerCount={4} />
+            <CardGrid
+              cards={results.cards}
+              context={context}
+              eagerCount={4}
+              layout={view === 'masonry' ? 'masonry' : 'grid'}
+            />
           )}
           <Pager page={page} total={results.total} pageSize={size} feed={view === 'feed'} />
         </>
@@ -122,4 +182,7 @@ Astro.response.headers.set('Cache-Control', 'no-store');
 
 <script>
   import '../scripts/feed.ts';
+  import '../scripts/masonry.ts';
+  import '../scripts/filters.ts';
+  import '../scripts/surprise.ts';
 </script>

@@ -31,7 +31,9 @@ const headers = {
   'CF-Access-Client-Id': env('CF_ACCESS_CLIENT_ID'),
   'CF-Access-Client-Secret': env('CF_ACCESS_CLIENT_SECRET'),
 };
-env('CLOUDFLARE_API_TOKEN');
+// CI authenticates wrangler with an API token. A local run (D-76) may use
+// the owner's own `wrangler login` instead.
+if (process.env['CI']) env('CLOUDFLARE_API_TOKEN');
 env('CLOUDFLARE_ACCOUNT_ID');
 const staging = { kind: 'staging' } as const;
 
@@ -40,9 +42,11 @@ try {
   applySql(staging, 'sentinels.sql');
   applySql(staging, 'toggle-a.sql');
   if (!(await selfCheck(base, headers))) failures++;
-  failures += (await runPhase('a', base, privateFacts(staging), headers)).failures.length;
+  const factsA = privateFacts(staging);
+  failures += (await runPhase('a', base, factsA, headers)).failures.length;
   applySql(staging, 'toggle-b.sql');
-  failures += (await runPhase('b', base, privateFacts(staging), headers)).failures.length;
+  const checkedA = new Set(factsA.must404.map((m) => m.path));
+  failures += (await runPhase('b', base, privateFacts(staging), headers, checkedA)).failures.length;
 } finally {
   applySql(staging, 'toggle-rest.sql'); // both private between runs
 }

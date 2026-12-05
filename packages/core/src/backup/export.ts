@@ -12,6 +12,23 @@ export const EXPORT_FORMAT = 'cg-db-export';
 export const EXPORT_VERSION = 1;
 const PAGE = 1000;
 
+/**
+ * The largest database export built in memory (counted as JSON text). The
+ * nightly backup and the archive hold the export whole, and a Worker has
+ * 128 MB: this stops it with a clear message long before that runs out.
+ * Today's database is well under 1 MB; revisions are what will grow it.
+ */
+export const MAX_EXPORT_BYTES = 24 * 1024 * 1024;
+
+export class ExportTooLargeError extends Error {
+  override readonly name = 'ExportTooLargeError';
+  constructor(limit: number) {
+    super(
+      `the database export is over ${Math.round(limit / 1024 / 1024)} MB, too large to build in memory: it needs a streamed export`,
+    );
+  }
+}
+
 export interface TableExport {
   columns: string[];
   rows: unknown[][];
@@ -28,7 +45,23 @@ function quoteId(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
 }
 
-/** Tables to export, in name order: real tables only, minus D1 internals and FTS data. */
+/**
+ * Tables kept out of every export (so out of the off-site backups and the
+ * archive), because they must be gone after their retention period, which
+ * copies elsewhere would outlive: the security log holds IP addresses (D-98,
+ * 12 months); searches that found nothing and not-found addresses hold what
+ * visitors typed (D-106, 90 days); like hashes and their daily secrets
+ * (ANL-03, 48 hours: a backup holding both could recover who liked what).
+ */
+export const NOT_EXPORTED = new Set([
+  'security_events',
+  'search_misses',
+  'not_found_paths',
+  'like_dedupe',
+  'like_secrets',
+]);
+
+/** Tables to export, in name order: real tables only, minus D1 internals, FTS data and NOT_EXPORTED. */
 export async function exportableTables(d1: D1Database): Promise<string[]> {
   const { results } = await d1
     .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name")
@@ -42,13 +75,19 @@ export async function exportableTables(d1: D1Database): Promise<string[]> {
       (n) =>
         !n.startsWith('sqlite_') &&
         !n.startsWith('_cf_') &&
+        !NOT_EXPORTED.has(n) &&
         !virtual.includes(n) &&
         !virtual.some((v) => n.startsWith(`${v}_`)),
     );
 }
 
-export async function exportDatabase(d1: D1Database, now: Date = new Date()): Promise<DbExport> {
+export async function exportDatabase(
+  d1: D1Database,
+  now: Date = new Date(),
+  maxBytes: number = MAX_EXPORT_BYTES,
+): Promise<DbExport> {
   const tables: Record<string, TableExport> = {};
+  let size = 0;
   for (const name of await exportableTables(d1)) {
     const { results: info } = await d1
       .prepare(`PRAGMA table_info(${quoteId(name)})`)
@@ -61,17 +100,17 @@ export async function exportDatabase(d1: D1Database, now: Date = new Date()): Pr
         .bind(PAGE, offset)
         .all<Record<string, unknown>>();
       for (const r of results) {
-        rows.push(
-          columns.map((c) => {
-            const v = r[c];
-            if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) {
-              throw new Error(
-                `table ${name} has binary data; the export format doesn't support it`,
-              );
-            }
-            return v ?? null;
-          }),
-        );
+        const row = columns.map((c) => {
+          const v = r[c];
+          if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) {
+            throw new Error(`table ${name} has binary data; the export format doesn't support it`);
+          }
+          return v ?? null;
+        });
+        // The row's share of the JSON text (string length: close enough for a limit).
+        size += JSON.stringify(row).length + 1;
+        if (size > maxBytes) throw new ExportTooLargeError(maxBytes);
+        rows.push(row);
       }
       if (results.length < PAGE) break;
     }

@@ -18,6 +18,7 @@ import {
   json,
   processSheetRows,
   readJson,
+  sheetFieldColumns,
 } from '@cg/core/admin';
 import { writeCsv } from '@cg/core/import';
 
@@ -26,7 +27,12 @@ const MAX_SHEET_BYTES = 1024 * 1024;
 
 export const GET: APIRoute = async ({ url }) => {
   const format = url.searchParams.get('format') === 'json' ? 'json' : 'csv';
-  const records = await exportSheet(env.DB);
+  const [records, fieldColumns] = await Promise.all([
+    exportSheet(env.DB),
+    sheetFieldColumns(env.DB),
+  ]);
+  // The fixed columns, then one per custom field (D-79).
+  const columns = [...SHEET_COLUMNS, ...fieldColumns];
   const day = new Date().toISOString().slice(0, 10);
   const headers = {
     'cache-control': 'no-store',
@@ -38,7 +44,7 @@ export const GET: APIRoute = async ({ url }) => {
         format: 'collection-gallery-sheet',
         version: 1,
         exportedAt: new Date().toISOString(),
-        columns: SHEET_COLUMNS,
+        columns,
         items: records,
       },
       null,
@@ -49,9 +55,9 @@ export const GET: APIRoute = async ({ url }) => {
     });
   }
   const rows = [
-    [...SHEET_COLUMNS],
+    columns,
     ...records.map((r) =>
-      SHEET_COLUMNS.map((c) => {
+      columns.map((c) => {
         const v = r[c];
         return Array.isArray(v) ? v.join(LIST_SEPARATOR) : (v ?? '');
       }),

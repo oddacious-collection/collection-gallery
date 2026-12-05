@@ -11,6 +11,7 @@ import {
   actorOf,
   api,
   json,
+  readBody,
   removeVideoCaptions,
   setVideoCaptions,
 } from '@cg/core/admin';
@@ -24,10 +25,7 @@ export const PUT: APIRoute = ({ request, params }) =>
     if (Number(declared) > CAPTIONS_MAX_BYTES) {
       throw new DomainError('invalid', { reason: 'captions_too_large' });
     }
-    const bytes = new Uint8Array(await request.arrayBuffer());
-    if (bytes.length > CAPTIONS_MAX_BYTES) {
-      throw new DomainError('invalid', { reason: 'captions_too_large' });
-    }
+    const bytes = await readBody(request, CAPTIONS_MAX_BYTES, 'captions_too_large');
     return json(await setVideoCaptions(env.DB, env, String(params['id']), bytes, actorOf(request)));
   });
 

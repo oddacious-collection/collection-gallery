@@ -17,7 +17,7 @@
  *   changes through the normal item functions (revisions, audit log, search
  *   index, publish rules), each row succeeding or failing on its own.
  */
-import { eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { z } from 'zod';
 import {
@@ -26,22 +26,39 @@ import {
   LICENSES,
   WATERMARK_OVERRIDES,
   categories,
+  fieldDefinitions,
   itemCategories,
+  itemFieldValues,
   items,
+  slugRedirects,
   tags,
   itemTags,
 } from '../db/schema.ts';
 import { ULID_PATTERN } from '../ids.ts';
 import {
+  FIELD_COLUMN_PREFIX,
   LIST_SEPARATOR,
+  MAX_FIELD_COLUMNS,
   READ_ONLY_COLUMNS,
   SHEET_APPLY_BATCH,
   SHEET_BATCH,
   SHEET_COLUMNS,
+  isFieldColumn,
+  isSheetKey,
+  type FieldColumn,
   type SheetColumn,
+  type SheetKey,
 } from '../import/sheet-columns.ts';
 import { SLUG_MAX_LENGTH, SLUG_PATTERN, slugify } from '../slug.ts';
 import { DomainError } from './domain-error.ts';
+import {
+  applicableFieldIdsFor,
+  displayFieldValue,
+  parseFieldValue,
+  readItemFieldValues,
+  setItemFieldValues,
+  type FieldRow,
+} from './fields.ts';
 import {
   createItem,
   getItem,
@@ -52,11 +69,18 @@ import {
 } from './items.ts';
 import {
   DESCRIPTION_MAX,
+  IdList,
+  ItemCreate,
+  ItemUpdate,
+  MAX_CATEGORIES_PER_ITEM,
+  MAX_TAGS_PER_ITEM,
   TAG_NAME_MAX,
+  TagNames,
   TITLE_MAX,
   type ItemCreateInput,
   type ItemUpdateInput,
 } from './validation.ts';
+import { sortTagNames } from '../tag-order.ts';
 
 export {
   LIST_COLUMNS,
@@ -65,10 +89,13 @@ export {
   SHEET_APPLY_BATCH,
   SHEET_BATCH,
   SHEET_COLUMNS,
+  isFieldColumn,
+  type FieldColumn,
   type SheetColumn,
+  type SheetKey,
 } from '../import/sheet-columns.ts';
 
-export type SheetRecord = Partial<Record<SheetColumn, string | string[]>>;
+export type SheetRecord = Partial<Record<SheetKey, string | string[]>>;
 
 // ------------------------------------------------------------------ helpers
 
@@ -100,10 +127,21 @@ const cents = (c: number | null) => (c === null ? '' : (c / 100).toFixed(2));
 
 // ------------------------------------------------------------------ export
 
+/** The custom-field columns of an export: every live field, by name (D-79). */
+export async function sheetFieldColumns(d1: D1Database): Promise<FieldColumn[]> {
+  const db = drizzle(d1);
+  const fields = await db
+    .select({ key: fieldDefinitions.key })
+    .from(fieldDefinitions)
+    .where(isNull(fieldDefinitions.retiredAt))
+    .orderBy(fieldDefinitions.label);
+  return fields.map((f) => `${FIELD_COLUMN_PREFIX}${f.key}` as FieldColumn);
+}
+
 /** Every item not in the trash, oldest first, as sheet records. */
 export async function exportSheet(d1: D1Database): Promise<SheetRecord[]> {
   const db = drizzle(d1);
-  const [rows, cats, tagRows, { pathOf }] = await Promise.all([
+  const [rows, cats, tagRows, { pathOf }, fields, values] = await Promise.all([
     db.select().from(items).where(isNull(items.deletedAt)).orderBy(items.createdAt, items.id),
     db
       .select({ itemId: itemCategories.itemId, categoryId: itemCategories.categoryId })
@@ -111,9 +149,28 @@ export async function exportSheet(d1: D1Database): Promise<SheetRecord[]> {
     db
       .select({ itemId: itemTags.itemId, name: tags.name })
       .from(itemTags)
-      .innerJoin(tags, eq(tags.id, itemTags.tagId)),
+      .innerJoin(tags, and(eq(tags.id, itemTags.tagId), isNull(tags.deletedAt))),
     categoryPaths(db),
+    db.select().from(fieldDefinitions).where(isNull(fieldDefinitions.retiredAt)),
+    db
+      .select()
+      .from(itemFieldValues)
+      .orderBy(itemFieldValues.itemId, itemFieldValues.fieldId, itemFieldValues.position),
   ]);
+  // Every value of a live field, whether or not it applies to the item now,
+  // so a round trip changes nothing.
+  const fieldById = new Map(fields.map((f) => [f.id, f]));
+  const fieldCells = new Map<string, Record<FieldColumn, string | string[]>>();
+  for (const v of values) {
+    const f = fieldById.get(v.fieldId);
+    if (!f) continue;
+    const col: FieldColumn = `${FIELD_COLUMN_PREFIX}${f.key}`;
+    const cells = fieldCells.get(v.itemId) ?? {};
+    const shown = displayFieldValue(f, v.value);
+    const prev = cells[col];
+    cells[col] = f.multiple ? [...(Array.isArray(prev) ? prev : []), shown] : shown;
+    fieldCells.set(v.itemId, cells);
+  }
   const catsOf = new Map<string, string[]>();
   for (const c of cats) {
     const path = pathOf.get(c.categoryId);
@@ -134,13 +191,15 @@ export async function exportSheet(d1: D1Database): Promise<SheetRecord[]> {
     purchase_price_usd: cents(r.purchasePriceCents),
     purchase_date: r.purchaseDate ?? '',
     open_to_parting: r.openToParting ? 'yes' : 'no',
+    notes: r.notes,
     categories: (catsOf.get(r.id) ?? []).sort(),
-    tags: (tagsOf.get(r.id) ?? []).sort((a, b) => a.localeCompare(b)),
+    tags: sortTagNames(tagsOf.get(r.id) ?? []), // D-92
     source_caption: r.sourceCaption ?? '',
     suggested_tags: r.suggestedTags ? (JSON.parse(r.suggestedTags) as string[]) : [],
     import_key: r.importKey ?? '',
     created_at: r.createdAt,
     updated_at: r.updatedAt,
+    ...fieldCells.get(r.id),
   }));
 }
 
@@ -150,15 +209,20 @@ export const SheetRows = z
   .strictObject({
     mode: z.enum(['preview', 'apply']),
     /** The columns the file has (only these are applied). */
-    columns: z.array(z.enum(SHEET_COLUMNS)).min(1).max(SHEET_COLUMNS.length),
+    columns: z
+      .array(z.string().refine(isSheetKey, 'unknown column'))
+      .min(1)
+      .max(SHEET_COLUMNS.length + MAX_FIELD_COLUMNS),
     rows: z
       .array(
         z.strictObject({
           /** The row's line in the file, for messages. */
           line: z.int().min(1).max(1_000_000),
-          cells: z.partialRecord(
-            z.enum(SHEET_COLUMNS),
-            z.union([z.string().max(DESCRIPTION_MAX), z.array(z.string().max(500)).max(200)]),
+          cells: z.record(
+            z.string().refine(isSheetKey, 'unknown column'),
+            z
+              .union([z.string().max(DESCRIPTION_MAX), z.array(z.string().max(500)).max(200)])
+              .optional(),
           ),
         }),
       )
@@ -193,6 +257,8 @@ interface Wanted {
   categoryIds?: string[];
   tagNames?: string[];
   status?: (typeof ITEM_STATUSES)[number];
+  /** Custom field values to set, by field id (D-79). */
+  fieldValues?: Record<string, string[]>;
 }
 
 const cellText = (v: string | string[] | undefined) =>
@@ -217,19 +283,55 @@ function parseBool(s: string): boolean | null {
   return null;
 }
 
+/**
+ * A calendar date that really exists: Date.parse rolls "2024-02-30" over to
+ * 1 March, so the date is checked by reading it back.
+ */
+function realDate(t: string): boolean {
+  const ms = Date.parse(`${t}T00:00:00Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === t;
+}
+
 function parseDateTime(s: string): string | null | 'bad' {
   const t = s.trim();
   if (t === '') return null;
-  const ms = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(t) ? `${t}T00:00:00Z` : t);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return realDate(t) ? `${t}T00:00:00.000Z` : 'bad';
+  const day = /^(\d{4}-\d{2}-\d{2})T/.exec(t)?.[1];
+  if (day && !realDate(day)) return 'bad';
+  const ms = Date.parse(t);
   return Number.isNaN(ms) ? 'bad' : new Date(ms).toISOString();
 }
 
 function parseDate(s: string): string | null | 'bad' {
   const t = s.trim();
   if (t === '') return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(t) && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))) return t;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return realDate(t) ? t : 'bad';
   const ms = Date.parse(t);
   return Number.isNaN(ms) ? 'bad' : new Date(ms).toISOString().slice(0, 10);
+}
+
+/** The editor's own checks (D-71: "the same schemas as the editor"), as row errors. */
+function editorChecks(wanted: Wanted, isNew: boolean, title: string): string[] {
+  const errors: string[] = [];
+  const parsed = isNew
+    ? ItemCreate.safeParse({ ...wanted.patch, title })
+    : ItemUpdate.safeParse(wanted.patch);
+  if (!parsed.success) {
+    for (const issue of parsed.error.issues) {
+      const field = String(issue.path[0] ?? 'a value');
+      errors.push(`${field} is not valid (${issue.message})`);
+    }
+  }
+  if (wanted.tagNames && !TagNames.safeParse(wanted.tagNames).success) {
+    errors.push(`at most ${MAX_TAGS_PER_ITEM} tags, each up to ${TAG_NAME_MAX} characters`);
+  }
+  if (
+    wanted.categoryIds &&
+    !IdList(MAX_CATEGORIES_PER_ITEM).safeParse(wanted.categoryIds).success
+  ) {
+    errors.push(`at most ${MAX_CATEGORIES_PER_ITEM} categories`);
+  }
+  return errors;
 }
 
 function parsePrice(s: string): number | null | 'bad' {
@@ -245,8 +347,8 @@ type CurrentItem = Awaited<ReturnType<typeof getItem>>;
 
 /** What a row asks for, compared with the item as it is (or a new item). */
 function planCells(
-  columns: ReadonlySet<SheetColumn>,
-  cells: SheetRecord,
+  columns: ReadonlySet<string>,
+  cells: Partial<Record<SheetKey, string | string[] | undefined>>,
   current: CurrentItem | null,
   idOf: Map<string, string>,
   pathOf: Map<string, string>,
@@ -337,6 +439,10 @@ function planCells(
       wanted.patch.openToParting = v;
     }
   }
+  if (has('notes')) {
+    const v = text('notes');
+    if (change('notes', current?.notes ?? '', v)) wanted.patch.notes = v;
+  }
   if (has('source_caption')) {
     const v = text('source_caption');
     if (change('source_caption', current?.sourceCaption ?? '', v))
@@ -390,6 +496,61 @@ function planCells(
   return { wanted, changes, errors };
 }
 
+/**
+ * The custom-field cells of a row (D-79): each must name a live field, hold
+ * values of its type ("; " between several values), and, if it changes
+ * anything, the field must apply to the item's categories as they will be
+ * after this row. Adds to `planned`; returns the errors.
+ */
+async function planFieldCells(
+  d1: D1Database,
+  columns: ReadonlySet<string>,
+  cells: Partial<Record<SheetKey, string | string[] | undefined>>,
+  current: CurrentItem | null,
+  planned: { wanted: Wanted; changes: SheetChange[] },
+  fieldByKey: ReadonlyMap<string, FieldRow>,
+): Promise<string[]> {
+  const cols = [...columns].filter(
+    (c): c is FieldColumn => isFieldColumn(c) && cells[c] !== undefined,
+  );
+  if (cols.length === 0) return [];
+  const errors: string[] = [];
+  const was = current ? await readItemFieldValues(d1, current.id) : {};
+  const applicable = await applicableFieldIdsFor(
+    d1,
+    planned.wanted.categoryIds ?? current?.categoryIds ?? [],
+  );
+  for (const col of cols) {
+    const key = col.slice(FIELD_COLUMN_PREFIX.length);
+    const field = fieldByKey.get(key);
+    if (!field || field.retiredAt !== null) {
+      errors.push(`no field "${key}" (see the Fields page; retired fields can't be changed)`);
+      continue;
+    }
+    const raw = field.multiple
+      ? cellList(cells[col])
+      : [cellText(cells[col]).trim()].filter(Boolean);
+    const parsed: string[] = [];
+    for (const v of raw) {
+      const p = parseFieldValue(field, v);
+      if (p.ok) parsed.push(p.value);
+      else errors.push(`${col}: "${v.slice(0, 40)}" ${p.message}`);
+    }
+    if (parsed.length !== raw.length) continue;
+    const show = (l: readonly string[]) => showList(l.map((v) => displayFieldValue(field, v)));
+    const from = show(was[field.id] ?? []);
+    const to = show(parsed);
+    if (from === to) continue;
+    if (!applicable.has(field.id)) {
+      errors.push(`${col} doesn't apply to this item's categories`);
+      continue;
+    }
+    planned.changes.push({ field: col, from, to });
+    (planned.wanted.fieldValues ??= {})[field.id] = parsed;
+  }
+  return errors;
+}
+
 /** Previews or applies one batch of rows (see the module note). */
 export async function processSheetRows(
   d1: D1Database,
@@ -405,14 +566,35 @@ export async function processSheetRows(
   // The items the batch names, by ID and by URL name (≤ 50 of each: within D1's limits).
   const ids = data.rows.map((r) => cellText(r.cells.id).trim()).filter((v) => ULID_PATTERN.test(v));
   const slugs = data.rows.map((r) => cellText(r.cells.slug).trim()).filter(Boolean);
-  const [byIdRows, bySlugRows] = await Promise.all([
-    ids.length ? db.select({ id: items.id }).from(items).where(inArray(items.id, ids)) : [],
+  const [byIdRows, bySlugRows, redirectRows, fields] = await Promise.all([
+    ids.length
+      ? db.select({ id: items.id, slug: items.slug }).from(items).where(inArray(items.id, ids))
+      : [],
     slugs.length
       ? db.select({ id: items.id, slug: items.slug }).from(items).where(inArray(items.slug, slugs))
       : [],
+    slugs.length
+      ? db
+          .select({ oldSlug: slugRedirects.oldSlug })
+          .from(slugRedirects)
+          .where(inArray(slugRedirects.oldSlug, slugs))
+      : [],
+    db.select().from(fieldDefinitions),
   ]);
   const knownIds = new Set(byIdRows.map((r) => r.id));
   const idBySlug = new Map(bySlugRows.map((r) => [r.slug, r.id]));
+  const redirected = new Set(redirectRows.map((r) => r.oldSlug));
+  const fieldByKey = new Map(fields.map((f) => [f.key, f]));
+  // URL names that a row in this batch gives up (M2 review, fixed in M3): a
+  // row without an ID naming one of them is a new item, not the renamed one.
+  const slugOfId = new Map(byIdRows.map((r) => [r.id, r.slug]));
+  const givenUp = new Map<string, number>();
+  for (const r of data.rows) {
+    const rid = cellText(r.cells.id).trim();
+    const rslug = cellText(r.cells.slug).trim();
+    const was = slugOfId.get(rid);
+    if (was !== undefined && rslug && rslug !== was) givenUp.set(was, r.line);
+  }
 
   const results: SheetRowResult[] = [];
   for (const row of data.rows) {
@@ -424,8 +606,16 @@ export async function processSheetRows(
       if (!ULID_PATTERN.test(idCell) || !knownIds.has(idCell))
         errors.push(`no item with the ID ${idCell}`);
       else itemId = idCell;
+    } else if (slugCell && givenUp.has(slugCell)) {
+      errors.push(
+        `"${slugCell}" is the old URL name of the item renamed in row ${givenUp.get(slugCell)}; old URL names keep redirecting to it, so give this item another URL name`,
+      );
     } else if (slugCell && idBySlug.has(slugCell)) {
       itemId = idBySlug.get(slugCell);
+    } else if (slugCell && redirected.has(slugCell)) {
+      errors.push(
+        `"${slugCell}" is an old URL name of another item (old addresses redirect to it); use another URL name`,
+      );
     }
     let current: CurrentItem | null = null;
     if (itemId) {
@@ -434,6 +624,7 @@ export async function processSheetRows(
     }
     const planned = planCells(columns, row.cells, current, idOf, pathOf);
     errors.push(...planned.errors);
+    errors.push(...(await planFieldCells(d1, columns, row.cells, current, planned, fieldByKey)));
     const newSlug = planned.wanted.patch.slug;
     if (newSlug !== undefined && idBySlug.has(newSlug) && idBySlug.get(newSlug) !== current?.id) {
       errors.push('that URL name is used by another item');
@@ -451,6 +642,9 @@ export async function processSheetRows(
     const title =
       (planned.wanted.patch.title ?? current?.title ?? cellText(row.cells.title).trim()) ||
       '(no title)';
+    // Anything the save would refuse is an error in the preview, so a row
+    // never fails half way through being applied.
+    if (planned.errors.length === 0) errors.push(...editorChecks(planned.wanted, !current, title));
     const action: SheetRowResult['action'] = errors.length
       ? 'error'
       : !current
@@ -468,7 +662,7 @@ export async function processSheetRows(
     };
     if (data.mode === 'apply' && (action === 'create' || action === 'update')) {
       try {
-        const { patch, categoryIds, tagNames, status } = planned.wanted;
+        const { patch, categoryIds, tagNames, status, fieldValues } = planned.wanted;
         let id = current?.id;
         // Leaving "public" happens first (so removing the last category or
         // making it a wishlist item is allowed); becoming public happens last,
@@ -486,17 +680,25 @@ export async function processSheetRows(
         }
         if (categoryIds) await setItemCategories(d1, id, categoryIds, actor, now);
         if (tagNames) await setItemTags(d1, id, tagNames, actor, now);
+        if (fieldValues) await setItemFieldValues(d1, id, fieldValues, actor, now);
         if (status === 'public') await setItemStatus(d1, id, status, actor, now);
         result.applied = true;
       } catch (err) {
         if (!(err instanceof DomainError) && !(err instanceof z.ZodError)) throw err;
         result.applied = false;
+        // A new item created before the error is reported with its ID, so the
+        // owner can put the ID in the row instead of creating it again.
+        const partly =
+          !current && result.itemId
+            ? `the item was created (ID ${result.itemId}: put it in the row before loading the file again), but `
+            : '';
         result.errors.push(
-          err instanceof DomainError
-            ? err.code === 'slug_taken'
-              ? 'that URL name is used by another item'
-              : `${err.code.replace(/_/g, ' ')}${Array.isArray(err.details['reasons']) ? `: ${(err.details['reasons'] as string[]).join(', ')}` : ''}`
-            : 'a value is not valid',
+          partly +
+            (err instanceof DomainError
+              ? err.code === 'slug_taken'
+                ? 'that URL name is used by another item'
+                : `${err.code.replace(/_/g, ' ')}${Array.isArray(err.details['reasons']) ? `: ${(err.details['reasons'] as string[]).join(', ')}` : ''}`
+              : 'a value is not valid'),
         );
       }
     }

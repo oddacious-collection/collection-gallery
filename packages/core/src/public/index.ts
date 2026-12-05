@@ -17,6 +17,8 @@ import {
 import { errorResponse, logEvent } from '../errors.ts';
 import { withSecurityHeaders } from '../headers.ts';
 import { settings } from '../db/schema.ts';
+import { recordRequest } from './analytics.ts';
+import { visitorFromRequest } from './contact.ts';
 
 // ---------------------------------------------------------------- data access
 
@@ -36,10 +38,22 @@ export {
   getPublicItemDetail,
   listContextCards,
   listContextItems,
+  LIST_SORTS,
+  MAX_FILTER_VALUES,
   listPublicCategories,
+  listSitemap,
+  type SitemapData,
+  listPublicFilterFields,
+  listPublicTags,
+  publicTagRedirect,
+  shufflePick,
   toFtsQuery,
   type CardPage,
   type ListContext,
+  type ListFilters,
+  type ListSort,
+  type PublicFilterField,
+  type PublicTag,
   type PublicCard,
   type PublicCategory,
   type PublicImage,
@@ -48,10 +62,95 @@ export {
   type PublicItemDetail,
 } from './catalog.ts';
 export { MEDIA_CACHE_CONTROL, parseRange, servePublicMedia } from './media.ts';
+export { hotlinkAllowed, hotlinkRefused } from './hotlink.ts';
+export {
+  ContactForm,
+  DAILY_NOTIFY,
+  DAILY_STORE,
+  MIN_FILL_SECONDS,
+  defang,
+  formTimeOk,
+  formTimeToken,
+  handleContact,
+  headerSafe,
+  parsePhotoLink,
+  recordBurst,
+  verifyTurnstile,
+  visitorFromRequest,
+  type ContactEnv,
+  type ContactOutcome,
+  type Visitor,
+} from './contact.ts';
+export { compareTagNames, sortByTagName, sortTagNames } from '../tag-order.ts';
+export { getPublicPage, type PublicPage } from './pages.ts';
+export { PAGE_SLUGS, type PageSlug } from './page-defaults.ts';
+export {
+  AI_TRAINING_CRAWLERS,
+  DESCRIPTION_MAX,
+  itemDescription,
+  jsonLd,
+  robotsTxt,
+  sitemapXml,
+  summarize,
+  type SitemapEntry,
+} from './seo.ts';
+export {
+  LICENSE_INFO,
+  SITE_DEFAULT_LICENSE,
+  isLicense,
+  resolveLicense,
+  type License,
+  type LicenseInfo,
+} from '../licenses.ts';
+export { SHUFFLE_CODE, newShuffleCode, shuffleOrder, shuffleSpot } from './shuffle.ts';
+export {
+  LIMIT_ACTIONS,
+  VISITOR_LIMITS,
+  decide,
+  emptyState,
+  forgetAt,
+  limiterName,
+  worthKeeping,
+  type ActionState,
+  type Decision,
+  type LimitAction,
+  type Tier,
+} from '../visitor-limit.ts';
+export { recordLimitBlock } from './limit-events.ts';
+export {
+  MAX_DISTINCT_PER_DAY,
+  OTHER,
+  VISITOR_TEXT_RETENTION_DAYS,
+  count,
+  dayOf,
+  featureUse,
+  isLikelyBot,
+  notFoundPath,
+  recordNotFound,
+  recordRequest,
+  recordSearchMiss,
+  recordView,
+  recordVisit,
+  referrerHostOf,
+  searchTerm,
+  whereFrom,
+  type Metric,
+  type Where,
+} from './analytics.ts';
+export { likeCount, likeItem, likedToday } from './likes.ts';
+export { visitorOf } from '../contact-backoff.ts';
 export { escapeHtml, markdownToText, renderInline, renderMarkdown, safeHref } from './markdown.ts';
 
 /** Settings keys that may appear on public pages. Everything else is admin-only. */
-export const PUBLIC_SETTING_KEYS = ['owner_name', 'default_license'] as const;
+export const PUBLIC_SETTING_KEYS = [
+  'site_name',
+  'owner_name',
+  'default_license',
+  'slideshow_seconds',
+  'contact_enabled',
+  // Like counts on the public site (ANL-03); off unless the owner turns it on.
+  'like_count_public',
+] as const;
 export type PublicSettingKey = (typeof PUBLIC_SETTING_KEYS)[number];
 export type PublicSettings = Partial<Record<PublicSettingKey, string>>;
 
@@ -77,21 +176,34 @@ export type FetchHandler<Env> = (
   ctx: ExecutionContext,
 ) => Promise<Response>;
 
-/** M0 public routes are read-only. Likes, beacons and contact add POST later. */
+/** Public routes are read-only, except the contact form (CON-01), which also takes POST. */
 const ALLOWED_METHODS = new Set(['GET', 'HEAD']);
+const CONTACT_PATH = '/contact';
+/** The view and visit beacon (ANL-01, ANL-04) and likes (ANL-03): the only other paths that take POST. */
+export const BEACON_PATH = '/beacon';
+export const LIKE_PATH = '/like';
 
-export interface PublicPipelineOptions {
+export interface PublicPipelineOptions<Env = unknown> {
   /**
    * Running under `astro dev`. Only honoured when the environment is `local`
    * AND the request is for a loopback host, so a development build that was
    * deployed by mistake still sends the enforced CSP.
    */
   devServer?: boolean;
+  /**
+   * The database to count feature use and not-found addresses in (M6 step 3,
+   * analytics.ts), after each answer is ready. Left out, nothing is counted.
+   */
+  analytics?: (env: Env) => {
+    db: D1Database;
+    /** A rate limit per visitor: over it, that request simply isn't counted. */
+    limiter: { limit(options: { key: string }): Promise<{ success: boolean }> };
+  };
 }
 
 export function createPublicPipeline<Env extends object>(
   app: FetchHandler<Env>,
-  options: PublicPipelineOptions = {},
+  options: PublicPipelineOptions<Env> = {},
 ): FetchHandler<Env> {
   return async (request, env, ctx) => {
     let config: PublicConfig;
@@ -112,11 +224,36 @@ export function createPublicPipeline<Env extends object>(
       ...(devServer ? { devServer: true } : {}),
     } as const;
 
-    if (!ALLOWED_METHODS.has(request.method)) {
+    const path = new URL(request.url).pathname;
+    const contact = path === CONTACT_PATH;
+    const postable = contact || path === BEACON_PATH || path === LIKE_PATH;
+    if (!ALLOWED_METHODS.has(request.method) && !(postable && request.method === 'POST')) {
       return withSecurityHeaders(errorResponse(405, { Allow: 'GET, HEAD' }), headerOpts);
     }
+    // PUB-13: only embed pages may be framed by other websites.
+    const embeddable = path.startsWith('/embed/');
     try {
-      return withSecurityHeaders(await app(request, env, ctx), headerOpts);
+      const response = await app(request, env, ctx);
+      if (options.analytics) {
+        const { db, limiter } = options.analytics(env);
+        const allowed = async () =>
+          (await limiter.limit({ key: `count:${visitorFromRequest(request).visitor}` })).success;
+        ctx.waitUntil(
+          recordRequest(db, request, response.status, new Date(), allowed).catch((err: unknown) =>
+            logEvent('warn', 'analytics_not_recorded', {
+              error: err instanceof Error ? err.name : 'error',
+            }),
+          ),
+        );
+      }
+      return withSecurityHeaders(
+        response,
+        embeddable
+          ? { ...headerOpts, embeddable }
+          : contact
+            ? { ...headerOpts, turnstile: true }
+            : headerOpts,
+      );
     } catch {
       logEvent('error', 'public_unhandled_error', { method: request.method });
       return withSecurityHeaders(errorResponse(500), headerOpts);

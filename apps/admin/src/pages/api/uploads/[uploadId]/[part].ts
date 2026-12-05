@@ -4,7 +4,14 @@
  */
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
-import { DomainError, MAX_UPLOAD_PART_BYTES, api, json, storeUploadPart } from '@cg/core/admin';
+import {
+  DomainError,
+  MAX_UPLOAD_PART_BYTES,
+  api,
+  json,
+  readBody,
+  storeUploadPart,
+} from '@cg/core/admin';
 
 export const PUT: APIRoute = ({ request, params }) =>
   api(async () => {
@@ -16,10 +23,7 @@ export const PUT: APIRoute = ({ request, params }) =>
     if (Number(declared) > MAX_UPLOAD_PART_BYTES) {
       throw new DomainError('invalid', { reason: 'file_too_large' });
     }
-    const bytes = new Uint8Array(await request.arrayBuffer());
-    if (bytes.length > MAX_UPLOAD_PART_BYTES) {
-      throw new DomainError('invalid', { reason: 'file_too_large' });
-    }
+    const bytes = await readBody(request, MAX_UPLOAD_PART_BYTES, 'file_too_large');
     const stored = await storeUploadPart(
       env.DB,
       env,

@@ -5,7 +5,14 @@
  */
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
-import { DomainError, VIDEO_CHUNK_BYTES, api, json, storeVideoChunk } from '@cg/core/admin';
+import {
+  DomainError,
+  VIDEO_CHUNK_BYTES,
+  api,
+  json,
+  readBody,
+  storeVideoChunk,
+} from '@cg/core/admin';
 
 export const PUT: APIRoute = ({ request, params }) =>
   api(async () => {
@@ -18,10 +25,7 @@ export const PUT: APIRoute = ({ request, params }) =>
     }
     const chunk = String(params['chunk']);
     if (!/^\d{1,3}$/.test(chunk)) throw new DomainError('not_found');
-    const bytes = new Uint8Array(await request.arrayBuffer());
-    if (bytes.length > VIDEO_CHUNK_BYTES) {
-      throw new DomainError('invalid', { reason: 'chunk_too_large' });
-    }
+    const bytes = await readBody(request, VIDEO_CHUNK_BYTES, 'chunk_too_large');
     return json(
       await storeVideoChunk(
         env.DB,

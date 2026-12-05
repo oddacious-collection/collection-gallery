@@ -1,0 +1,488 @@
+---
+/**
+ * Dashboard (ANL-05, M6 step 9, with the owner's extras). The collection as
+ * it is now, then the traffic for a date range: visits, views and likes,
+ * items and categories, places, referrers and the share from search
+ * engines, feature use, searches that found nothing, 404s, and the rate
+ * limits (counts only; the details stay on Security). Server-drawn, no
+ * script. Counts are daily totals with nothing about who.
+ */
+import { env } from 'cloudflare:workers';
+import {
+  DASHBOARD_PRESETS,
+  VISITOR_TEXT_RETENTION_DAYS,
+  collectionSummary,
+  dashboardRange,
+  trafficSummary,
+} from '@cg/core/admin';
+import Admin from '../layouts/Admin.astro';
+import ColumnChart from '../components/ColumnChart.astro';
+import { STATUS_LABEL, shortDateTime, usd } from '../lib/format.ts';
+
+const range = dashboardRange(Astro.url.searchParams);
+const [collection, traffic] = await Promise.all([
+  collectionSummary(env.DB),
+  trafficSummary(env.DB, range),
+]);
+const n = (v: number) => v.toLocaleString('en-US');
+const items = (v: number) => `${n(v)} item${v === 1 ? '' : 's'}`;
+const pct = (part: number, whole: number) =>
+  whole > 0 ? `${Math.round((part / whole) * 100)}%` : '–';
+const PRESET_LABEL: Record<string, string> = {
+  '7': '7 days',
+  '30': '30 days',
+  '90': '90 days',
+  '365': 'A year',
+  all: 'Everything',
+};
+const FEATURE_LABEL: Record<string, string> = {
+  surprise: 'Surprise me',
+  another_surprise: 'Another surprise',
+  slideshow: 'Slideshow started',
+  filter: 'Filter used',
+  sort: 'Sort used',
+  search: 'Search',
+  embed: 'Embed shown (approximate: includes bots)',
+  ask_photo: '"Ask to use this photo" opened',
+  photo_request: 'Photo request sent',
+};
+const LIMIT_KIND: Record<string, string> = {
+  contact: 'Contact form',
+  search: 'Search',
+  shuffle: 'Surprise me',
+  like: 'Likes',
+};
+const LIMIT_RESULT: Record<string, string> = {
+  sent: 'let through',
+  refused: 'refused',
+  lifted: 'lifted by you',
+};
+const rangeText = range.preset === 'all' ? 'everything recorded' : `${range.from} to ${range.to}`;
+const referredVisits = traffic.searchShare.referred;
+---
+
+<Admin title="Dashboard · Admin">
+  <h1>Dashboard</h1>
+
+  <section class="card" aria-labelledby="col-h">
+    <h2 id="col-h">The collection now</h2>
+    <dl class="kpis">
+      <div>
+        <dt>Items</dt>
+        <dd>{n(collection.owned)}</dd>
+        <dd class="hint">
+          {n(collection.byStatus.public)} {STATUS_LABEL.public.toLowerCase()} ·{' '}
+          {n(collection.byStatus.private)} {STATUS_LABEL.private.toLowerCase()} ·{' '}
+          {n(collection.byStatus.draft)} {STATUS_LABEL.draft.toLowerCase()} ·{' '}
+          {n(collection.wishlist)} on the wishlist
+        </dd>
+      </div>
+      <div>
+        <dt>Paid</dt>
+        <dd>{usd(collection.purchaseCents)}</dd>
+        <dd class="hint">for the {items(collection.pricedItems)} with a price</dd>
+      </div>
+      <div>
+        <dt>Estimated value</dt>
+        <dd>{usd(collection.estimateCents)}</dd>
+        <dd class="hint">latest valuation of {items(collection.valuedItems)}</dd>
+      </div>
+    </dl>
+    {collection.valueOverTime.length > 1 && (
+      <ColumnChart
+        title="Estimated value at the end of each month"
+        points={collection.valueOverTime.map((m) => ({ label: m.month, value: m.estimateCents }))}
+        format={(c: number) => usd(c)}
+        labelHeading="Month"
+        valueHeading="Estimated value"
+      />
+    )}
+    <h3>By category</h3>
+    <p class="hint">Each category counts its subcategories too; an item in several counts once.</p>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">Category</th>
+            <th scope="col" class="num">
+              Items
+            </th>
+            <th scope="col" class="num">
+              Paid
+            </th>
+            <th scope="col" class="num">
+              Estimated value
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {collection.categories.map((c) => (
+            <tr>
+              <th scope="row" class={`indent-${Math.min(c.depth, 4)}`}>
+                <a href={`/items?cat=${c.id}`}>{c.name}</a>
+              </th>
+              <td class="num">{n(c.items)}</td>
+              <td class="num">{c.purchaseCents ? usd(c.purchaseCents) : ''}</td>
+              <td class="num">{c.estimateCents ? usd(c.estimateCents) : ''}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <h3>Recently added</h3>
+    <ul class="record-list">
+      {collection.recent.map((r) => (
+        <li>
+          <a href={`/items/${r.id}`}>{r.title}</a>{' '}
+          <span class="hint">
+            {STATUS_LABEL[r.status as keyof typeof STATUS_LABEL] ?? r.status} ·{' '}
+            {shortDateTime(r.createdAt)}
+          </span>
+        </li>
+      ))}
+    </ul>
+  </section>
+
+  <section class="card" aria-labelledby="traffic-h">
+    <h2 id="traffic-h">Visitors: {rangeText}</h2>
+    <nav class="range-links" aria-label="Date range">
+      {DASHBOARD_PRESETS.map((p) => (
+        <a href={`/dashboard?range=${p}`} aria-current={range.preset === p ? 'page' : undefined}>
+          {PRESET_LABEL[p]}
+        </a>
+      ))}
+    </nav>
+    <form class="range-form" method="get" action="/dashboard">
+      <label for="d-from">From</label>
+      <input id="d-from" name="from" type="date" value={range.from} />
+      <label for="d-to">To</label>
+      <input id="d-to" name="to" type="date" value={range.to} />
+      <button type="submit">Show</button>
+    </form>
+    <dl class="kpis">
+      <div>
+        <dt>Visits</dt>
+        <dd>{n(traffic.totals.visits)}</dd>
+        <dd class="hint">pages opened from outside the site</dd>
+      </div>
+      <div>
+        <dt>Item views</dt>
+        <dd>{n(traffic.totals.views)}</dd>
+        <dd class="hint">an item on screen for a second</dd>
+      </div>
+      <div>
+        <dt>Likes</dt>
+        <dd>{n(traffic.totals.likes)}</dd>
+        <dd class="hint">one per visitor per item per day</dd>
+      </div>
+      <div>
+        <dt>From search engines</dt>
+        <dd>{pct(traffic.searchShare.fromSearch, referredVisits)}</dd>
+        <dd class="hint">
+          of {n(referredVisits)} visits from another site ({n(traffic.searchShare.direct)} came
+          directly)
+        </dd>
+      </div>
+    </dl>
+    <ColumnChart
+      title="Item views per day"
+      points={traffic.daily.map((d) => ({ label: d.date, value: d.views }))}
+      labelHeading="Day"
+      valueHeading="Views"
+    />
+    <ColumnChart
+      title="Visits per day"
+      points={traffic.daily.map((d) => ({ label: d.date, value: d.visits }))}
+      labelHeading="Day"
+      valueHeading="Visits"
+    />
+    <p class="hint">
+      Counted only when a page runs its script; known robots are left out. Cloudflare's own
+      dashboard has the server-side totals.
+    </p>
+  </section>
+
+  <div class="dash-grid">
+    <section class="card" aria-labelledby="top-h">
+      <h2 id="top-h">Top items</h2>
+      {traffic.topItems.length === 0 ? (
+        <p class="muted">No views yet in this range.</p>
+      ) : (
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Item</th>
+              <th scope="col" class="num">
+                Views
+              </th>
+              <th scope="col" class="num">
+                Likes
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {traffic.topItems.map((t) => (
+              <tr>
+                <th scope="row">
+                  {t.title ? <a href={`/items/${t.itemId}`}>{t.title}</a> : '(deleted item)'}
+                </th>
+                <td class="num">{n(t.views)}</td>
+                <td class="num">{n(t.likes)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+
+    <section class="card" aria-labelledby="cat-h">
+      <h2 id="cat-h">Categories</h2>
+      {traffic.categories.length === 0 ? (
+        <p class="muted">No views yet in this range.</p>
+      ) : (
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Category</th>
+              <th scope="col" class="num">
+                Views
+              </th>
+              <th scope="col" class="num">
+                Likes
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {traffic.categories.map((c) => (
+              <tr>
+                <th scope="row">{c.name}</th>
+                <td class="num">{n(c.views)}</td>
+                <td class="num">{n(c.likes)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p class="hint">Including subcategories' items.</p>
+    </section>
+
+    <section class="card" aria-labelledby="geo-h">
+      <h2 id="geo-h">Where from</h2>
+      {traffic.countries.length === 0 ? (
+        <p class="muted">Nothing yet in this range.</p>
+      ) : (
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Country</th>
+              <th scope="col" class="num">
+                Visits
+              </th>
+              <th scope="col" class="num">
+                Views
+              </th>
+              <th scope="col" class="num">
+                Likes
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {traffic.countries.map((c) => (
+              <tr>
+                <th scope="row">{c.country || 'Unknown'}</th>
+                <td class="num">{n(c.visits)}</td>
+                <td class="num">{n(c.views)}</td>
+                <td class="num">{n(c.likes)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {traffic.regions.length > 0 && (
+        <>
+          <h3>Regions</h3>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Region</th>
+                <th scope="col" class="num">
+                  Visits
+                </th>
+                <th scope="col" class="num">
+                  Views
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {traffic.regions.map((r) => (
+                <tr>
+                  <th scope="row">
+                    {r.region}, {r.country}
+                  </th>
+                  <td class="num">{n(r.visits)}</td>
+                  <td class="num">{n(r.views)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+      <p class="hint">Country and region only, from Cloudflare; never a city or an address.</p>
+    </section>
+
+    <section class="card" aria-labelledby="ref-h">
+      <h2 id="ref-h">Where visits came from</h2>
+      {traffic.referrers.length === 0 ? (
+        <p class="muted">No visits yet in this range.</p>
+      ) : (
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Site</th>
+              <th scope="col" class="num">
+                Visits
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {traffic.referrers.slice(0, 30).map((r) => (
+              <tr>
+                <th scope="row">
+                  {r.host === ''
+                    ? 'Directly (typed, bookmarked, an app)'
+                    : r.host === '(other)'
+                      ? 'Other sites (each seen only once that day)'
+                      : r.host}
+                  {r.search && <span class="badge">search</span>}
+                </th>
+                <td class="num">{n(r.visits)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+
+    <section class="card" aria-labelledby="feat-h">
+      <h2 id="feat-h">What people used</h2>
+      {traffic.features.length === 0 ? (
+        <p class="muted">Nothing yet in this range.</p>
+      ) : (
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Feature</th>
+              <th scope="col" class="num">
+                Times
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {traffic.features.map((f) => (
+              <tr>
+                <th scope="row">
+                  {FEATURE_LABEL[f.metric] ?? f.metric}
+                  {f.detail && <span class="hint"> ({f.detail})</span>}
+                </th>
+                <td class="num">{n(f.count)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+
+    <section class="card" aria-labelledby="miss-h">
+      <h2 id="miss-h">Searches that found nothing</h2>
+      {traffic.searchMisses.length === 0 ? (
+        <p class="muted">None in this range.</p>
+      ) : (
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Searched for</th>
+              <th scope="col" class="num">
+                Times
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {traffic.searchMisses.map((s) => (
+              <tr>
+                <th scope="row" class="message-text">
+                  {s.term}
+                </th>
+                <td class="num">{n(s.count)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p class="hint">What visitors typed, as typed; kept {VISITOR_TEXT_RETENTION_DAYS} days.</p>
+    </section>
+
+    <section class="card" aria-labelledby="nf-h">
+      <h2 id="nf-h">Pages not found</h2>
+      {traffic.notFound.length === 0 ? (
+        <p class="muted">None in this range.</p>
+      ) : (
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Address</th>
+              <th scope="col" class="num">
+                Times
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {traffic.notFound.map((p) => (
+              <tr>
+                <th scope="row" class="mono message-text">
+                  {p.path}
+                </th>
+                <td class="num">{n(p.count)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p class="hint">Approximate: includes robots probing for weaknesses.</p>
+    </section>
+
+    <section class="card" aria-labelledby="lim-h">
+      <h2 id="lim-h">Rate limits</h2>
+      {traffic.limits.length === 0 ? (
+        <p class="muted">Nothing recorded in this range.</p>
+      ) : (
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Limit</th>
+              <th scope="col" class="num">
+                Events
+              </th>
+              <th scope="col" class="num">
+                Visitors
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {traffic.limits.map((l) => (
+              <tr>
+                <th scope="row">
+                  {LIMIT_KIND[l.kind] ?? l.kind}: {LIMIT_RESULT[l.result] ?? l.result}
+                </th>
+                <td class="num">{n(l.count)}</td>
+                <td class="num">{n(l.visitors)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p>
+        <a href="/security">Security</a> shows who, and lets you lift a limit.
+      </p>
+    </section>
+  </div>
+</Admin>

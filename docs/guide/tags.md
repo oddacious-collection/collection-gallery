@@ -1,0 +1,49 @@
+# Tags
+
+Tags are loose labels that cut across categories, such as **Iron**, **Signed** or **Antique**. Visitors can browse and filter by them.
+
+## Adding tags to an item
+
+On the item's page, type tags in the **Tags** card, separated by commas, and save. A new tag is created the first time you use it.
+
+While you type, existing tags that match appear as buttons under the box: click one to use it. If a tag you typed would be new but looks like one you already have (for example **meteorite** when **meteorites** exists, or a one-letter typo), you'll see **Did you mean…?** with the existing tag to click instead. Nothing is saved until you press **Save tags**.
+
+Tag names are words in Latin-alphabet languages: letters (accents are fine), digits, spaces, hyphens, apostrophes, ampersands, full stops, slashes, brackets and plus signs. Emoji and other scripts are refused with a message, never dropped silently.
+
+If the item's categories suggest tags, they appear as one-click buttons under the box; see below. Imported Instagram drafts also show their old hashtags as one-click suggestions. See [Instagram import and review](import.md).
+
+## Suggested tags for a category
+
+On **Categories**, a category's **Fields & tags** page has a **Suggested tags** box. Type the tags that suit most of its items, separated by commas, and save. Then every item in that category, or in one of its subcategories, shows them under its Tags box as buttons: one click adds the tag and saves. In the review queue the buttons follow the categories you tick.
+
+- A subcategory also shows its parent categories' suggestions.
+- A suggestion doesn't create a tag: the tag appears on the Tags page once it's on an item.
+- Renaming or combining a tag updates suggestions. A tag in the trash isn't suggested until you restore it. Deleting a tag for good also removes it from suggestions.
+- To give **every** item in a category a tag at once, use the Items list instead: filter by the category, tick **Select all on this page**, and choose **Add tag**.
+
+## Order
+
+Tags are always listed A–Z, ignoring capitals and accents, with numbers in number order (C2 before C10): on items, on the Tags page, in suggestions and dropdowns, and on the public site. The public filter shows the 20 most-used tags first and the rest under **More tags**, each part A–Z.
+
+## The Tags page
+
+**Tags** in the menu lists every tag with how many items use it. Type in **Find a tag** to narrow the list. Click **Change** on a tag to rename or delete it.
+
+### Renaming, and combining two tags
+
+Type the new name in **Rename to** and press **Rename**.
+
+- If no other tag has that name, the tag is simply renamed. Every item keeps it, and old links to the tag forward to the new name.
+- If another tag already has that name, you're asked whether to **combine** them, with how many items each one has. Say yes and every item of both tags gets the name **exactly as you typed it** (so you can also fix capitals this way), and the tag you started from goes away. Each item's history records the change. Say no and nothing changes.
+- If a tag with that name is in the trash, restore it first (below), then try again.
+
+After each change, a line at the top of the page says what happened, for example _Combined: "meteorite" is gone and 5 items now show "Meteorites"._
+
+Your hashtag rules follow renames and combines automatically.
+
+### Deleting
+
+- A tag marked **Unused** isn't on any item (not even one in the trash). **Remove** deletes it at once; its name is free to use again.
+- Any other tag: **Delete** moves it to the trash for 30 days. It disappears from every item and from the public site. **Restore** puts it back on all its items. After 30 days it's gone for good.
+
+While a tag is in the trash, you can't use its name on an item: restore it first.

@@ -8,6 +8,10 @@ describe('config', () => {
   it('accepts valid admin config and normalises the email', () => {
     const config = loadConfig(AdminConfigSchema, adminEnv({ ADMIN_EMAIL: ' Owner@Example.TEST ' }));
     expect(config.ADMIN_EMAIL).toBe('owner@example.test');
+    expect(
+      loadConfig(AdminConfigSchema, adminEnv({ LOOKUP_CONTACT: 'site@example.test' }))
+        .LOOKUP_CONTACT,
+    ).toBe('site@example.test');
   });
 
   it.each([
@@ -24,6 +28,9 @@ describe('config', () => {
     ],
     ['non-local origin labelled local', { ENVIRONMENT: 'local' }],
     ['unknown environment', { ENVIRONMENT: 'dev' }],
+    // Open Library gets only the site's own address (D-106 (5)).
+    ['lookup contact elsewhere', { LOOKUP_CONTACT: 'me@gmail.com' }],
+    ['lookup contact is the owner', { LOOKUP_CONTACT: 'owner@example.test' }],
   ])('rejects admin config with %s', (_name, overrides) => {
     expect(() => loadConfig(AdminConfigSchema, adminEnv(overrides))).toThrow(ConfigError);
   });

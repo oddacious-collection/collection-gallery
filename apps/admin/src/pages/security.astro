@@ -1,0 +1,129 @@
+---
+/**
+ * Security (D-98, D-103, D-105): the rate-limit panel ("Limited right now":
+ * who, which limit, which level, until when and why, with Lift limit) for
+ * every limit (the contact form, search, Surprise me and likes); then every
+ * security event, newest first, or one visitor's (?visitor=). Holds IP
+ * addresses: admin-only, deleted after 12 months, never exported. Visitors'
+ * text is plain text.
+ */
+import { env } from 'cloudflare:workers';
+import { EVENT_WORDS, LIMIT_WORDS, limitedNow, listSecurityEvents } from '@cg/core/admin';
+import Admin from '../layouts/Admin.astro';
+import { shortDateTime } from '../lib/format.ts';
+
+const visitor = (Astro.url.searchParams.get('visitor') ?? '').slice(0, 80) || undefined;
+const [limited, events] = await Promise.all([
+  limitedNow(env.DB),
+  listSecurityEvents(env.DB, { visitor, limit: 200 }),
+]);
+const words = (r: string) => EVENT_WORDS[r] ?? r;
+const resultWord = { sent: 'Sent', refused: 'Refused', lifted: 'Lifted' } as const;
+const whoHref = (v: string) => `/security?visitor=${encodeURIComponent(v)}`;
+---
+
+<Admin title="Security · Admin">
+  <h1>Security</h1>
+  <p class="hint">
+    Who is limited on the contact form, search, Surprise me and likes, and what happened. Shows
+    connection addresses (IP), so it stays here: never on the public site, never in backups, and
+    deleted after 12 months. Visitors are never told any of this: every limit just says "try again
+    later".
+  </p>
+
+  <section class="card" aria-labelledby="limited-h">
+    <h2 id="limited-h">Limited right now</h2>
+    {limited.length === 0 ? (
+      <p class="muted">Nobody is limited.</p>
+    ) : (
+      <ul class="limited">
+        {limited.map((l) => (
+          <li>
+            <p>
+              <a href={whoHref(l.visitor)} class="mono">
+                {l.visitor}
+              </a>
+              {' · '}
+              <strong>{LIMIT_WORDS[l.limit]}</strong>
+              {l.country && <> · {l.country}</>}
+              {l.asOrg && <> · {l.asOrg}</>}
+              {(l.name || l.email) && (
+                <>
+                  {' · '}
+                  {l.name} <span class="mono">{l.email}</span>
+                </>
+              )}
+            </p>
+            <p class="hint">
+              Until {shortDateTime(l.until)}. {l.why}.
+            </p>
+            {l.canLift ? (
+              <div class="actions">
+                <button
+                  type="button"
+                  data-api={`/api/security/${l.eventId}/lift`}
+                  data-method="POST"
+                  data-then="reload"
+                  data-confirm={`Lift this visitor's ${LIMIT_WORDS[l.limit]} limit? Their count starts again from zero.`}
+                >
+                  Lift limit
+                </button>
+              </div>
+            ) : (
+              <p class="hint">Ends by itself within a minute; it can't be lifted from here.</p>
+            )}
+          </li>
+        ))}
+      </ul>
+    )}
+    <p id="api-message" role="status"></p>
+  </section>
+
+  <section class="card" aria-labelledby="events-h">
+    <h2 id="events-h">
+      {visitor ? (
+        <>
+          Events from <span class="mono">{visitor}</span>
+        </>
+      ) : (
+        'Events'
+      )}
+    </h2>
+    {visitor && (
+      <p>
+        <a href="/security">Show everyone</a>
+      </p>
+    )}
+    {events.length === 0 ? (
+      <p class="muted">None yet.</p>
+    ) : (
+      <ul class="security-events">
+        {events.map((e) => (
+          <li>
+            <p>
+              <strong>{LIMIT_WORDS[e.kind]}</strong> · <strong>{resultWord[e.result]}:</strong>{' '}
+              {words(e.reason)}
+              {e.until && <> (until {shortDateTime(e.until)})</>}
+              {e.actor && <> by {e.actor}</>}
+              <span class="hint"> · {shortDateTime(e.at)}</span>
+            </p>
+            <p>
+              {(e.name || e.email) && (
+                <>
+                  {e.name} <span class="mono">{e.email}</span>
+                  {' · '}
+                </>
+              )}
+              <a href={whoHref(e.visitor)} class="mono">
+                {e.ip}
+              </a>
+              {e.country && <> · {e.country}</>}
+              {e.asOrg && <> · {e.asOrg}</>}
+            </p>
+            {e.userAgent && <p class="hint">{e.userAgent}</p>}
+          </li>
+        ))}
+      </ul>
+    )}
+  </section>
+</Admin>

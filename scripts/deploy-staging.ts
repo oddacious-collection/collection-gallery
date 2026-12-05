@@ -4,7 +4,7 @@
  * owner's Cloudflare account): the workers.dev hostnames and the Access team.
  *
  * Usage (after `CLOUDFLARE_ENV=staging npm run build`):
- *   node scripts/deploy-staging.ts <public|admin|backup> [--dry-run]
+ *   node scripts/deploy-staging.ts <public|admin|backup|mail> [--dry-run]
  *
  * Required env (GitHub `staging` environment secrets in CI, so they're masked
  * in the public logs):
@@ -20,13 +20,13 @@ import path from 'node:path';
 import { staticHeadersFile } from '../packages/core/src/headers.ts';
 
 const app = process.argv[2];
-if (app !== 'public' && app !== 'admin' && app !== 'backup') {
-  console.error('usage: deploy-staging.ts <public|admin|backup> [--dry-run]');
+if (app !== 'public' && app !== 'admin' && app !== 'backup' && app !== 'mail') {
+  console.error('usage: deploy-staging.ts <public|admin|backup|mail> [--dry-run]');
   process.exit(2);
 }
-// The backup Worker isn't an Astro build: it deploys from its own config's
-// staging environment, and has no host-specific values to inject.
-const isAstro = app !== 'backup';
+// The backup and mail Workers aren't Astro builds: they deploy from their own
+// config's staging environment.
+const isAstro = app !== 'backup' && app !== 'mail';
 const dryRun = process.argv.includes('--dry-run');
 
 function env(name: string): string {
@@ -69,7 +69,7 @@ if (isAstro) {
   if (!staging.includes(`"name": "${expectedName}"`))
     fail(`staging config must name ${expectedName}`);
   if (!/"workers_dev": false/.test(staging) || !/"preview_urls": false/.test(staging)) {
-    fail('the backup Worker must have workers_dev and preview_urls off');
+    fail(`the ${app} Worker must have workers_dev and preview_urls off`);
   }
 }
 
@@ -104,7 +104,10 @@ const vars: Record<string, string> =
           ACCESS_TEAM_DOMAIN: env('ACCESS_TEAM_DOMAIN'),
           ACCESS_AUD: env('ACCESS_AUD_ADMIN'),
         }
-      : {};
+      : app === 'mail'
+        ? // The link in the owner's notification.
+          { ADMIN_ORIGIN: env('STAGING_ADMIN_URL') }
+        : {};
 
 // The built config is already the flattened staging config. CLOUDFLARE_ENV
 // must not reach wrangler here, or it applies the environment a second time.

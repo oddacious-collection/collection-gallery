@@ -11,12 +11,18 @@ import {
   listContextCards,
   listContextItems,
   listPublicCategories,
+  listPublicFilterFields,
+  listPublicTags,
+  publicTagRedirect,
   markdownToText,
+  summarize,
   renderMarkdown,
   type ListContext,
 } from '@cg/core/public';
 import Base from '../../layouts/Base.astro';
 import CardGrid from '../../components/CardGrid.astro';
+import CardList from '../../components/CardList.astro';
+import FilterPanel from '../../components/FilterPanel.astro';
 import FeedList from '../../components/FeedList.astro';
 import Pager from '../../components/Pager.astro';
 import ViewSwitch from '../../components/ViewSwitch.astro';
@@ -24,6 +30,9 @@ import {
   FEED_PAGE_SIZE,
   PAGE_SIZE,
   contextQuery,
+  listOptionsFromUrl,
+  oldTagRedirect,
+  scopeQuery,
   pageFromUrl,
   viewFromUrl,
 } from '../../lib/context.ts';
@@ -35,14 +44,29 @@ const category = all.find((c) => c.slug === slug);
 if (!category) return new Response(null, { status: 404 });
 
 const descendants = Astro.url.searchParams.get('sub') !== '0';
-const context: ListContext = { kind: 'category', slug, descendants };
+const moved = await oldTagRedirect(Astro.url, (t) => publicTagRedirect(env.DB, t));
+if (moved) return moved;
+const context: ListContext = {
+  kind: 'category',
+  slug,
+  descendants,
+  ...listOptionsFromUrl(Astro.url),
+};
+const [allTags, filterFields] = await Promise.all([
+  listPublicTags(env.DB),
+  listPublicFilterFields(env.DB),
+]);
+// Subcategories to filter by (this category itself is the page).
+const below = all.filter(
+  (c) => c.slug !== slug && categoryTrail(all, c.slug).some((step) => step.slug === slug),
+);
 const view = viewFromUrl(Astro.url, 'feed');
 const page = pageFromUrl(Astro.url);
 const size = view === 'feed' ? FEED_PAGE_SIZE : PAGE_SIZE;
 const offset = (page - 1) * size;
 const children = all.filter((c) => c.parentSlug === slug);
 
-const grid = view === 'grid' ? await listContextCards(env.DB, context, offset, size) : null;
+const grid = view !== 'feed' ? await listContextCards(env.DB, context, offset, size) : null;
 const feed = view === 'feed' ? await listContextItems(env.DB, context, offset, size) : null;
 const total = grid?.total ?? feed?.total ?? 0;
 const shown = grid?.cards.length ?? feed?.items.length ?? 0;
@@ -52,9 +76,9 @@ const og = grid?.cards[0]?.cover?.og ?? feed?.items[0]?.media[0]?.og ?? null;
 const ogAlt = grid?.cards[0]?.cover?.alt ?? feed?.items[0]?.media[0]?.alt ?? category.name;
 const trail = categoryTrail(all, slug);
 const self = `/category/${encodeURIComponent(slug)}`;
-const keep = view === 'grid' ? '?view=grid' : '';
+const keep = view === 'feed' ? '' : `?view=${view}`;
 const description = category.description
-  ? markdownToText(category.description)
+  ? summarize(markdownToText(category.description))
   : `${category.name}: ${category.itemCount} item${category.itemCount === 1 ? '' : 's'}.`;
 ---
 
@@ -107,12 +131,29 @@ const description = category.description
         {children.length > 0 &&
           (descendants ? ', including subcategories' : ' filed directly here')}
       </h2>
+      <a class="surprise" href={`/shuffle${scopeQuery(context)}`} data-surprise>
+        Surprise me
+      </a>
+      <a class="surprise" href={`/slideshow${contextQuery(context)}`}>
+        Play slideshow
+      </a>
       <ViewSwitch view={view} defaultView="feed" />
     </div>
+    <FilterPanel
+      context={context}
+      categories={below}
+      tags={allTags}
+      fields={filterFields}
+      showCategories={below.length > 0}
+      keep={{
+        ...(view === 'feed' ? {} : { view }),
+        ...(descendants ? {} : { sub: '0' }),
+      }}
+    />
     {children.length > 0 && (
       <p class="muted small">
         {descendants ? (
-          <a href={`${self}?sub=0${view === 'grid' ? '&view=grid' : ''}`}>
+          <a href={`${self}?sub=0${view === 'feed' ? '' : `&view=${view}`}`}>
             Only items filed directly here
           </a>
         ) : (
@@ -121,9 +162,11 @@ const description = category.description
       </p>
     )}
     {shown === 0 && <p class="muted">No items filed directly here.</p>}
-    {grid && grid.cards.length > 0 && (
-      <CardGrid cards={grid.cards} context={context} eagerCount={4} />
+    {grid && view === 'grid' && <CardGrid cards={grid.cards} context={context} eagerCount={4} />}
+    {grid && view === 'masonry' && (
+      <CardGrid cards={grid.cards} context={context} eagerCount={4} layout="masonry" />
     )}
+    {grid && view === 'list' && <CardList cards={grid.cards} context={context} />}
     {feed && feed.items.length > 0 && (
       <FeedList
         items={feed.items}
@@ -139,4 +182,7 @@ const description = category.description
 
 <script>
   import '../../scripts/feed.ts';
+  import '../../scripts/masonry.ts';
+  import '../../scripts/filters.ts';
+  import '../../scripts/surprise.ts';
 </script>

@@ -12,7 +12,35 @@
  *
  * Reports never print forbidden strings or keys taken from real data: only
  * labels (e.g. "private media key #3"), so CI logs leak nothing either.
+ *
+ * Efficiency (2026-12-01): requests run a few at a time (CONCURRENCY), each
+ * with a time limit and one retry, and the total is capped (maxRequests), so
+ * a slow or stuck server makes the run fail clearly instead of hanging. The
+ * time limit and the retry cover the whole response, body included (the
+ * retry fetches and checks the page again in full, logs that it did, and a
+ * page that times out twice still fails).
  */
+
+import {
+  type LimitAction,
+  VISITOR_LIMITS,
+  nextAllowedAt,
+} from '../../packages/core/src/visitor-limit.ts';
+
+/**
+ * The crawler's own searches and shuffles, per action, for the whole
+ * process: the self-check and both phases are one visitor to the Worker, so
+ * they must pace against one shared history (D-105).
+ */
+const pacers = new Map<LimitAction, { times: number[]; turn: Promise<void>; waited: number }>();
+
+/** How many searches and shuffles this process made so far, and how long it waited for its turn (for the run's summary). */
+export function pacingReport(): string {
+  const parts = [...pacers].map(
+    ([action, p]) => `${action} ${p.times.length} (waited ${Math.round(p.waited / 1000)} s)`,
+  );
+  return parts.length ? `paced ${parts.join(', ')}` : 'nothing paced';
+}
 
 export interface Forbidden {
   /** What it is, safe to print. */
@@ -33,7 +61,15 @@ export interface CrawlOptions {
   must200: string[];
   /** Searches to run (visitor words). */
   searches: string[];
+  /**
+   * Walk "Surprise me" (default true). The self-check leaves it out: it only
+   * proves the crawler notices a planted leak, and its picks would spend the
+   * pacing budget the real phases need (D-105: about 4 minutes of waiting).
+   */
+  shuffles?: boolean;
   maxRequests?: number;
+  /** Requests in flight at once (default 3: more made staging's D1 queue up). */
+  concurrency?: number;
   log?: (line: string) => void;
 }
 
@@ -48,12 +84,31 @@ export interface CrawlResult {
 const MIN_OPAQUE_MARKER = 8;
 
 const TEXT_TYPES = /^(text\/|application\/(json|xml|javascript)|image\/svg)/;
+/** A request taking longer than this is retried once, then reported. */
+const REQUEST_TIMEOUT_MS = 45_000;
+
+/** Runs `work` on every item, at most `limit` at a time, in no fixed order. */
+async function pool<T>(items: T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const item = items[next++] as T;
+      await work(item);
+    }
+  });
+  await Promise.all(runners);
+}
 
 function linksIn(html: string): string[] {
   const out: string[] = [];
   // data-video/data-captions: the files the video player loads (PUB-06).
   const attr = /\b(?:href|src|content|action|data-video|data-captions)\s*=\s*"([^"]{1,2000})"/g;
-  for (const m of html.matchAll(attr)) if (m[1]) out.push(m[1]);
+  for (const m of html.matchAll(attr)) {
+    const v = m[1] ?? '';
+    // content= also holds meta descriptions: only URL-looking values are links.
+    if (m[0].startsWith('content') && !v.startsWith('/') && !/^https?:/.test(v)) continue;
+    if (v) out.push(v);
+  }
   const srcset = /\bsrcset\s*=\s*"([^"]{1,8000})"/g;
   for (const m of html.matchAll(srcset)) {
     for (const part of (m[1] ?? '').split(',')) {
@@ -68,6 +123,7 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
   const base = new URL(opts.base);
   const log = opts.log ?? (() => {});
   const max = opts.maxRequests ?? 3000;
+  const limit = Math.max(1, opts.concurrency ?? 3);
   const failures: string[] = [];
   const seen = new Set<string>();
   const queue: string[] = [];
@@ -81,23 +137,82 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     log(`FAIL ${msg}`);
   };
 
+  /**
+   * Search and "Surprise me" are limited per visitor, escalating (D-105), and
+   * the crawler is one visitor: each action's requests go one at a time, each
+   * as soon as the limits allow (paced by the same tables the Worker uses, so
+   * a change of numbers can't break the crawl). Tries made while blocked
+   * count, so the crawler must never be refused. The rest of the crawl
+   * carries on meanwhile.
+   */
+  /**
+   * Waits for this action's turn; the returned function ends the turn once
+   * the answer is in. Each try is remembered at the moment its answer came
+   * back: the Worker counted it at some point before that, so spacing from
+   * there is always enough, however slow the request was.
+   */
+  const pace = async (action: LimitAction): Promise<() => void> => {
+    const p = pacers.get(action) ?? { times: [], turn: Promise.resolve(), waited: 0 };
+    pacers.set(action, p);
+    let done = () => {};
+    const previous = p.turn;
+    p.turn = new Promise<void>((resolve) => {
+      done = () => {
+        p.times.push(Date.now());
+        resolve();
+      };
+    });
+    await previous;
+    const at = nextAllowedAt(p.times, Date.now(), VISITOR_LIMITS[action]);
+    const wait = Math.max(0, at - Date.now());
+    p.waited += wait;
+    await new Promise((r) => setTimeout(r, wait));
+    return done;
+  };
+  const limitedAction = (path: string): LimitAction | null => {
+    if (path.startsWith('/shuffle')) return 'shuffle';
+    const u = new URL(path, base);
+    return u.pathname === '/search' && u.searchParams.get('q') ? 'search' : null;
+  };
+
+  /** One page, taking its turn first if it's a search or a shuffle. */
   const get = async (path: string) => {
+    const action = limitedAction(path);
+    const endTurn = action ? await pace(action) : () => {};
+    try {
+      return await fetchScanned(path);
+    } finally {
+      endTurn();
+    }
+  };
+
+  const fetchScanned = async (path: string) => {
     requests++;
-    const once = () =>
-      fetch(new URL(path, base), {
+    /** One whole response, headers and body, within the time limit. */
+    const attempt = async (): Promise<{ res: Response; buf: Uint8Array }> => {
+      const res = await fetch(new URL(path, base), {
         headers: { ...opts.headers, accept: '*/*' },
         redirect: 'manual',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
-    let res = await once();
-    if (res.status === 429) {
-      // Search is rate-limited per minute (D-53); wait the window out once.
-      log(`rate-limited; waiting 61 s before retrying a search`);
-      await new Promise((r) => setTimeout(r, 61_000));
-      requests++;
-      res = await once();
-    }
+      return { res, buf: new Uint8Array(await res.arrayBuffer()) };
+    };
+    const once = async (): Promise<{ res: Response; buf: Uint8Array }> => {
+      try {
+        return await attempt();
+      } catch (err) {
+        // A timeout (before or during the body) or a dropped connection:
+        // one retry, then the error stands.
+        log(`retrying ${path.slice(0, 80)} (${err instanceof Error ? err.name : 'error'})`);
+        requests++;
+        return attempt();
+      }
+    };
+    // No retry on a refusal (429): tries made while blocked count and would
+    // only lengthen the block (D-105). The crawler paces itself so it is
+    // never refused; a refusal is reported below.
+    const { res, buf } = await once();
     const type = res.headers.get('content-type') ?? '';
-    const buf = new Uint8Array(await res.arrayBuffer());
     // latin1 keeps every byte, so markers hidden in binary files are found too.
     const text = TEXT_TYPES.test(type)
       ? new TextDecoder().decode(buf)
@@ -109,12 +224,18 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
    * Markers present in `text`. Short markers (under 8 characters, like a
    * 3-letter currency) are only looked for in page text: photo bytes and
    * header tokens are random enough to contain them by chance.
+   *
+   * The text is lowercased once, not once per marker: with ~7,000 markers
+   * and a video of several MB, lowercasing per marker blocked the process
+   * for minutes, so the requests in flight looked stalled (2026-12-02).
    */
-  const found = (text: string, opaque = false) =>
-    needles.filter((n) => {
+  const found = (text: string, opaque = false) => {
+    const lower = text.toLowerCase();
+    return needles.filter((n) => {
       if (opaque && n.value.length < MIN_OPAQUE_MARKER) return false;
-      return n.caseSensitive ? text.includes(n.value) : text.toLowerCase().includes(n.lower);
+      return n.caseSensitive ? text.includes(n.value) : lower.includes(n.lower);
     });
+  };
 
   /**
    * The visitor's own search words are shown back to them (the search box,
@@ -155,11 +276,22 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     if (url.origin !== base.origin) return;
     // Feed views of searches show the same items the feed fragments cover.
     if (url.pathname === '/search' && url.searchParams.has('view')) return;
+    // Shuffle links make a new random code each time and "Another surprise"
+    // counts up forever (D-83): they are checked below with a fixed code.
+    if (url.pathname.startsWith('/shuffle')) return;
+    // List and Masonry show the same items as Grid (D-81): their first page is
+    // checked for markup; their other pages would only repeat Grid's.
+    const view = url.searchParams.get('view');
+    if ((view === 'list' || view === 'masonry') && url.searchParams.has('page')) return;
     url.hash = '';
     const key = url.pathname + url.search;
     if (seen.has(key)) return;
     seen.add(key);
     queue.push(key);
+    // Embeds (PUB-13) aren't linked from the site, so every item and
+    // category page found brings its embed along.
+    const embed = /^\/(item|category)\/[^/]+$/.exec(url.pathname);
+    if (embed) enqueue(`/embed${url.pathname}`);
   };
 
   // The reference "not found" every hidden thing must match exactly.
@@ -173,32 +305,73 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     '/collections',
     '/search',
     '/robots.txt',
+    // PUB-14: the sitemap lists public pages only; its text is scanned like any page.
+    '/sitemap.xml',
     ...opts.must200,
   ]) {
     enqueue(p);
   }
   for (const q of opts.searches) enqueue(`/search?q=${encodeURIComponent(q)}`);
+  // Surprise me (D-83): a fixed code walked for 20 picks over everything and
+  // over the leak-test category; each pick redirects to a public item, which
+  // is then crawled like any page (shuffle links there are not followed).
+  for (const scope of opts.shuffles === false ? [] : ['', 'in=leak-test&']) {
+    for (let n = 1; n <= 20; n++) {
+      const path = `/shuffle/leaktest?${scope}n=${n}`;
+      if (!seen.has(path)) {
+        seen.add(path);
+        queue.push(path);
+      }
+    }
+  }
+
+  /** Fetches queued paths, a few at a time, until the queue stays empty. */
+  const drain = async (visit: (path: string) => Promise<void>) => {
+    let active = 0;
+    await new Promise<void>((resolve, reject) => {
+      const pump = () => {
+        while (active < limit && queue.length > 0 && requests < max) {
+          const path = queue.shift() as string;
+          active++;
+          visit(path)
+            .catch((err: unknown) =>
+              fail(`${path.slice(0, 80)}: ${err instanceof Error ? err.message : 'error'}`),
+            )
+            .finally(() => {
+              active--;
+              pump();
+            })
+            .catch(reject);
+        }
+        if (active === 0 && (queue.length === 0 || requests >= max)) resolve();
+      };
+      pump();
+    });
+  };
 
   const feedContexts = new Set<string>(['']);
-  while (queue.length > 0 && requests < max) {
-    const path = queue.shift() as string;
+  await drain(async (path) => {
     const { res, type, text } = await get(path);
     const where = path.length > 120 ? `${path.slice(0, 117)}...` : path;
     scan(where, res, text, path);
     if (path.startsWith('/media/')) {
       files++;
-      continue;
+      return;
     }
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get('location');
       if (loc) enqueue(loc);
-      continue;
+      return;
     }
     if (res.status === 429) {
-      // Search rate limit (D-53): the page is still scanned; just don't retry.
-      continue;
+      // Refused (D-105): the page is still scanned, but a refused search or
+      // shuffle leaves its items unchecked, so that's a failure, not a skip
+      // (D-89). Most likely another visitor on the same address (someone
+      // browsing staging from this computer) used up the allowance.
+      fail(`${where}: limited (429); is someone else on this address using search or Surprise me?`);
+      return;
     }
-    if (!type.startsWith('text/html')) continue;
+    if (!type.startsWith('text/html')) return;
     pages++;
     for (const link of linksIn(text)) enqueue(link);
     // Every list this page belongs to gets its feed fragments crawled too.
@@ -208,39 +381,41 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     if (u.pathname === '/search' && u.searchParams.get('q')) {
       feedContexts.add(`q=${encodeURIComponent(u.searchParams.get('q') ?? '')}`);
     }
-  }
-  for (const ctx of feedContexts) {
-    for (const sub of ctx.startsWith('in=') ? ['', '&sub=0'] : ['']) {
-      for (let offset = 0; offset < 500 && requests < max; offset += 5) {
-        const path = `/feed?${ctx}${sub}${ctx ? '&' : ''}offset=${offset}&limit=5`;
-        const { res, text } = await get(path);
-        scan(path, res, text);
-        for (const link of linksIn(text)) enqueue(link);
-        if (!text.includes('<article')) break;
-      }
+  });
+  // Feed fragments: each list walked in order (it ends at the first empty
+  // fragment), several lists at once.
+  const lists = [...feedContexts].flatMap((ctx) =>
+    (ctx.startsWith('in=') ? ['', '&sub=0'] : ['']).map((sub) => ({ ctx, sub })),
+  );
+  await pool(lists, limit, async ({ ctx, sub }) => {
+    for (let offset = 0; offset < 500 && requests < max; offset += 5) {
+      const path = `/feed?${ctx}${sub}${ctx ? '&' : ''}offset=${offset}&limit=5`;
+      const { res, text } = await get(path);
+      scan(path, res, text);
+      for (const link of linksIn(text)) enqueue(link);
+      if (!text.includes('<article')) break;
     }
-  }
+  });
   // Links found in feed fragments (more items, photos).
-  while (queue.length > 0 && requests < max) {
-    const path = queue.shift() as string;
+  await drain(async (path) => {
     const { res, text } = await get(path);
     scan(path, res, text);
     if (path.startsWith('/media/')) files++;
     else pages++;
-  }
+  });
   if (requests >= max) fail(`stopped at ${max} requests; raise maxRequests`);
 
-  for (const m of opts.must404) {
+  await pool(opts.must404, limit, async (m) => {
     const { res, text } = await get(m.path);
     scan(m.label, res, text);
     if (res.status !== 404) fail(`${m.label}: answered ${res.status}, expected 404`);
     else if (!m.path.startsWith('/media/') && text !== reference.text) {
       fail(`${m.label}: 404 body differs from an unknown page`);
     }
-  }
-  for (const path of opts.must200) {
+  });
+  await pool(opts.must200, limit, async (path) => {
     const { res } = await get(path);
     if (res.status !== 200) fail(`${path}: answered ${res.status}, expected 200`);
-  }
+  });
   return { requests, pages, files, failures };
 }

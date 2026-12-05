@@ -1,0 +1,96 @@
+---
+/**
+ * One contact message (CON-06): who, what about, the photos asked about,
+ * and the text exactly as typed (plain text; written by strangers).
+ * `single` is the message's own page, where the conversation follows.
+ */
+import type { MessageView } from '@cg/core/admin';
+import { shortDateTime } from '../lib/format.ts';
+
+interface Props {
+  m: MessageView;
+  single?: boolean;
+  /** The visitor wrote since the owner last opened Messages. */
+  isNew?: boolean;
+}
+const { m, single = false, isNew = false } = Astro.props;
+---
+
+<article class="card message" aria-labelledby={`m-${m.id}`}>
+  <h2 id={`m-${m.id}`}>
+    {isNew && <span class="badge public">New</span>}{' '}
+    {m.lastIsTheirs && <span class="badge">They answered</span>}{' '}
+    {m.about === 'photo'
+      ? m.itemTitle
+        ? `Asking to use: ${m.itemTitle}`
+        : 'Asking to use a photo'
+      : 'Message'}
+  </h2>
+  <p class="hint">
+    {shortDateTime(m.receivedAt)} · {m.name} · <span class="mono">{m.email}</span>
+    {m.itemId && (
+      <>
+        {' · '}
+        <a href={`/items/${m.itemId}`}>Open the item</a>
+      </>
+    )}
+  </p>
+  {m.photos.length > 0 && (
+    <ul class="message-photos" aria-label="Photos asked about">
+      {m.photos.map((p) => (
+        <li>
+          {p.thumbKey ? (
+            <img src={`/media/${p.thumbKey}`} alt="" width="96" height="96" loading="lazy" />
+          ) : (
+            <span class="thumb" aria-hidden="true" />
+          )}
+          <span>Photo {p.n}</span>
+        </li>
+      ))}
+    </ul>
+  )}
+  {m.intendedUse && (
+    <p>
+      <strong>Use:</strong> {m.intendedUse}
+    </p>
+  )}
+  {m.whereUsed && (
+    <p>
+      <strong>Where:</strong> {m.whereUsed}
+    </p>
+  )}
+  {m.creditLine && (
+    <p>
+      <strong>Credit:</strong> {m.creditLine}
+    </p>
+  )}
+  <p class="message-text">{m.message}</p>
+  <div class="actions">
+    {!single && (
+      <a class="button-link" href={`/messages/${m.id}`}>
+        {m.replies > 0 ? `Conversation (${m.replies})` : 'Reply'}
+      </a>
+    )}
+    {m.grantId ? (
+      <a href={`/grants/${m.grantId}`}>Granted: see the grant</a>
+    ) : (
+      <>
+        {m.about === 'photo' && (
+          <a class="button-link" href={`/grants/new?request=${m.id}`}>
+            Grant permission
+          </a>
+        )}
+        <button
+          type="button"
+          class="danger"
+          data-api={`/api/messages/${m.id}`}
+          data-method="DELETE"
+          data-then={single ? 'redirect:/messages' : undefined}
+          data-confirm="Delete this message and its conversation for good?"
+        >
+          Delete
+        </button>
+      </>
+    )}
+  </div>
+</article>

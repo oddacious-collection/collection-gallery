@@ -1,4 +1,6 @@
 ---
+import { watermarkFor } from '@cg/core/admin';
+import { watermarkDefaults } from '../lib/watermark.ts';
 /**
  * The photo inbox (D-55): upload many photos at once, then sort them into
  * items. Tap photos in the order you want them (the first becomes the cover),
@@ -46,6 +48,8 @@ const fit = (p: { width: number; height: number }, box: number) =>
   p.width >= p.height
     ? { width: box, height: Math.max(1, Math.round((box * p.height) / p.width)) }
     : { width: Math.max(1, Math.round((box * p.width) / p.height)), height: box };
+// The watermark for inbox photos: Settings' text (D-100); a different item override is fixed by the re-make job.
+const watermark = (await watermarkFor(env.DB, null, watermarkDefaults())) ?? '';
 ---
 
 <Admin title="Inbox · Admin">
@@ -67,6 +71,7 @@ const fit = (p: { width: number; height: number }, box: number) =>
     class="card"
     data-photos
     data-begin-url="/api/inbox/uploads"
+    data-watermark={watermark}
     data-finish-label="Adding the photo to the inbox"
     aria-labelledby="add-h"
   >

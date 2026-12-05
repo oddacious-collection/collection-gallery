@@ -1,46 +1,55 @@
 ---
 import { env } from 'cloudflare:workers';
 import {
+  ADMIN_LIST_PAGE,
+  ADMIN_LIST_VIEWS,
   BULK_MAX,
   DomainError,
+  adminListHref,
   countReviewQueue,
   coverThumbKeys,
   getItem,
+  hasAdminFilters,
   listCategoryTree,
-  listItems,
-  type ListItemsOptions,
+  listFields,
+  listTags,
+  tagNamesForItems,
+  parseAdminListQuery,
+  searchAdminItems,
 } from '@cg/core/admin';
 import Admin from '../../layouts/Admin.astro';
-import { STATUS_LABEL, shortDateTime } from '../../lib/format.ts';
+import { LICENSE_LABEL, STATUS_LABEL, shortDateTime, usd } from '../../lib/format.ts';
 
-const VIEWS = ['all', 'draft', 'public', 'private', 'wishlist', 'trash'] as const;
-type View = (typeof VIEWS)[number];
-const requested = Astro.url.searchParams.get('view') ?? 'all';
-const view: View = (VIEWS as readonly string[]).includes(requested) ? (requested as View) : 'all';
-
-const PAGE = 100;
-const page = Math.max(1, Number.parseInt(Astro.url.searchParams.get('page') ?? '1', 10) || 1);
-const opts: ListItemsOptions = { limit: PAGE + 1, offset: (page - 1) * PAGE };
-if (view === 'trash') opts.trashed = true;
-else if (view === 'wishlist') opts.kind = 'wishlist';
-else if (view !== 'all') opts.status = view;
-
-const found = await listItems(env.DB, opts);
-const hasNext = found.length > PAGE;
-const rows = found.slice(0, PAGE);
-const [tree, toReview] = await Promise.all([listCategoryTree(env.DB), countReviewQueue(env.DB)]);
-const pageLink = (n: number) => {
-  const u = new URLSearchParams(Astro.url.searchParams);
-  if (n > 1) u.set('page', String(n));
-  else u.delete('page');
-  const qs = u.toString();
-  return qs ? `/items?${qs}` : '/items';
-};
+// Filters, sorts and search live in the address (ADM-10, D-85).
+const query = parseAdminListQuery(Astro.url.searchParams);
+const view = query.view;
+type View = (typeof ADMIN_LIST_VIEWS)[number];
+const page = query.page;
+const [{ rows, total }, tree, toReview, allTags, allFields] = await Promise.all([
+  searchAdminItems(env.DB, query),
+  listCategoryTree(env.DB),
+  countReviewQueue(env.DB),
+  listTags(env.DB),
+  listFields(env.DB),
+]);
+const tagsLive = allTags.filter((t) => t.deletedAt === null);
+const hasNext = page * ADMIN_LIST_PAGE < total;
+const pageLink = (n: number) => adminListHref(query, { page: n });
+const filtered = hasAdminFilters(query);
+const clearHref = adminListHref({ view: query.view, sort: query.sort, dir: query.dir, page: 1 });
+const indent = (depth: number) => '– '.repeat(depth);
 const bulk = view !== 'trash';
-const thumbs = await coverThumbKeys(
-  env.DB,
-  rows.map((r) => r.id),
-);
+const [thumbs, rowTags] = await Promise.all([
+  coverThumbKeys(
+    env.DB,
+    rows.map((r) => r.id),
+  ),
+  // Each row's tags, for the bulk "Remove a tag" list (D-92).
+  tagNamesForItems(
+    env.DB,
+    rows.map((r) => r.id),
+  ),
+]);
 // After "Publish" in the editor (?published=<id>): confirm, with a link to the public page.
 const publishedId = Astro.url.searchParams.get('published');
 let published: { title: string; url: string } | null = null;
@@ -74,16 +83,219 @@ const labels: Record<View, string> = {
       Published “{published.title}”. <a href={published.url}>View it on the public site</a>.
     </p>
   )}
-  <nav class="filters" aria-label="Filter items">
-    {VIEWS.map((v) => (
+  <nav class="filters" aria-label="Show">
+    {ADMIN_LIST_VIEWS.map((v) => (
       <a
-        href={v === 'all' ? '/items' : `/items?view=${v}`}
+        href={adminListHref(query, { view: v, page: 1 })}
         aria-current={v === view ? 'page' : undefined}
       >
         {labels[v]}
       </a>
     ))}
   </nav>
+  <details class="card list-filters" open={filtered}>
+    <summary>Search, filter and sort{filtered ? ` (${total} found)` : ''}</summary>
+    <form method="get" action="/items">
+      {view !== 'all' && <input type="hidden" name="view" value={view} />}
+      <label for="f-q">Search everything (notes, captions and private fields too)</label>
+      <input id="f-q" name="q" type="search" maxlength="200" value={query.q ?? ''} />
+      <div class="row">
+        <div>
+          <label for="f-cat">Category (with its subcategories)</label>
+          <select id="f-cat" name="cat">
+            <option value="">Any</option>
+            {tree.map((c) => (
+              <option value={c.id} selected={c.id === query.category}>
+                {indent(c.depth) + c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label for="f-tag">Tag</label>
+          <select id="f-tag" name="tag">
+            <option value="">Any</option>
+            {tagsLive.map((t) => (
+              <option value={t.id} selected={t.id === query.tag}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="f-missing">Missing</label>
+          <select id="f-missing" name="missing">
+            <option value="">(anything)</option>
+            <option value="alt" selected={query.missing === 'alt'}>
+              Alt text on a photo
+            </option>
+            <option value="photo" selected={query.missing === 'photo'}>
+              A photo
+            </option>
+            <option value="category" selected={query.missing === 'category'}>
+              A category
+            </option>
+          </select>
+        </div>
+        <div>
+          <label class="inline">
+            <input type="checkbox" name="parting" value="1" checked={query.parting === '1'} />
+            Open to parting with
+          </label>
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="f-pmin">Price from (USD)</label>
+          <input
+            id="f-pmin"
+            name="price_min"
+            type="text"
+            inputmode="decimal"
+            value={query.priceMin ?? ''}
+          />
+        </div>
+        <div>
+          <label for="f-pmax">Price to (USD)</label>
+          <input
+            id="f-pmax"
+            name="price_max"
+            type="text"
+            inputmode="decimal"
+            value={query.priceMax ?? ''}
+          />
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="f-vmin">Current estimate from (USD)</label>
+          <input
+            id="f-vmin"
+            name="value_min"
+            type="text"
+            inputmode="decimal"
+            value={query.valueMin ?? ''}
+          />
+        </div>
+        <div>
+          <label for="f-vmax">Current estimate to (USD)</label>
+          <input
+            id="f-vmax"
+            name="value_max"
+            type="text"
+            inputmode="decimal"
+            value={query.valueMax ?? ''}
+          />
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="f-bfrom">Bought from</label>
+          <input id="f-bfrom" name="bought_from" type="date" value={query.boughtFrom ?? ''} />
+        </div>
+        <div>
+          <label for="f-bto">Bought to</label>
+          <input id="f-bto" name="bought_to" type="date" value={query.boughtTo ?? ''} />
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="f-pfrom">Posted from (a year, or year and month)</label>
+          <input
+            id="f-pfrom"
+            name="posted_from"
+            type="text"
+            inputmode="numeric"
+            placeholder="2024-03"
+            value={query.postedFrom ?? ''}
+          />
+        </div>
+        <div>
+          <label for="f-pto">Posted to</label>
+          <input
+            id="f-pto"
+            name="posted_to"
+            type="text"
+            inputmode="numeric"
+            placeholder="2024-12"
+            value={query.postedTo ?? ''}
+          />
+        </div>
+      </div>
+      {allFields.length > 0 && (
+        <div class="row">
+          <div>
+            <label for="f-field">Field</label>
+            <select id="f-field" name="field">
+              <option value="">Any</option>
+              {allFields.map((f) => (
+                <option value={f.id} selected={f.id === query.field}>
+                  {f.retiredAt ? f.label + ' (retired)' : f.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label for="f-fval">Field contains (blank: has any value)</label>
+            <input
+              id="f-fval"
+              name="field_value"
+              type="text"
+              maxlength="200"
+              value={query.fieldValue ?? ''}
+            />
+          </div>
+        </div>
+      )}
+      <div class="row">
+        <div>
+          <label for="f-sort">Sort by</label>
+          <select id="f-sort" name="sort">
+            <option value="updated" selected={query.sort === 'updated'}>
+              Last changed
+            </option>
+            <option value="created" selected={query.sort === 'created'}>
+              Created
+            </option>
+            <option value="posted" selected={query.sort === 'posted'}>
+              Posted
+            </option>
+            <option value="title" selected={query.sort === 'title'}>
+              Title
+            </option>
+            <option value="price" selected={query.sort === 'price'}>
+              Purchase price
+            </option>
+            <option value="bought" selected={query.sort === 'bought'}>
+              Purchase date
+            </option>
+            <option value="value" selected={query.sort === 'value'}>
+              Current estimate
+            </option>
+          </select>
+        </div>
+        <div>
+          <label for="f-dir">Order</label>
+          <select id="f-dir" name="dir">
+            <option value="desc" selected={query.dir === 'desc'}>
+              Newest, highest, Z first
+            </option>
+            <option value="asc" selected={query.dir === 'asc'}>
+              Oldest, lowest, A first
+            </option>
+          </select>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="primary" type="submit">
+          Show
+        </button>
+        {filtered && <a href={clearHref}>Clear filters</a>}
+      </div>
+    </form>
+  </details>
   {toReview > 0 && view !== 'trash' && (
     <p class="message ok-banner">
       {toReview} imported draft{toReview === 1 ? '' : 's'} to review.{' '}
@@ -92,7 +304,7 @@ const labels: Record<View, string> = {
   )}
   {view !== 'trash' && (
     <p class="hint">
-      <a href="/items/sheet">Download or edit everything as a spreadsheet</a> (CSV or JSON), or
+      <a href="/items/sheet">Download or edit everything as a spreadsheet</a> (CSV or JSON), or{' '}
       <a href="/archive">download a full archive</a> with every photo and file.
     </p>
   )}
@@ -103,7 +315,8 @@ const labels: Record<View, string> = {
   )}
   {rows.length === 0 ? (
     <p class="muted">
-      Nothing here yet. {view !== 'trash' && <a href="/items/new">Create an item</a>}
+      {filtered ? 'Nothing matches these filters.' : 'Nothing here yet. '}
+      {!filtered && view !== 'trash' && <a href="/items/new">Create an item</a>}
     </p>
   ) : (
     <>
@@ -117,25 +330,75 @@ const labels: Record<View, string> = {
             None selected
           </span>
           <div class="actions">
-            <button type="button" class="small primary" data-bulk-action="publish" disabled>
-              Publish
-            </button>
-            <label class="visually-hidden" for="bulk-category">
-              Category to add
+            <label class="visually-hidden" for="bulk-action">
+              Action for the ticked items
             </label>
-            <select id="bulk-category" data-bulk-category disabled>
-              <option value="">Add a category…</option>
+            <select id="bulk-action" data-bulk-action disabled>
+              <option value="">Choose an action…</option>
+              <option value="publish">Publish</option>
+              <option value="private">Make private</option>
+              <option value="draft">Back to draft</option>
+              <option value="add-category">Add a category…</option>
+              <option value="remove-category">Remove a category…</option>
+              <option value="add-tag">Add a tag…</option>
+              <option value="remove-tag">Remove a tag…</option>
+              <option value="watermark">Set the watermark…</option>
+              <option value="license">Set the licence…</option>
+              <option value="trash">Move to trash</option>
+            </select>
+            <label class="visually-hidden" for="bulk-category">
+              Category
+            </label>
+            <select id="bulk-category" data-bulk-value="category" hidden>
+              <option value="">Choose a category…</option>
               {tree.map((c) => (
-                <option value={c.id}>{`${'– '.repeat(c.depth)}${c.name}`}</option>
+                <option value={c.id}>{indent(c.depth) + c.name}</option>
               ))}
             </select>
-            <button type="button" class="small" data-bulk-action="add-category" disabled>
-              Add
-            </button>
-            <button type="button" class="small danger" data-bulk-action="trash" disabled>
-              Move to trash
+            <label class="visually-hidden" for="bulk-tag">
+              Tag
+            </label>
+            <input
+              id="bulk-tag"
+              data-bulk-value="tag"
+              type="text"
+              maxlength="50"
+              list="bulk-tags"
+              placeholder="Tag name"
+              autocomplete="off"
+              data-all-tags={JSON.stringify(tagsLive.map((t) => t.name))}
+              hidden
+            />
+            {/* Every tag A–Z; "Remove a tag" swaps in the ticked items' tags (bulk.ts). */}
+            <datalist id="bulk-tags">
+              {tagsLive.map((t) => (
+                <option value={t.name} />
+              ))}
+            </datalist>
+            <label class="visually-hidden" for="bulk-watermark">
+              Watermark
+            </label>
+            <select id="bulk-watermark" data-bulk-value="watermark" hidden>
+              <option value="inherit">Watermark: as the site setting</option>
+              <option value="on">Watermark: always</option>
+              <option value="off">Watermark: never</option>
+            </select>
+            <label class="visually-hidden" for="bulk-license">
+              Licence
+            </label>
+            <select id="bulk-license" data-bulk-value="license" hidden>
+              <option value="">Licence: the default</option>
+              {Object.entries(LICENSE_LABEL).map(([value, label]) => (
+                <option value={value}>{label}</option>
+              ))}
+            </select>
+            <button type="button" class="small primary" data-bulk-apply disabled>
+              Apply
             </button>
           </div>
+          <p class="hint" data-bulk-later hidden>
+            Saved now; watermarks and licences take effect when they go live (M5).
+          </p>
           <p data-bulk-message role="status"></p>
         </div>
       )}
@@ -148,6 +411,7 @@ const labels: Record<View, string> = {
                 class="bulk-pick"
                 value={item.id}
                 data-bulk-pick
+                data-tags={JSON.stringify(rowTags.get(item.id) ?? [])}
                 aria-label={`Select ${item.title}`}
               />
             )}
@@ -169,6 +433,12 @@ const labels: Record<View, string> = {
               <span class="badge wishlist">Wishlist</span>
             ) : (
               <span class={`badge ${item.status}`}>{STATUS_LABEL[item.status]}</span>
+            )}
+            {item.openToParting && <span class="badge">Parting</span>}
+            {item.estimateCents !== null && (
+              <span class="hint" title="Current estimate (latest valuation)">
+                ≈ {usd(item.estimateCents)}
+              </span>
             )}
             <span class="hint">{shortDateTime(item.updatedAt)}</span>
             {view === 'trash' ? (
@@ -214,7 +484,9 @@ const labels: Record<View, string> = {
   {(page > 1 || hasNext) && (
     <nav class="filters" aria-label="Pages">
       {page > 1 && <a href={pageLink(page - 1)}>← Previous</a>}
-      <span class="hint">Page {page}</span>
+      <span class="hint">
+        Page {page} of {Math.max(1, Math.ceil(total / ADMIN_LIST_PAGE))} ({total} items)
+      </span>
       {hasNext && <a href={pageLink(page + 1)}>Next →</a>}
     </nav>
   )}

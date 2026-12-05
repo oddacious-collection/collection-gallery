@@ -80,8 +80,25 @@ export default tseslint.config(
         {
           patterns: [
             {
-              group: ['**/admin/**', '../admin/*'],
-              message: 'Shared/public core code must not import admin code.',
+              group: ['**/admin/**', '../admin/*', '**/mail/**', '../mail/*'],
+              message: 'Shared/public core code must not import admin or mail Worker code.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // The mail Worker's code (D-96) belongs to the mail Worker alone.
+    files: ['apps/admin/**/*.{ts,astro,mjs}', 'packages/core/src/admin/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@cg/core/mail', '**/mail/**', '../mail/*'],
+              message: 'Only the mail Worker imports the mail code.',
             },
           ],
         },

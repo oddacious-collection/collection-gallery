@@ -1,0 +1,35 @@
+/**
+ * GET /shuffle/{code}?n=<k>&<list scope> — the k-th surprise of a shuffle
+ * (PUB-09/10, D-83): redirects to that item's page in shuffle mode, so the
+ * feed walks the same order. The order is derived from the code each time:
+ * no repeats until the list has been shown, after a reload too; a shared
+ * link shows the same order. Limited per visitor (D-105), never cached,
+ * nothing stored.
+ */
+import type { APIRoute } from 'astro';
+import { env } from 'cloudflare:workers';
+import { SHUFFLE_CODE, shufflePick } from '@cg/core/public';
+import { visitorAllowed } from '../../lib/visitor-limiter.ts';
+import { contextFromUrl, contextQuery, listScope, scopeQuery } from '../../lib/context.ts';
+import { surpriseGo, surpriseLimited } from '../../lib/surprise.ts';
+
+export const GET: APIRoute = async (context) => {
+  const { params, request, url } = context;
+  const code = String(params['code'] ?? '');
+  const headers = { 'cache-control': 'no-store' };
+  if (!SHUFFLE_CODE.test(code)) return new Response(null, { status: 404, headers });
+  if (!(await visitorAllowed(request, 'shuffle'))) return surpriseLimited(context);
+  const scope = contextFromUrl(url);
+  const n = Math.min(
+    Math.max(Number.parseInt(url.searchParams.get('n') ?? '1', 10) || 1, 1),
+    100_000,
+  );
+  const slug = await shufflePick(env.DB, listScope(scope), code, n);
+  if (!slug) {
+    // An empty list: back to where the visitor came from.
+    const list = scopeQuery(scope);
+    return surpriseGo(request, `/items${list}`);
+  }
+  const ctx = contextQuery({ ...listScope(scope), shuffle: { code, n } });
+  return surpriseGo(request, `/item/${encodeURIComponent(slug)}${ctx}`);
+};

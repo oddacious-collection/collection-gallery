@@ -1,0 +1,32 @@
+---
+/**
+ * The frame for embeds (PUB-13): a minimal page meant to sit in an iframe on
+ * another website. No header or footer, no scripts at all, no cookies; every
+ * link opens our site in a new tab. Kept out of search results (the real page
+ * is the canonical one). The pipeline gives /embed/ responses the only
+ * permissive frame-ancestors (packages/core/src/headers.ts).
+ */
+import '../styles/global.css';
+import { absolute } from '../lib/site.ts';
+
+interface Props {
+  title: string;
+  /** Path of the real page, e.g. /item/slug. */
+  canonical: string;
+}
+const { title, canonical } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="robots" content="noindex, follow" />
+    <link rel="canonical" href={absolute(canonical)} />
+  </head>
+  <body class="embed">
+    <slot />
+  </body>
+</html>

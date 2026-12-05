@@ -1,0 +1,424 @@
+---
+/**
+ * The item editor's collector records (ADM-13, M6 step 5): valuations with
+ * their history, the provenance timeline and documents. Admin-only; nothing
+ * here ever reaches the public site (INV-1).
+ */
+import { PROVENANCE_LABEL, PROVENANCE_TYPES, type ItemRecords } from '@cg/core/admin';
+import { centsToInput, shortDateTime, usd } from '../lib/format.ts';
+
+interface Props {
+  itemId: string;
+  records: ItemRecords;
+  /** An item in the trash shows its records but takes no changes. */
+  trashed: boolean;
+}
+const { itemId, records, trashed } = Astro.props;
+const eventName = new Map(
+  records.provenance.map((p) => [
+    p.id,
+    `${p.date} · ${PROVENANCE_LABEL[p.type]}${p.counterparty ? ` · ${p.counterparty}` : ''}`,
+  ]),
+);
+const size = (n: number) =>
+  n >= 1024 * 1024
+    ? `${(n / 1024 / 1024).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(n / 1024))} KB`;
+const KIND: Record<string, string> = {
+  'application/pdf': 'PDF',
+  'image/jpeg': 'JPEG',
+  'image/png': 'PNG',
+  'image/webp': 'WebP',
+};
+const DATE_HINT = 'YYYY-MM-DD, or just YYYY-MM or YYYY';
+---
+
+<section class="card records" aria-labelledby="records-h" data-api-scope>
+  <h2 id="records-h">
+    Collector records <span class="hint">(never shown publicly)</span>
+  </h2>
+  <p data-api-message role="status"></p>
+
+  <h3>Valuations</h3>
+  {records.estimate ? (
+    <p>
+      Current estimate: <strong>{usd(records.estimate.valueCents)}</strong>{' '}
+      <span class="hint">(valued {records.estimate.date}, the latest valuation)</span>
+    </p>
+  ) : (
+    <p class="hint">No valuations yet. The latest one becomes the current estimate.</p>
+  )}
+  {records.valuations.length > 0 && (
+    <ul class="record-list">
+      {records.valuations.map((v) => (
+        <li>
+          <p>
+            <span class="mono">{v.date}</span> <strong>{usd(v.valueCents)}</strong>
+            {v.source && <span> · {v.source}</span>}
+          </p>
+          {v.note && <p class="hint record-note">{v.note}</p>}
+          {!trashed && (
+            <div class="record-tools">
+              <details>
+                <summary>Edit</summary>
+                <form
+                  data-api={`/api/valuations/${v.id}`}
+                  data-method="PATCH"
+                  data-label={`Valuation of ${v.date}`}
+                >
+                  <div class="row">
+                    <div>
+                      <label for={`v-date-${v.id}`}>Date</label>
+                      <input
+                        id={`v-date-${v.id}`}
+                        name="date"
+                        type="date"
+                        required
+                        value={v.date}
+                      />
+                    </div>
+                    <div>
+                      <label for={`v-value-${v.id}`}>Value (USD)</label>
+                      <input
+                        id={`v-value-${v.id}`}
+                        name="valueCents"
+                        type="text"
+                        inputmode="decimal"
+                        data-type="cents"
+                        required
+                        value={centsToInput(v.valueCents)}
+                      />
+                    </div>
+                  </div>
+                  <label for={`v-source-${v.id}`}>Source</label>
+                  <input
+                    id={`v-source-${v.id}`}
+                    name="source"
+                    type="text"
+                    maxlength="200"
+                    value={v.source}
+                  />
+                  <label for={`v-note-${v.id}`}>Note</label>
+                  <textarea
+                    id={`v-note-${v.id}`}
+                    name="note"
+                    rows="2"
+                    maxlength="5000"
+                    set:text={v.note}
+                  />
+                  <p data-api-message role="status" />
+                  <div class="actions">
+                    <button type="submit">Save valuation</button>
+                  </div>
+                </form>
+              </details>
+              <button
+                type="button"
+                class="small danger"
+                data-api={`/api/valuations/${v.id}`}
+                data-method="DELETE"
+                data-confirm={`Delete the valuation of ${v.date}? It stays in the revision history, from where you can restore it.`}
+              >
+                Delete
+              </button>
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
+  )}
+  {!trashed && (
+    <details class="record-add">
+      <summary>Add a valuation</summary>
+      <form data-api={`/api/items/${itemId}/valuations`} data-label="New valuation">
+        <div class="row">
+          <div>
+            <label for="v-date-new">Date</label>
+            <input id="v-date-new" name="date" type="date" required />
+          </div>
+          <div>
+            <label for="v-value-new">Value (USD)</label>
+            <input
+              id="v-value-new"
+              name="valueCents"
+              type="text"
+              inputmode="decimal"
+              data-type="cents"
+              required
+            />
+          </div>
+        </div>
+        <label for="v-source-new">Source</label>
+        <input
+          id="v-source-new"
+          name="source"
+          type="text"
+          maxlength="200"
+          placeholder="Appraiser, auction record, price guide…"
+        />
+        <label for="v-note-new">Note</label>
+        <textarea id="v-note-new" name="note" rows="2" maxlength="5000" />
+        <p data-api-message role="status" />
+        <div class="actions">
+          <button type="submit" class="primary">
+            Add valuation
+          </button>
+        </div>
+      </form>
+    </details>
+  )}
+
+  <h3>Provenance</h3>
+  {records.provenance.length === 0 ? (
+    <p class="hint">
+      No provenance yet: where it came from, who owned it, appraisals, exhibitions.
+    </p>
+  ) : (
+    <ol class="record-list">
+      {records.provenance.map((p) => (
+        <li>
+          <p>
+            <span class="mono">{p.date}</span> <strong>{PROVENANCE_LABEL[p.type]}</strong>
+            {p.counterparty && <span> · {p.counterparty}</span>}
+          </p>
+          {p.description && <p class="hint record-note">{p.description}</p>}
+          {!trashed && (
+            <div class="record-tools">
+              <details>
+                <summary>Edit</summary>
+                <form
+                  data-api={`/api/provenance/${p.id}`}
+                  data-method="PATCH"
+                  data-label={`Provenance of ${p.date}`}
+                >
+                  <div class="row">
+                    <div>
+                      <label for={`p-date-${p.id}`}>Date</label>
+                      <input
+                        id={`p-date-${p.id}`}
+                        name="date"
+                        type="text"
+                        inputmode="numeric"
+                        required
+                        pattern="\d{4}(-\d{2}(-\d{2})?)?"
+                        title={DATE_HINT}
+                        value={p.date}
+                      />
+                    </div>
+                    <div>
+                      <label for={`p-type-${p.id}`}>What happened</label>
+                      <select id={`p-type-${p.id}`} name="type">
+                        {PROVENANCE_TYPES.map((t) => (
+                          <option value={t} selected={t === p.type}>
+                            {PROVENANCE_LABEL[t]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <label for={`p-who-${p.id}`}>From, to or by whom</label>
+                  <input
+                    id={`p-who-${p.id}`}
+                    name="counterparty"
+                    type="text"
+                    maxlength="200"
+                    value={p.counterparty}
+                  />
+                  <label for={`p-desc-${p.id}`}>Description</label>
+                  <textarea
+                    id={`p-desc-${p.id}`}
+                    name="description"
+                    rows="2"
+                    maxlength="5000"
+                    set:text={p.description}
+                  />
+                  <p data-api-message role="status" />
+                  <div class="actions">
+                    <button type="submit">Save event</button>
+                  </div>
+                </form>
+              </details>
+              <button
+                type="button"
+                class="small danger"
+                data-api={`/api/provenance/${p.id}`}
+                data-method="DELETE"
+                data-confirm={`Delete this provenance event (${p.date})? It stays in the revision history, from where you can restore it. Documents attached to it stay with the item.`}
+              >
+                Delete
+              </button>
+            </div>
+          )}
+        </li>
+      ))}
+    </ol>
+  )}
+  {!trashed && (
+    <details class="record-add">
+      <summary>Add a provenance event</summary>
+      <form data-api={`/api/items/${itemId}/provenance`} data-label="New provenance event">
+        <div class="row">
+          <div>
+            <label for="p-date-new">Date</label>
+            <input
+              id="p-date-new"
+              name="date"
+              type="text"
+              inputmode="numeric"
+              required
+              pattern="\d{4}(-\d{2}(-\d{2})?)?"
+              title={DATE_HINT}
+              placeholder="1987-05"
+            />
+            <p class="hint">{DATE_HINT}.</p>
+          </div>
+          <div>
+            <label for="p-type-new">What happened</label>
+            <select id="p-type-new" name="type">
+              {PROVENANCE_TYPES.map((t) => (
+                <option value={t}>{PROVENANCE_LABEL[t]}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <label for="p-who-new">From, to or by whom</label>
+        <input id="p-who-new" name="counterparty" type="text" maxlength="200" />
+        <label for="p-desc-new">Description</label>
+        <textarea id="p-desc-new" name="description" rows="2" maxlength="5000" />
+        <p data-api-message role="status" />
+        <div class="actions">
+          <button type="submit" class="primary">
+            Add event
+          </button>
+        </div>
+      </form>
+    </details>
+  )}
+
+  <h3>Documents</h3>
+  {records.documents.length === 0 ? (
+    <p class="hint">No documents yet: receipts, certificates, letters.</p>
+  ) : (
+    <ul class="record-list">
+      {records.documents.map((d) => (
+        <li>
+          <p>
+            <a href={`/documents/${d.id}`} download>
+              {d.filename}
+            </a>{' '}
+            <span class="hint">
+              {KIND[d.mime] ?? d.mime}, {size(d.size)}, added {shortDateTime(d.createdAt)}
+            </span>
+          </p>
+          {d.provenanceEventId && eventName.has(d.provenanceEventId) && (
+            <p class="hint">For: {eventName.get(d.provenanceEventId)}</p>
+          )}
+          {!trashed && (
+            <div class="record-tools">
+              <details>
+                <summary>Edit</summary>
+                <form
+                  data-api={`/api/documents/${d.id}`}
+                  data-method="PATCH"
+                  data-label={`Document ${d.filename}`}
+                >
+                  <label for={`d-name-${d.id}`}>Name</label>
+                  <input
+                    id={`d-name-${d.id}`}
+                    name="filename"
+                    type="text"
+                    maxlength="120"
+                    required
+                    value={d.filename}
+                  />
+                  <label for={`d-event-${d.id}`}>Belongs to</label>
+                  <select id={`d-event-${d.id}`} name="provenanceEventId" data-type="nullable">
+                    <option value="" selected={d.provenanceEventId === null}>
+                      The item in general
+                    </option>
+                    {records.provenance.map((p) => (
+                      <option value={p.id} selected={p.id === d.provenanceEventId}>
+                        {eventName.get(p.id)}
+                      </option>
+                    ))}
+                  </select>
+                  <p data-api-message role="status" />
+                  <div class="actions">
+                    <button type="submit">Save document</button>
+                  </div>
+                </form>
+              </details>
+              <button
+                type="button"
+                class="small danger"
+                data-api={`/api/documents/${d.id}`}
+                data-method="DELETE"
+                data-confirm={`Move "${d.filename}" to the trash? You can restore it for 30 days.`}
+              >
+                Move to trash
+              </button>
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
+  )}
+  {!trashed && (
+    <div class="record-add doc-upload" data-doc-upload={itemId}>
+      <label for="doc-files">Add documents</label>
+      <input
+        id="doc-files"
+        type="file"
+        multiple
+        accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+        data-doc-files
+      />
+      <p class="hint">
+        PDF, JPEG, PNG or WebP, up to 25 MB each. Pictures lose their hidden details (such as where
+        a photo was taken) before they are stored. Documents are private and only ever downloaded,
+        never shown.
+      </p>
+      {records.provenance.length > 0 && (
+        <>
+          <label for="doc-event">Belongs to</label>
+          <select id="doc-event" data-doc-event>
+            <option value="">The item in general</option>
+            {records.provenance.map((p) => (
+              <option value={p.id}>{eventName.get(p.id)}</option>
+            ))}
+          </select>
+        </>
+      )}
+      <p data-doc-message role="status"></p>
+      <div class="actions">
+        <button type="button" class="primary" data-doc-send>
+          Upload
+        </button>
+      </div>
+    </div>
+  )}
+  {records.trashedDocuments.length > 0 && (
+    <details>
+      <summary>In the trash ({records.trashedDocuments.length})</summary>
+      <ul class="record-list">
+        {records.trashedDocuments.map((d) => (
+          <li>
+            <p>
+              <a href={`/documents/${d.id}`} download>
+                {d.filename}
+              </a>{' '}
+              <span class="hint">
+                trashed {shortDateTime(d.deletedAt)}; deleted for good 30 days later
+              </span>
+            </p>
+            <div class="record-tools">
+              <button type="button" class="small" data-api={`/api/documents/${d.id}/restore`}>
+                Restore
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )}
+</section>

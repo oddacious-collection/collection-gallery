@@ -15,6 +15,8 @@
 
 // Videos in the carousels play in place (PUB-06).
 import './video.ts';
+import { watchViews } from './beacon.ts';
+import { initLikes } from './likes.ts';
 
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const behavior: ScrollBehavior = reduceMotion ? 'auto' : 'smooth';
@@ -35,9 +37,18 @@ function initCarousel(root: HTMLElement): void {
     const target = Math.min(Math.max(i, 0), count - 1);
     slides.scrollTo({ left: target * slides.clientWidth, behavior });
   };
+  // "Ask to use this photo" follows the photo showing (D-102).
+  const ask = root.closest('[data-item]')?.querySelector<HTMLAnchorElement>('[data-ask-link]');
   const update = () => {
     const i = index();
     if (label) label.textContent = `${i + 1} / ${count}`;
+    if (ask) {
+      const href = new URL(ask.href);
+      href.searchParams.set('photo', String(i + 1));
+      ask.href = href.pathname + href.search;
+      const kind = (slides.children[i] as HTMLElement | undefined)?.dataset['kind'] ?? 'photo';
+      ask.textContent = `Ask to use this ${kind}`;
+    }
     if (prev) prev.disabled = i <= 0;
     if (next) next.disabled = i >= count - 1;
   };
@@ -115,7 +126,9 @@ function initFeed(feed: HTMLElement): void {
     for (const a of nodes) {
       a.querySelectorAll<HTMLElement>('[data-carousel]').forEach(initCarousel);
       observer.observe(a);
+      views.observe(a);
     }
+    for (const a of nodes) initLikes(a);
   }
 
   function loadNext(): Promise<void> {
@@ -194,6 +207,10 @@ function initFeed(feed: HTMLElement): void {
     { rootMargin: '-45% 0px -45% 0px' },
   );
   articles().forEach((a) => observer.observe(a));
+  // A view counts once an item has been on screen for a second (ANL-01);
+  // items loaded ahead don't count until they're shown.
+  const views = watchViews(feed);
+  initLikes(feed);
 
   async function go(delta: 1 | -1): Promise<void> {
     if (!current) return;

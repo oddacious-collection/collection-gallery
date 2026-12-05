@@ -1,0 +1,30 @@
+---
+/**
+ * Messages from the contact form (CON-06): the newest activity first (a
+ * new answer brings its conversation to the top). Written by strangers, so
+ * shown as plain text only. Deleted automatically 180 days after the last
+ * message either way, unless a grant keeps them. Each opens its own page to
+ * reply from the site (D-96). Opening this page clears the menu's count;
+ * what was new is marked New here.
+ */
+import { env } from 'cloudflare:workers';
+import { MESSAGE_RETENTION_DAYS, openMessages } from '@cg/core/admin';
+import Admin from '../layouts/Admin.astro';
+import MessageCard from '../components/MessageCard.astro';
+
+const messages = await openMessages(env.DB);
+---
+
+<Admin title="Messages · Admin">
+  <h1>Messages</h1>
+  <p class="hint">
+    From the contact form, the newest activity first. Each is deleted automatically{' '}
+    {MESSAGE_RETENTION_DAYS} days after its last message either way, unless it led to a grant.
+    Visitors' text is shown exactly as typed, never as links.
+  </p>
+  {messages.length === 0 ? (
+    <p class="muted">No messages.</p>
+  ) : (
+    messages.map((m) => <MessageCard m={m} isNew={m.isNew} />)
+  )}
+</Admin>
