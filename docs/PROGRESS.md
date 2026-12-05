@@ -1,6 +1,6 @@
 # Progress
 
-## Status: M7 in progress (go-ahead 2026-12-03). Step 0 is done: PR #57 merged 2026-12-05 (`main` 43f1ab8, staging green). Everything built in M7 so far goes to GitHub as one pull request (D-112), whose merge is the first CI deploy of it to staging. Steps 2 (the request log and first detections, with security.txt), 4 (media on its own host) and 5 (edge caching) are built and on staging. Steps 4 and 5 are fully tested only on production, after `cg-prelaunch`. Step 3 (production behind Access, D-126) is built and your setup parts A–G are done (`docs/runbooks/production-setup.md`); part H, the first production deploy, follows the M7 PR's merge. Nothing is deployed to production yet. Step 6's move tooling is built, on staging, and its media restore drill passed. Step 7's ASVS 5.0 review and threat model are done (four small fixes, seven findings for the owner, D-121), and the third-party notices guard (D-123) and the "Sender not verified" label on answers (D-124) are built; none of it is deployed yet. M6's last exit-test step (Dashboard) is on 2026-12-04. M2–M5 signed off.
+## Status: M7 in progress (go-ahead 2026-12-03). Step 0 is done: PR #57 merged 2026-12-05 (`main` 43f1ab8, staging green). Everything built in M7 so far went to GitHub as one pull request (D-112), PR #60, merged 2026-12-05 (`main` 33cbbcd); CI deployed it to staging (all four Workers, migration 0022) and staging passed its smoke test, leak crawl and ZAP. Steps 2 (the request log and first detections, with security.txt), 4 (media on its own host) and 5 (edge caching) are built and on staging. Steps 4 and 5 are fully tested only on production, after `cg-prelaunch`. Step 3 (production behind Access, D-126) is built and your setup parts A–G are done (`docs/runbooks/production-setup.md`); part H, the first production deploy, is next. Nothing is deployed to production yet. Step 6's move tooling is built, on staging, and its media restore drill passed. Step 7's ASVS 5.0 review and threat model are done (four small fixes, seven findings for the owner, D-121), and the third-party notices guard (D-123) and the "Sender not verified" label on answers (D-124) are built and on staging. M6's last exit-test step (Dashboard) is on 2026-12-04. M2–M5 signed off.
 
 ## How we work (agreed 2026-12-02)
 
@@ -90,7 +90,7 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 - **F-3, the contact notification's Reply-To (D-113 (10)).** On production the email no longer names the visitor in Reply-To, so replying from your mailbox can't send them your own address; it says to answer from Messages. Staging keeps the Reply-To, as decided.
 - **F-11, email bindings (V13.2.2).** The public and backup Workers could send email as _any_ address on the domain, DKIM-signed (admin and mail were already limited). Each binding is now limited to its one address (`oddacious@`, `backups@`), and `check:bundle` fails if any email binding loses its limit (proved with a deliberate break).
 
-**Not on staging yet:** these four changes need a deploy of all four Workers to take effect; they ride with the next deploy (after #57 merges, through CI). Nothing about them is urgent on staging, which has no visitors.
+**On staging since 2026-12-05** (PR #60's post-merge CI deployed all four Workers).
 
 **Findings and recommendations (your decisions follow the table):**
 
@@ -112,7 +112,7 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 
 **Checks (2026-12-03):** lint, typecheck, unit tests (586 passed; new: production has no Reply-To, admin Referrer-Policy), build, `check:bundle` (with its new email-binding check, proved by a deliberate break), e2e in WebKit (155 passed; new: Sign out in the built admin), `leak:local` both phases (no leaks; the contact page changed). After the last change (email bindings), lint, typecheck, build, `check:bundle` and the contact and admin e2e ran again: passed.
 
-### Step 7: third-party notices (built 2026-12-03, narrowed the same evening after your question; D-123; not yet on staging)
+### Step 7: third-party notices (built 2026-12-03, narrowed the same evening after your question; D-123; on staging 2026-12-05)
 
 **Your question: is publishing the list a security risk, and why serve it at all?** You were right to push. I checked what each site actually hands out:
 
@@ -140,7 +140,7 @@ D-119 says the media host serves `/media/…` only and everything else gets the 
 
 D-125 records the accepted behaviour, so the spec says what really happens.
 
-### Step 7: DKIM/DMARC on visitors' answers (D-113 (9); your choice 2026-12-03: label, don't refuse; D-124; built, not yet on staging)
+### Step 7: DKIM/DMARC on visitors' answers (D-113 (9); your choice 2026-12-03: label, don't refuse; D-124; on staging 2026-12-05 with migration 0022)
 
 **Decided:** an answer that Cloudflare can't vouch for is **still filed, but labelled**. "Vouch" means Cloudflare's DMARC check passed, or the email is signed (DKIM) by the visitor's own domain. We'll switch to refusing if forged answers ever become a problem.
 
@@ -223,6 +223,18 @@ Check: opening each of the four addresses in a private window should show Cloudf
 **Exit criteria (§12):** all checklists complete; no open high or critical findings; owner sign-off.
 
 **M6 is finished except your Dashboard check on 2026-12-04 (exit-test step 2).** It doesn't block anything here.
+
+### The M7 pull request (PR #60, merged 2026-12-05)
+
+All M7 branches went to GitHub in one PR (D-112), with `main` (PR #57) merged in first. Squash-merged with the owner's OK as `main` 33cbbcd. CI on the PR found three things, all fixed in it:
+
+- **CodeQL (high, `js/incomplete-multi-character-sanitization`):** the notices build took npm authors' names by stripping `<email>` with a regular expression. Not a real risk (it only reaches the admin's plain-text notices file), but it blocks the merge; the name is now simply the text before the first `<` or `(`. The built notices file is byte-for-byte the same.
+- **CodeQL (medium, `js/file-access-to-http`):** `smoke:production` fetches the production origins it reads from the committed configs. That's the design; dismissed as a false positive with the owner's OK.
+- **The leak suite hung on Linux after passing:** the local media-host helper (step 4) wasn't in its own process group, so the runner's group kill missed it and the job waited 46 minutes until cancelled. Fixed; the e2e job now also has a 30-minute limit (GitHub's default is 6 hours).
+
+Post-merge CI on `main`: all four staging Workers deployed and verified, migration 0022 applied, staging smoke test, staging leak crawl and ZAP baseline passed. Production was skipped (`PRODUCTION_ENABLED` not set yet).
+
+**Learned:** in the desktop app, Auto-fix wakes Claude only on failures, never on all-green; Claude now watches its own CI runs (`gh run watch --interval 60` in the background) so the owner never has to ask whether checks are done.
 
 ### Step 0: GitHub is back (2026-12-03)
 
