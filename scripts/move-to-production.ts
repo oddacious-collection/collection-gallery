@@ -469,7 +469,9 @@ try {
     const differ = MOVING_TABLES.filter((n) => arrived[n] !== afterDrops[n]);
     if (differ.length > 0) stop(`${targetName} differs from the plan in: ${differ.join(', ')}`);
     if (brokenLinks(target) > 0) stop(`links broken in ${targetName}`);
-    const leftThere = markerRows(target, textColumnsOf(target, tableNames(target)));
+    // The content tables only: request logs such as not_found_paths record
+    // whatever visitors typed, the leak crawl's own probe addresses included.
+    const leftThere = markerRows(target, textColumnsOf(target, MOVING_TABLES));
     if (Object.keys(leftThere).length > 0)
       stop(`test markers found in ${targetName}: ${Object.keys(leftThere).join(', ')}`);
     log(`ok   ${targetName}: every table matches the plan, links intact, no test marker`);
@@ -490,13 +492,13 @@ process.exit(exitCode);
 
 /** Read-only checks of the target after the move and the rebuild. */
 async function verify(): Promise<void> {
-  const tables = tableNames(target);
   const c = counts(target, MOVING_TABLES);
   log(
     `${targetName}: ${c['items']} items, ${c['media']} photos and videos, ${c['categories']} categories, ${c['tags']} tags`,
   );
   let bad = 0;
-  const left = markerRows(target, textColumnsOf(target, tables));
+  // Content tables only (request logs hold whatever visitors typed).
+  const left = markerRows(target, textColumnsOf(target, MOVING_TABLES));
   if (Object.keys(left).length > 0) {
     bad++;
     log(`FAIL test markers in: ${Object.keys(left).join(', ')}`);

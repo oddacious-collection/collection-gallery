@@ -22,6 +22,7 @@
 import { crawl, pacingReport, type CrawlOptions } from '../tests/leak/crawl.ts';
 import { ADMIN_ONLY_404 } from '../tests/leak/config.ts';
 import { readProductionFacts, type ProductionFacts } from '../tests/leak/production-facts.ts';
+import { robotsTxt } from '../packages/core/src/public/seo.ts';
 import { d1Query } from './lib/d1.ts';
 import { readJsonc } from './lib/jsonc.ts';
 
@@ -169,6 +170,10 @@ const result = await crawl({
   searches: ['private', 'draft', 'wishlist', 'hidden', 'notes', 'inbox'],
   secretSearches: facts.searches,
   shuffleScopes: [''],
+  // Coincidences, not leaks (2026-12-06, the first crawl on the real data):
+  // words in the bundled code and in robots.txt's own comment.
+  buildOutput: ['/_astro/'],
+  fixedText: { '/robots.txt': robotsTxt(true, new URL('/sitemap.xml', base).href) },
   log: (l) => console.log(`  ${l}`),
 });
 // The crawl must have seen the site, not a few error pages.

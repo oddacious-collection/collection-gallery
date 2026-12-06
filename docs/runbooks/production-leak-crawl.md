@@ -46,6 +46,10 @@ characters. A shortened or reformatted copy is still found.
 - Numbers and dates (prices, values, purchase dates): short numbers turn up by
   chance on any page. The sentinel suite (`leak:local` before every deploy,
   `leak:staging` after it) proves those code paths instead.
+- Private words (titles, names, notes) in the site's bundled code under
+  `/_astro/`: it is built without the database, and minified code is full of
+  everyday words. Keys, hashes and IDs are still looked for there (D-130).
+- robots.txt's own fixed text: anything added to it is still checked (D-130).
 
 **What the log shows:** labels and counts only, never values, because GitHub
 logs are public. For example `hidden item title #3` or `master key #120`.
