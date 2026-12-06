@@ -380,3 +380,72 @@ describe('crawler: private search words stay out of reports', () => {
     expect(report).not.toMatch(/^\/: sets a cookie/m);
   });
 });
+
+describe('crawler: the site’s own code and fixed text are not leaks', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('skips private words in build output and in robots.txt’s own text, never keys or added text', async () => {
+    const robots = ['# Crawlers that collect pages are not welcome.', 'User-agent: *', ''].join(
+      '\n',
+    );
+    let robotsBody = robots;
+    const key = randomKey();
+    let script = 'document.createElement(x);';
+    vi.stubGlobal('fetch', async (input: URL | string) => {
+      const path = new URL(String(input)).pathname;
+      const reply = (body: string, type = 'text/html') =>
+        new Response(body, { status: 200, headers: { 'content-type': type } });
+      if (path === '/') return reply('<html><script src="/_astro/app.js"></script></html>');
+      if (path === '/_astro/app.js') return reply(script, 'application/javascript');
+      if (path === '/robots.txt') return reply(robotsBody, 'text/plain');
+      return new Response('Not found', { status: 404 });
+    });
+    const run = () =>
+      crawl({
+        base: 'https://site.example',
+        forbidden: [
+          { label: 'hidden item title #3', value: 'Element', words: true },
+          { label: 'hidden category name #12', value: 'Crawlers', words: true },
+          { label: 'master key #1', value: key },
+        ],
+        must404: [],
+        must200: [],
+        searches: [],
+        shuffles: false,
+        buildOutput: ['/_astro/'],
+        fixedText: { '/robots.txt': robots },
+        maxRequests: 20,
+      });
+    expect((await run()).failures).toEqual([]);
+
+    // A key in build output, or private words added to robots.txt, are still found.
+    script = `document.createElement(x); fetch('/media/${key}')`;
+    robotsBody = `${robots}Disallow: /crawlers-and-more\n`;
+    const report = (await run()).failures.join('\n');
+    expect(report).toContain('/_astro/app.js: contains master key #1');
+    expect(report).toContain('/robots.txt: contains hidden category name #12');
+    expect(report).not.toContain('hidden item title #3');
+  });
+});
+
+describe('private words are marked as words', () => {
+  it('titles, names and notes are words; keys and IDs are not', () => {
+    const facts = deriveFacts({
+      rows: [
+        { kind: 'hidden item title', v: 'A Private Title' },
+        { kind: 'item note', v: 'a note long enough to check' },
+        { kind: 'master', v: randomKey() },
+        { kind: 'internal ID', v: '01HZZZZZZZZZZZZZZZZZZZZZZZ' },
+      ],
+      publicTexts: [],
+      totals: { items: 1, hidden: 1, media: 1, categories: 0 },
+    });
+    const words = Object.fromEntries(facts.forbidden.map((f) => [f.label, f.words === true]));
+    expect(words).toEqual({
+      'hidden item title #1': true,
+      'item note #1': true,
+      'master key #1': false,
+      'internal ID #1': false,
+    });
+  });
+});

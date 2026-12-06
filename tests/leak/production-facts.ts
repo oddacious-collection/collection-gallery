@@ -362,11 +362,17 @@ export function deriveFacts(input: DeriveInput): ProductionFacts {
     counters.set(row.kind, c);
     c.values++;
     const label = `${row.kind}${check === 'key' ? ' key' : ''} #${c.values}`;
-    const add = (value: string, caseSensitive = false) => {
+    const add = (value: string, caseSensitive = false, words = false) => {
       const key = caseSensitive ? value : value.toLowerCase();
       if (seen.has(key)) return;
       seen.add(key);
-      forbidden.push(caseSensitive ? { label, value, caseSensitive } : { label, value });
+      forbidden.push(
+        caseSensitive
+          ? { label, value, caseSensitive }
+          : words
+            ? { label, value, words }
+            : { label, value },
+      );
       c.checked++;
     };
     const v = row.v;
@@ -402,7 +408,7 @@ export function deriveFacts(input: DeriveInput): ProductionFacts {
             c.publicText++;
             continue;
           }
-          add(s);
+          add(s, false, true);
           if (row.kind === 'hidden item title') {
             titles.push({ label: `search for ${label}`, q: s });
           }

@@ -49,6 +49,11 @@ export interface Forbidden {
   value: string;
   /** For short markers that random lowercase keys could contain by chance. */
   caseSensitive?: boolean;
+  /**
+   * Ordinary words from private text (a title, a name, a note): not looked
+   * for in `buildOutput` files, whose code is full of everyday words.
+   */
+  words?: boolean;
 }
 
 export interface CrawlOptions {
@@ -81,6 +86,22 @@ export interface CrawlOptions {
    * before launch: Access's `CF_Authorization` for the service token).
    */
   ignoreCookies?: string[];
+  /**
+   * Path prefixes of build output (production: `/_astro/`, the bundled
+   * scripts and styles). They are made by `astro build`, which never reads
+   * the database, so private words can't be in them, while minified code
+   * holds everyday words by the hundred (2026-12-06: a word from a hidden
+   * title inside a function name). `words` markers are not looked for
+   * there; keys and IDs still are. The sentinel suite checks the same files
+   * with markers that can't occur by chance.
+   */
+  buildOutput?: string[];
+  /**
+   * A path's own fixed text, removed before its scan (production:
+   * robots.txt, whose comment is ordinary English): anything else the response
+   * holds is still scanned.
+   */
+  fixedText?: Record<string, string>;
   /**
    * Walk "Surprise me" (default true). The self-check leaves it out: it only
    * proves the crawler notices a planted leak, and its picks would spend the
@@ -268,10 +289,11 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
    * and a video of several MB, lowercasing per marker blocked the process
    * for minutes, so the requests in flight looked stalled (2026-12-02).
    */
-  const found = (text: string, opaque = false) => {
+  const found = (text: string, opaque = false, code = false) => {
     const lower = text.toLowerCase();
     return needles.filter((n) => {
       if (opaque && n.value.length < MIN_OPAQUE_MARKER) return false;
+      if (code && n.words) return false;
       return n.caseSensitive ? text.includes(n.value) : lower.includes(n.lower);
     });
   };
@@ -302,7 +324,12 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
       .filter((c) => !ignored.some((name) => c.startsWith(`${name}=`)));
     if (cookies.length > 0) fail(`${where}: sets a cookie`);
     const binary = !TEXT_TYPES.test(res.headers.get('content-type') ?? '');
-    for (const n of found(withoutEcho(path, text), binary)) fail(`${where}: contains ${n.label}`);
+    const pathname = new URL(path, base).pathname;
+    const code = (opts.buildOutput ?? []).some((prefix) => pathname.startsWith(prefix));
+    const fixed = opts.fixedText?.[pathname];
+    const body = fixed ? text.split(fixed).join('') : text;
+    for (const n of found(withoutEcho(path, body), binary, code))
+      fail(`${where}: contains ${n.label}`);
     for (const [name, value] of res.headers) {
       for (const n of found(withoutEcho(path, value), true))
         fail(`${where}: header ${name} contains ${n.label}`);
