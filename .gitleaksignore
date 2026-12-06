@@ -1,3 +1,6 @@
 # Unsigned alg:none JWT used as a forged-token test fixture (not a secret).
 # Removed from the code in the following commit; ignored here for history scans.
 a648fa95e4257f14dd233efc550b80069a60a744:tests/e2e/admin.spec.ts:jwt:14
+# Made-up storage key in a crawler unit test (not a secret); replaced by
+# randomKey() in the following commit; ignored here for history scans.
+3c7c7780dec25395a8390869764892dfb0b3b2ed:packages/core/test/leak-production-facts.test.ts:generic-api-key:392

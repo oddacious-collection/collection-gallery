@@ -389,7 +389,7 @@ describe('crawler: the site’s own code and fixed text are not leaks', () => {
       '\n',
     );
     let robotsBody = robots;
-    const key = 'abcdefghijklmnop0123';
+    const key = randomKey();
     let script = 'document.createElement(x);';
     vi.stubGlobal('fetch', async (input: URL | string) => {
       const path = new URL(String(input)).pathname;
@@ -434,7 +434,7 @@ describe('private words are marked as words', () => {
       rows: [
         { kind: 'hidden item title', v: 'A Private Title' },
         { kind: 'item note', v: 'a note long enough to check' },
-        { kind: 'master', v: 'abcdefghijklmnop0123' },
+        { kind: 'master', v: randomKey() },
         { kind: 'internal ID', v: '01HZZZZZZZZZZZZZZZZZZZZZZZ' },
       ],
       publicTexts: [],
