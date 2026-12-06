@@ -159,6 +159,15 @@ MX and TXT, must stay).
 Nothing goes on `cg-backup-production` or `cg-mail-production`: they never
 have a web address (D-47, D-107 (8)).
 
+**Then check where each name points:** **DNS → Records** shows each attached
+hostname as type **Worker** with the Worker's name as its content. Apex,
+`www` and `media` must say `cg-public-production`; `admin` must say
+`cg-admin-production`. The outside check below can't see this (Access
+answers before any Worker runs), so a hostname on the wrong Worker only shows
+up after the first deploy, as Cloudflare's "Worker threw exception" (error
+1101). That happened on 2026-12-06: all three public names were on
+`cg-mail-production`.
+
 **Tell Claude:** "hostnames attached". Claude then runs, from this computer:
 
 ```powershell
@@ -300,6 +309,15 @@ Then step 6 (moving the collection in) can start.
 - **A hostname shows a site instead of Access's sign-in:** remove its custom
   domain at once (Worker → Settings → Domains & Routes → ⋯ → Remove), then
   check the Access application's hostnames.
+- **The deploy fails with "No access to the specified service":** the
+  `ci-production-deploy` token doesn't list that Worker. Edit the token:
+  the Workers line must list exactly the four `cg-*-production` Workers
+  (role Editor). Rolling the token doesn't help; editing keeps its value, so
+  nothing changes in GitHub. (2026-12-06: it listed two staging Workers.)
+- **Pages behind Access give "Worker threw exception" (error 1101), and the
+  public Worker's logs are empty:** the hostname is attached to the wrong
+  Worker. Check **DNS → Records** (part D), remove the custom domain from
+  that Worker and add it to the right one; Access keeps covering the name.
 - **A deploy reaches the wrong Worker:** can't happen silently: `deploy.ts`
   refuses a build or config whose name, environment, `workers_dev`, preview
   URLs or database IDs don't match production, and checks afterwards that
