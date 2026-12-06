@@ -19,6 +19,7 @@ import { spawnSync, type SpawnSyncOptions } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { AccessAud, AccessTeamDomain } from '../packages/core/src/admin/config.ts';
 import { staticHeadersFile } from '../packages/core/src/headers.ts';
 import { readJsonc } from './lib/jsonc.ts';
 
@@ -128,10 +129,20 @@ const bundle = spawnSync(
 );
 if (bundle.status !== 0) fail('bundle check failed');
 
-const access = () => ({
-  ACCESS_TEAM_DOMAIN: env('ACCESS_TEAM_DOMAIN'),
-  ACCESS_AUD: env('ACCESS_AUD_ADMIN'),
-});
+// The admin refuses to start with a malformed value (fail closed, but the
+// whole admin is down): check the same rules here so the deploy fails
+// instead (2026-12-06). The values are never printed (D-37).
+const access = () => {
+  const teamDomain = env('ACCESS_TEAM_DOMAIN');
+  const aud = env('ACCESS_AUD_ADMIN');
+  if (!AccessTeamDomain.safeParse(teamDomain).success) {
+    fail('ACCESS_TEAM_DOMAIN must be exactly https://<team>.cloudflareaccess.com');
+  }
+  if (!AccessAud.safeParse(aud).success) {
+    fail('ACCESS_AUD_ADMIN must be the 64 lowercase hex characters of the AUD tag');
+  }
+  return { ACCESS_TEAM_DOMAIN: teamDomain, ACCESS_AUD: aud };
+};
 const vars: Record<string, string> =
   environment === 'production'
     ? app === 'admin'
