@@ -257,7 +257,8 @@ Production is deployed only by CI, after your approval (D-115, D-76).
 
 1. **GitHub → Settings → Secrets and variables → Actions → Variables →
    New repository variable**: `PRODUCTION_ENABLED` = `true`.
-2. The next push to `main` deploys staging as always, then waits at **Deploy
+2. The next push to `main` that changes more than documentation (D-127)
+   deploys staging as always, then waits at **Deploy
    to production**. Open that run → **Review deployments** → tick
    `production` → **Approve and deploy**. CI builds for production, applies
    the database migrations (the new database is empty, so no backup is needed
