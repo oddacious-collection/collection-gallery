@@ -2,6 +2,13 @@
 import { z } from 'zod';
 import { EnvironmentName, Origin, OwnerName, checkOriginsMatchEnvironment } from '../config.ts';
 
+/** e.g. https://myteam.cloudflareaccess.com — also the JWT issuer. Shared with scripts/deploy.ts. */
+export const AccessTeamDomain = z
+  .string()
+  .regex(/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloudflareaccess\.com$/);
+/** The Access application's AUD tag (64 hex characters). Shared with scripts/deploy.ts. */
+export const AccessAud = z.string().regex(/^[a-f0-9]{64}$/);
+
 export const AdminConfigSchema = z
   .object({
     ENVIRONMENT: EnvironmentName,
@@ -41,12 +48,8 @@ export const AdminConfigSchema = z
       .max(200)
       .refine((v) => !v.slice(0, v.lastIndexOf('@')).includes('+'), 'no + in the base address')
       .optional(),
-    /** e.g. https://myteam.cloudflareaccess.com — also the JWT issuer. */
-    ACCESS_TEAM_DOMAIN: z
-      .string()
-      .regex(/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloudflareaccess\.com$/),
-    /** The Access application's AUD tag (64 hex characters). */
-    ACCESS_AUD: z.string().regex(/^[a-f0-9]{64}$/),
+    ACCESS_TEAM_DOMAIN: AccessTeamDomain,
+    ACCESS_AUD: AccessAud,
     /**
      * The security log's alerts (M7 step 2): sent from ALERT_FROM (the site's
      * own address) to ALERT_TO (a secret: the owner's mailbox), or, without
