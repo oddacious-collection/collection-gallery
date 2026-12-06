@@ -41,7 +41,8 @@
     "restore:drill": "node scripts/restore-drill.ts",
     "db:export": "node scripts/export-db.ts",
     "db:restore": "node scripts/restore-db.ts",
-    "restore:media": "node scripts/restore-media.ts"
+    "restore:media": "node scripts/restore-media.ts",
+    "move:production": "node scripts/move-to-production.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",

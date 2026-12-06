@@ -112,7 +112,7 @@ function wrangler(args: string[]): string {
 }
 
 /** A bucket binding from Node: the real bucket (remote) or one in local state. */
-async function openBucket(
+export async function openBucket(
   name: string,
   local: boolean,
   persistTo: string | undefined,

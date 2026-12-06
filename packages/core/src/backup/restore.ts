@@ -101,7 +101,7 @@ export function tableKeys(
  * Parents before children. When tables point at each other, the one whose
  * remaining links are all nullable goes first (those links are deferred).
  */
-function loadOrder(tables: string[], fks: ForeignKey[]): string[] {
+export function loadOrder(tables: string[], fks: ForeignKey[]): string[] {
   const inSet = new Set(tables);
   const edges = fks.filter(
     (fk) => inSet.has(fk.table) && inSet.has(fk.refTable) && fk.refTable !== fk.table,
@@ -121,8 +121,23 @@ function loadOrder(tables: string[], fks: ForeignKey[]): string[] {
   return order;
 }
 
+/**
+ * D1 refuses a statement longer than 100,000 bytes (SQLITE_TOOBIG; found in
+ * the M7 move, 2026-12-06: 50 revision snapshots of ~2 KB each made one
+ * INSERT too long). Each INSERT stays under this, with room to spare.
+ */
+export const MAX_STATEMENT_BYTES = 90_000;
+
+const encoder = new TextEncoder();
+const utf8Length = (s: string) => encoder.encode(s).length;
+
 /** The statements that load an export into an empty, migrated database. */
-export function restoreStatements(data: DbExport, keys: TableKeys, rowsPerInsert = 50): string[] {
+export function restoreStatements(
+  data: DbExport,
+  keys: TableKeys,
+  rowsPerInsert = 50,
+  maxStatementBytes = MAX_STATEMENT_BYTES,
+): string[] {
   const tables = Object.keys(data.tables).filter((n) => !SKIP.has(n));
   const order = loadOrder(tables, keys.foreignKeys);
   const pos = new Map(order.map((t, i) => [t, i]));
@@ -150,13 +165,26 @@ export function restoreStatements(data: DbExport, keys: TableKeys, rowsPerInsert
       throw new Error(`cannot restore ${name}: no primary key to fill in its links`);
 
     const cols = t.columns.map(ident).join(', ');
-    for (let i = 0; i < t.rows.length; i += rowsPerInsert) {
-      const values = t.rows
-        .slice(i, i + rowsPerInsert)
-        .map((r) => `(${r.map((v, c) => (deferred.includes(c) ? 'NULL' : literal(v))).join(', ')})`)
-        .join(',\n  ');
-      out.push(`INSERT INTO ${ident(name)} (${cols}) VALUES\n  ${values};`);
+    const head = `INSERT INTO ${ident(name)} (${cols}) VALUES\n  `;
+    let batch: string[] = [];
+    let size = utf8Length(head);
+    const flush = () => {
+      if (batch.length > 0) out.push(`${head}${batch.join(',\n  ')};`);
+      batch = [];
+      size = utf8Length(head);
+    };
+    for (const r of t.rows) {
+      const tuple = `(${r.map((v, c) => (deferred.includes(c) ? 'NULL' : literal(v))).join(', ')})`;
+      const bytes = utf8Length(tuple) + 4;
+      if (utf8Length(head) + bytes > maxStatementBytes)
+        throw new Error(
+          `cannot restore ${name}: one row is larger than D1's statement limit (it needs bound parameters)`,
+        );
+      if (batch.length >= rowsPerInsert || size + bytes > maxStatementBytes) flush();
+      batch.push(tuple);
+      size += bytes;
     }
+    flush();
     for (const r of t.rows) {
       const sets = deferred
         .filter((c) => r[c] !== null && r[c] !== undefined)
