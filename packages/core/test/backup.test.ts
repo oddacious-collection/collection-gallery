@@ -456,4 +456,40 @@ describe('restore', () => {
       .first<{ title: string; description: string }>();
     expect(row).toEqual({ title: "O'Brien's meteorite", description: 'Line 1\nLine 2' });
   });
+
+  it("keeps every INSERT under D1's statement limit (big rows, found in the M7 move)", async () => {
+    const { restoreStatements, MAX_STATEMENT_BYTES } = await import('../src/backup/index.ts');
+    // 60 rows of ~3 KB (with multi-byte text): 50 to a statement would be ~180 KB.
+    const big = (i: number) => `${'é'.repeat(1000)}${'x'.repeat(1000)}-${i}`;
+    const data = {
+      format: 'cg-db-export' as const,
+      version: 1 as const,
+      exportedAt: '2026-12-06T00:00:00.000Z',
+      tables: {
+        settings: {
+          columns: ['key', 'value', 'updated_at'],
+          rows: Array.from({ length: 60 }, (_, i) => [`big_${i}`, big(i), '2026-12-06']),
+        },
+      },
+    };
+    const keys = { foreignKeys: [], primaryKeys: { settings: ['key'] } };
+    const inserts = restoreStatements(data, keys).filter((s) => s.startsWith('INSERT'));
+    expect(inserts.length).toBeGreaterThan(1);
+    for (const s of inserts)
+      expect(new TextEncoder().encode(s).length).toBeLessThanOrEqual(MAX_STATEMENT_BYTES);
+    // D1 itself takes them, and every row arrives whole.
+    for (const s of inserts) await env.DB.prepare(s).run();
+    const back = await env.DB.prepare(
+      "SELECT count(*) AS n, sum(length(value)) AS len FROM settings WHERE key LIKE 'big_%'",
+    ).first<{ n: number; len: number }>();
+    expect(back?.n).toBe(60);
+    expect(back?.len).toBe(data.tables.settings.rows.reduce((s, r) => s + String(r[1]).length, 0));
+    await env.DB.prepare("DELETE FROM settings WHERE key LIKE 'big_%'").run();
+    // A single row too big for any statement is a clear error, not a failed import.
+    const huge = {
+      ...data,
+      tables: { settings: { ...data.tables.settings, rows: [['h', 'y'.repeat(100_000), '']] } },
+    };
+    expect(() => restoreStatements(huge, keys)).toThrow(/statement limit/);
+  });
 });
