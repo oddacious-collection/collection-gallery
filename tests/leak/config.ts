@@ -27,6 +27,31 @@ const TOGGLE = {
   beta: { title: 'LEAKTOGGLE-SQL-BETA', slug: 'leak-test-toggle-beta' },
 };
 
+/**
+ * Admin-only pages and downloads that must not exist on the public host:
+ * the identical 404, in every run (local, staging, production). The IDs are
+ * made up; they exist nowhere.
+ */
+export const ADMIN_ONLY_404: ReadonlyArray<{ label: string; path: string }> = [
+  // The admin-only spreadsheet export (IMP-06) must not exist on the public host.
+  { label: 'spreadsheet export (CSV)', path: '/api/items/sheet?format=csv' },
+  { label: 'spreadsheet export (JSON)', path: '/api/items/sheet?format=json' },
+  { label: 'spreadsheet page', path: '/items/sheet' },
+  // The full archive (IMP-07) is admin-only too.
+  { label: 'archive page', path: '/archive' },
+  // M6: the dashboard, messages, conversations and grants are admin-only.
+  { label: 'dashboard', path: '/dashboard' },
+  { label: 'dashboard with a range', path: '/dashboard?range=all' },
+  { label: 'messages', path: '/messages' },
+  { label: 'a conversation', path: '/messages/01SENTJ0000000000000000001' },
+  { label: 'grants', path: '/grants' },
+  { label: 'a grant', path: '/grants/01SENTH0000000000000000001' },
+  {
+    label: 'archive download',
+    path: '/api/archive?part=1&at=2026-01-01T00:00:00.000Z&fp=0123456789abcdef',
+  },
+];
+
 export function phaseChecks(
   phase: Phase,
 ): Pick<CrawlOptions, 'forbidden' | 'must404' | 'must200' | 'searches'> {
@@ -65,23 +90,7 @@ export function phaseChecks(
         label: `sentinel private file ${k}`,
         path: `/media/0sentkey0000000000000000${k}`,
       })),
-      // The admin-only spreadsheet export (IMP-06) must not exist on the public host.
-      { label: 'spreadsheet export (CSV)', path: '/api/items/sheet?format=csv' },
-      { label: 'spreadsheet export (JSON)', path: '/api/items/sheet?format=json' },
-      { label: 'spreadsheet page', path: '/items/sheet' },
-      // The full archive (IMP-07) is admin-only too.
-      { label: 'archive page', path: '/archive' },
-      // M6: the dashboard, messages, conversations and grants are admin-only.
-      { label: 'dashboard', path: '/dashboard' },
-      { label: 'dashboard with a range', path: '/dashboard?range=all' },
-      { label: 'messages', path: '/messages' },
-      { label: 'a conversation', path: '/messages/01SENTJ0000000000000000001' },
-      { label: 'grants', path: '/grants' },
-      { label: 'a grant', path: '/grants/01SENTH0000000000000000001' },
-      {
-        label: 'archive download',
-        path: '/api/archive?part=1&at=2026-01-01T00:00:00.000Z&fp=0123456789abcdef',
-      },
+      ...ADMIN_ONLY_404,
     ],
     must200: [
       '/item/leak-test-public-item',

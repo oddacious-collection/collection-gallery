@@ -67,6 +67,21 @@ export interface CrawlOptions {
   /** Searches to run (visitor words). */
   searches: string[];
   /**
+   * Searches for private words (production: hidden items' titles, D-116).
+   * Reports show their label instead of the words, in every path.
+   */
+  secretSearches?: Array<{ label: string; q: string }>;
+  /**
+   * The "Surprise me" scopes walked (default: everything, and the leak-test
+   * category). Production has no leak-test category: everything only.
+   */
+  shuffleScopes?: string[];
+  /**
+   * Cookies set by something in front of the site, not by it (production
+   * before launch: Access's `CF_Authorization` for the service token).
+   */
+  ignoreCookies?: string[];
+  /**
    * Walk "Surprise me" (default true). The self-check leaves it out: it only
    * proves the crawler notices a planted leak, and its picks would spend the
    * pacing budget the real phases need (D-105: about 4 minutes of waiting).
@@ -146,6 +161,22 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
   };
 
   /**
+   * A path as reports may show it: private search words replaced by their
+   * label in every form a URL may carry them, then shortened.
+   */
+  const secrets = (opts.secretSearches ?? []).flatMap(({ label, q }) =>
+    [encodeURIComponent(q), new URLSearchParams({ q }).toString().slice(2), q].map((form) => ({
+      form,
+      label: `[${label}]`,
+    })),
+  );
+  const show = (path: string, max = 120): string => {
+    let out = path;
+    for (const { form, label } of secrets) if (form) out = out.split(form).join(label);
+    return out.length > max ? `${out.slice(0, max - 3)}...` : out;
+  };
+
+  /**
    * Search and "Surprise me" are limited per visitor, escalating (D-105), and
    * the crawler is one visitor: each action's requests go one at a time, each
    * as soon as the limits allow (paced by the same tables the Worker uses, so
@@ -211,7 +242,7 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
       } catch (err) {
         // A timeout (before or during the body) or a dropped connection:
         // one retry, then the error stands.
-        log(`retrying ${path.slice(0, 80)} (${err instanceof Error ? err.name : 'error'})`);
+        log(`retrying ${show(path, 80)} (${err instanceof Error ? err.name : 'error'})`);
         requests++;
         return attempt();
       }
@@ -264,8 +295,12 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     return out;
   };
 
+  const ignored = opts.ignoreCookies ?? [];
   const scan = (where: string, res: Response, text: string, path = where) => {
-    if (res.headers.get('set-cookie')) fail(`${where}: sets a cookie`);
+    const cookies = res.headers
+      .getSetCookie()
+      .filter((c) => !ignored.some((name) => c.startsWith(`${name}=`)));
+    if (cookies.length > 0) fail(`${where}: sets a cookie`);
     const binary = !TEXT_TYPES.test(res.headers.get('content-type') ?? '');
     for (const n of found(withoutEcho(path, text), binary)) fail(`${where}: contains ${n.label}`);
     for (const [name, value] of res.headers) {
@@ -321,10 +356,12 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     enqueue(p);
   }
   for (const q of opts.searches) enqueue(`/search?q=${encodeURIComponent(q)}`);
+  for (const { q } of opts.secretSearches ?? []) enqueue(`/search?q=${encodeURIComponent(q)}`);
   // Surprise me (D-83): a fixed code walked for 20 picks over everything and
   // over the leak-test category; each pick redirects to a public item, which
   // is then crawled like any page (shuffle links there are not followed).
-  for (const scope of opts.shuffles === false ? [] : ['', 'in=leak-test&']) {
+  const scopes = opts.shuffleScopes ?? ['', 'in=leak-test&'];
+  for (const scope of opts.shuffles === false ? [] : scopes) {
     for (let n = 1; n <= 20; n++) {
       const path = `/shuffle/leaktest?${scope}n=${n}`;
       if (!seen.has(path)) {
@@ -344,7 +381,7 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
           active++;
           visit(path)
             .catch((err: unknown) =>
-              fail(`${path.slice(0, 80)}: ${err instanceof Error ? err.message : 'error'}`),
+              fail(`${show(path, 80)}: ${err instanceof Error ? err.message : 'error'}`),
             )
             .finally(() => {
               active--;
@@ -361,7 +398,7 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
   const feedContexts = new Set<string>(['']);
   await drain(async (path) => {
     const { res, type, text } = await get(path);
-    const where = path.length > 120 ? `${path.slice(0, 117)}...` : path;
+    const where = show(path);
     scan(where, res, text, path);
     if (path.startsWith('/media/')) {
       files++;
@@ -400,7 +437,7 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     for (let offset = 0; offset < 500 && requests < max; offset += 5) {
       const path = `/feed?${ctx}${sub}${ctx ? '&' : ''}offset=${offset}&limit=5`;
       const { res, text } = await get(path);
-      scan(path, res, text);
+      scan(show(path), res, text, path);
       for (const link of linksIn(text)) enqueue(link);
       if (!text.includes('<article')) break;
     }
@@ -408,7 +445,7 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
   // Links found in feed fragments (more items, photos).
   await drain(async (path) => {
     const { res, text } = await get(path);
-    scan(path, res, text);
+    scan(show(path), res, text, path);
     if (path.startsWith('/media/')) files++;
     else pages++;
   });
@@ -424,7 +461,7 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
   });
   await pool(opts.must200, limit, async (path) => {
     const { res } = await get(path);
-    if (res.status !== 200) fail(`${path}: answered ${res.status}, expected 200`);
+    if (res.status !== 200) fail(`${show(path)}: answered ${res.status}, expected 200`);
   });
   return { requests, pages, files, failures };
 }

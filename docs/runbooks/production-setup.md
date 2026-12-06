@@ -182,8 +182,8 @@ sign-in page.
 
 ## Part E: a service token for the production checks (5 minutes)
 
-CI's smoke test (and later the production leak crawl, D-116) has to get past
-`cg-prelaunch` without you. It uses its own token, which works on
+CI's smoke test and the production leak crawl (D-116) have to get past
+`cg-prelaunch` without you. They use their own token, which works on
 `cg-prelaunch` only, **never** on `cg-admin`. It stops mattering on launch day,
 when `cg-prelaunch` goes.
 

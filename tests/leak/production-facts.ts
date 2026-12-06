@@ -1,0 +1,466 @@
+/**
+ * Production's own private facts, for the sentinel-free production leak crawl
+ * (D-116). Production never holds sentinel rows (D-56), so instead of
+ * planting markers this reads, read-only, the values that must never reach a
+ * public surface:
+ *
+ * - storage keys of private files (originals, captions, hidden items' photos,
+ *   inbox photos, documents): forbidden as text and must 404 as /media/ URLs;
+ * - opaque admin values (import keys, source hashes, reply token hashes,
+ *   like secrets) and internal IDs;
+ * - non-public items' titles, slugs, old slugs and descriptions, and hidden
+ *   categories and tags: their pages must be the identical 404 and their text
+ *   must appear nowhere;
+ * - admin-only text: notes, Instagram captions, collector records, document
+ *   names, grants, messages, admin-only field values and labels, the admin's
+ *   address, and contact senders' names, addresses and IP addresses.
+ *
+ * Pure: no I/O. `readProductionFacts` takes a function that runs one SELECT,
+ * so the same code runs against remote D1 through Wrangler (the CI step) and
+ * against a test database in workerd (packages/core/test/leak-production-facts.test.ts).
+ *
+ * Text is checked as **segments**: each value is cut at line breaks, runs of
+ * spaces and the characters HTML or Markdown may rewrite (`& < > " '` and
+ * Markdown marks), so a value is found whether it is shown escaped, rendered
+ * or cut short (only the first 48 characters of a segment are kept: a
+ * shortened description still starts with them). Segments too short to be
+ * telling are skipped (titles, names and labels under 6 characters, other
+ * text under 12), and so is anything that also appears in the public
+ * content itself (a hidden item named like a public one, a note quoting a
+ * public description): that text is public already, so finding it proves
+ * nothing. Numbers and dates are not checked here: short numbers appear by
+ * chance; the sentinel suite proves those code paths (D-56).
+ *
+ * Reports name facts by label only ("hidden item title #3"), never by value.
+ */
+import type { Forbidden } from './crawl.ts';
+
+/** Runs one read-only SELECT and returns its rows. */
+export type SelectRows = (sql: string) => Promise<Array<Record<string, unknown>>>;
+
+/** How a kind of fact is checked. */
+type Check =
+  /** A private storage key: forbidden text, and /media/<key> must 404. */
+  | 'key'
+  /** An opaque value (random or a hash): forbidden text. */
+  | 'opaque'
+  /** An internal ID (upper-case ULID): forbidden text, matched case-sensitively. */
+  | 'id'
+  /** A title, name, address or label: segments of 6+ characters. */
+  | 'short'
+  /** Free text: segments of 12+ characters. */
+  | 'long'
+  /** A hidden item's current slug: its pages must 404, its links appear nowhere. */
+  | 'item slug'
+  /** An old slug of a hidden item: must 404 (not redirect), and appear nowhere. */
+  | 'old slug'
+  /** A category with no public item: its pages must 404. */
+  | 'category slug';
+
+/** The single definition of "publicly visible" (public/items.ts `publiclyVisible`). */
+const PUBLIC_ITEM = "(i.status = 'public' AND i.kind = 'owned' AND i.deleted_at IS NULL)";
+const HIDDEN_ITEM = `NOT ${PUBLIC_ITEM}`;
+/** Public/index.ts PUBLIC_SETTING_KEYS (the unit test keeps the two in step). */
+export const PUBLIC_SETTING_KEYS_SQL = [
+  'site_name',
+  'owner_name',
+  'default_license',
+  'slideshow_seconds',
+  'contact_enabled',
+  'like_count_public',
+];
+/** A category is public when its subtree holds a public item (listPublicCategories). */
+const CATEGORY_HAS_PUBLIC = `EXISTS (SELECT 1 FROM category_closure cc
+  JOIN item_categories ic ON ic.category_id = cc.descendant_id
+  JOIN items i ON i.id = ic.item_id
+  WHERE cc.ancestor_id = c.id AND ${PUBLIC_ITEM})`;
+/** A tag is shown when it is live and on a public item. */
+const TAG_SHOWN = `(t.deleted_at IS NULL AND EXISTS (SELECT 1 FROM item_tags it
+  JOIN items i ON i.id = it.item_id WHERE it.tag_id = t.id AND ${PUBLIC_ITEM}))`;
+/** Unpivots columns into rows without a compound SELECT (D1 limits those). */
+const cols = (...names: string[]) => `json_each(json_array(${names.join(', ')})) j`;
+
+/**
+ * One query per kind, each `SELECT … AS v`. Remote runs go one statement per
+ * Wrangler call (`--file` returns no rows remotely), so each is a single
+ * SELECT without a semicolon.
+ */
+export const FACT_QUERIES: ReadonlyArray<{ kind: string; check: Check; sql: string }> = [
+  // Private storage keys (as the staging and local suites read them).
+  { kind: 'master', check: 'key', sql: 'SELECT original_key AS v FROM media' },
+  {
+    kind: 'captions',
+    check: 'key',
+    sql: 'SELECT captions_key AS v FROM media WHERE captions_key IS NOT NULL',
+  },
+  {
+    kind: 'hidden photo',
+    check: 'key',
+    sql: `SELECT v.key AS v FROM media_variants v JOIN media m ON m.id = v.media_id
+      JOIN items i ON i.id = m.item_id WHERE m.deleted_at IS NOT NULL OR ${HIDDEN_ITEM}`,
+  },
+  {
+    kind: 'inbox photo',
+    check: 'key',
+    sql: "SELECT json_extract(p.value, '$.key') AS v FROM inbox_photos, json_each(inbox_photos.parts) AS p",
+  },
+  { kind: 'document', check: 'key', sql: 'SELECT key AS v FROM documents' },
+  // Opaque admin values.
+  {
+    kind: 'import key',
+    check: 'opaque',
+    sql: 'SELECT import_key AS v FROM items WHERE import_key IS NOT NULL',
+  },
+  {
+    kind: 'source hash',
+    check: 'opaque',
+    sql: 'SELECT source_hash AS v FROM media WHERE source_hash IS NOT NULL',
+  },
+  {
+    kind: 'reply token hash',
+    check: 'opaque',
+    sql: 'SELECT token_hash AS v FROM message_replies WHERE token_hash IS NOT NULL',
+  },
+  { kind: 'like secret', check: 'opaque', sql: 'SELECT secret AS v FROM like_secrets' },
+  // Internal IDs.
+  ...[
+    'items',
+    'media',
+    'categories',
+    'tags',
+    'inbox_photos',
+    'permission_requests',
+    'permission_grants',
+  ].map((table) => ({
+    kind: 'internal ID',
+    check: 'id' as const,
+    sql: `SELECT id AS v FROM ${table}`,
+  })),
+  // Non-public items, categories and tags.
+  {
+    kind: 'hidden item',
+    check: 'item slug',
+    sql: `SELECT slug AS v FROM items i WHERE ${HIDDEN_ITEM}`,
+  },
+  {
+    kind: 'old slug of a hidden item',
+    check: 'old slug',
+    sql: `SELECT r.old_slug AS v FROM slug_redirects r JOIN items i ON i.id = r.item_id WHERE ${HIDDEN_ITEM}`,
+  },
+  {
+    kind: 'hidden item title',
+    check: 'short',
+    sql: `SELECT title AS v FROM items i WHERE ${HIDDEN_ITEM}`,
+  },
+  {
+    kind: 'hidden item description',
+    check: 'long',
+    sql: `SELECT description AS v FROM items i WHERE ${HIDDEN_ITEM} AND description <> ''`,
+  },
+  {
+    kind: 'hidden item field value',
+    check: 'short',
+    sql: `SELECT v.value AS v FROM item_field_values v JOIN items i ON i.id = v.item_id WHERE ${HIDDEN_ITEM}`,
+  },
+  {
+    kind: 'hidden category',
+    check: 'category slug',
+    sql: `SELECT c.slug AS v FROM categories c WHERE NOT ${CATEGORY_HAS_PUBLIC}`,
+  },
+  {
+    kind: 'hidden category name',
+    check: 'short',
+    sql: `SELECT c.name AS v FROM categories c WHERE NOT ${CATEGORY_HAS_PUBLIC}`,
+  },
+  {
+    kind: 'hidden category description',
+    check: 'long',
+    sql: `SELECT c.description AS v FROM categories c WHERE NOT ${CATEGORY_HAS_PUBLIC} AND c.description <> ''`,
+  },
+  {
+    kind: 'hidden tag',
+    check: 'short',
+    sql: `SELECT t.name AS v FROM tags t WHERE NOT ${TAG_SHOWN}`,
+  },
+  // Admin-only text, on every item.
+  { kind: 'item note', check: 'long', sql: "SELECT notes AS v FROM items WHERE notes <> ''" },
+  {
+    kind: 'source caption',
+    check: 'long',
+    sql: 'SELECT source_caption AS v FROM items WHERE source_caption IS NOT NULL',
+  },
+  {
+    kind: 'admin-only field value',
+    check: 'short',
+    sql: `SELECT v.value AS v FROM item_field_values v JOIN field_definitions f ON f.id = v.field_id
+      WHERE f.visibility <> 'public' OR f.retired_at IS NOT NULL`,
+  },
+  {
+    kind: 'admin-only field label',
+    check: 'short',
+    sql: "SELECT label AS v FROM field_definitions WHERE visibility <> 'public' OR retired_at IS NOT NULL",
+  },
+  { kind: 'valuation source', check: 'short', sql: 'SELECT source AS v FROM valuations' },
+  { kind: 'valuation note', check: 'long', sql: 'SELECT note AS v FROM valuations' },
+  {
+    kind: 'provenance counterparty',
+    check: 'short',
+    sql: 'SELECT counterparty AS v FROM provenance_events',
+  },
+  {
+    kind: 'provenance description',
+    check: 'long',
+    sql: 'SELECT description AS v FROM provenance_events',
+  },
+  { kind: 'document name', check: 'short', sql: 'SELECT filename AS v FROM documents' },
+  // Grants, messages and the people in them.
+  {
+    kind: 'grantee',
+    check: 'short',
+    sql: `SELECT j.value AS v FROM permission_grants g, ${cols('g.requester_name', 'g.requester_email')}`,
+  },
+  {
+    kind: 'grant text',
+    check: 'long',
+    sql: `SELECT j.value AS v FROM permission_grants g, ${cols(
+      'g.intended_use',
+      'g.credit_line',
+      'g.terms',
+      'g.notes',
+      'g.where_used',
+      'g.withdrawn_note',
+    )}`,
+  },
+  {
+    kind: 'message sender',
+    check: 'short',
+    sql: `SELECT j.value AS v FROM permission_requests r, ${cols('r.name', 'r.email')}`,
+  },
+  {
+    kind: 'message text',
+    check: 'long',
+    sql: `SELECT j.value AS v FROM permission_requests r, ${cols(
+      'r.intended_use',
+      'r.where_used',
+      'r.credit_line',
+      'r.message',
+    )}`,
+  },
+  { kind: 'reply', check: 'long', sql: 'SELECT body AS v FROM message_replies' },
+  // INV-3: the admin's address and visitors' addresses stay private.
+  { kind: 'admin address', check: 'short', sql: 'SELECT DISTINCT actor_email AS v FROM audit_log' },
+  {
+    kind: 'security event sender',
+    check: 'short',
+    sql: `SELECT DISTINCT j.value AS v FROM security_events s, ${cols('s.name', 's.email', 's.ip')}`,
+  },
+];
+
+/**
+ * What the public may see, to tell a leak from a coincidence: a hidden item's
+ * title that is also a public item's title, a note quoting a public
+ * description. Everything a public page could show from the database.
+ */
+export const PUBLIC_TEXT_QUERIES: readonly string[] = [
+  `SELECT j.value AS v FROM items i, ${cols('i.slug', 'i.title', 'i.description')} WHERE ${PUBLIC_ITEM}`,
+  `SELECT m.alt_text AS v FROM media m JOIN items i ON i.id = m.item_id WHERE m.deleted_at IS NULL AND ${PUBLIC_ITEM}`,
+  `SELECT v.value AS v FROM item_field_values v JOIN field_definitions f ON f.id = v.field_id
+    JOIN items i ON i.id = v.item_id
+    WHERE f.visibility = 'public' AND f.retired_at IS NULL AND ${PUBLIC_ITEM}`,
+  "SELECT label AS v FROM field_definitions WHERE visibility = 'public' AND retired_at IS NULL",
+  `SELECT j.value AS v FROM categories c, ${cols('c.slug', 'c.name', 'c.description')} WHERE ${CATEGORY_HAS_PUBLIC}`,
+  `SELECT t.name AS v FROM tags t WHERE ${TAG_SHOWN}`,
+  `SELECT j.value AS v FROM site_pages p, ${cols('p.title', 'p.body')}`,
+  `SELECT value AS v FROM settings WHERE key IN (${PUBLIC_SETTING_KEYS_SQL.map((k) => `'${k}'`).join(', ')})`,
+];
+
+/** One row, so an empty result can only mean the query path broke. */
+export const COUNT_QUERY = `SELECT
+  (SELECT count(*) FROM items) AS items,
+  (SELECT count(*) FROM items i WHERE ${HIDDEN_ITEM}) AS hidden,
+  (SELECT count(*) FROM media) AS media,
+  (SELECT count(*) FROM categories) AS categories`;
+
+/** Every statement is a single SELECT (read-only by construction); anything else is refused. */
+export function assertReadOnly(sql: string): void {
+  const s = sql.trim();
+  if (!/^SELECT\s/i.test(s) || s.includes(';')) {
+    throw new Error('production facts: only single SELECT statements may run');
+  }
+}
+
+/** Characters HTML escaping or Markdown rendering may rewrite, line breaks, and wide gaps. */
+const CUT = /[\r\n\t*_`#|~<>&"'[\]()\\]|\s{2,}/;
+const MAX_SEGMENT = 48;
+/** At most this many segments per value: a leak shows a value whole or from its start. */
+const MAX_SEGMENTS = 8;
+export const MIN_SHORT = 6;
+export const MIN_LONG = 12;
+
+/** The telling pieces of a text value (see the module comment). */
+export function segments(value: string, min: number): string[] {
+  const out: string[] = [];
+  for (const part of value.split(CUT)) {
+    const s = part.trim().slice(0, MAX_SEGMENT).trim();
+    if (s.length >= min && !out.includes(s)) out.push(s);
+    if (out.length >= MAX_SEGMENTS) break;
+  }
+  return out;
+}
+
+/** Public text, lowercased, as given and with the characters `segments` cuts at removed. */
+export function publicCorpus(texts: readonly string[]): string {
+  const raw = texts.join('\n').toLowerCase();
+  const plain = raw.split(new RegExp(CUT.source, 'g')).join(' ').replace(/\s+/g, ' ');
+  return `${raw}\n${plain}`;
+}
+
+/** Paths every production run checks for a hidden item (as the sentinel suite does). */
+function hiddenItemPaths(slug: string): string[] {
+  return [`/item/${slug}`, `/item/${slug}/photo/1`, `/embed/item/${slug}`];
+}
+/** A slug as it appears in a link, a sitemap entry or JSON: never inside a longer slug. */
+function slugNeedles(slug: string): string[] {
+  return ['"', "'", '?', '/', '#', '<'].map((end) => `/item/${slug}${end}`);
+}
+
+export interface ProductionFacts {
+  forbidden: Forbidden[];
+  must404: Array<{ label: string; path: string }>;
+  /** Hidden titles to search for (a random few each run); the crawler redacts them from reports. */
+  searches: Array<{ label: string; q: string }>;
+  /** Per kind: values read, needles checked, segments skipped because they are public text. */
+  counts: Array<{ kind: string; values: number; checked: number; publicText: number }>;
+  totals: { items: number; hidden: number; media: number; categories: number };
+}
+
+export interface DeriveInput {
+  rows: Array<{ kind: string; v: unknown }>;
+  publicTexts: readonly string[];
+  totals: ProductionFacts['totals'];
+  /** How many hidden titles to search for (default 8). */
+  searchCount?: number;
+  /** For tests: picks which hidden titles are searched (default random). */
+  random?: () => number;
+}
+
+/** Turns rows of private values into what the crawl must check. */
+export function deriveFacts(input: DeriveInput): ProductionFacts {
+  const checks = new Map(FACT_QUERIES.map((q) => [q.kind, q.check]));
+  const corpus = publicCorpus(input.publicTexts);
+  const counters = new Map<string, { values: number; checked: number; publicText: number }>();
+  const forbidden: Forbidden[] = [];
+  const must404: ProductionFacts['must404'] = [];
+  const seen = new Set<string>();
+  const titles: Array<{ label: string; q: string }> = [];
+
+  for (const row of input.rows) {
+    if (typeof row.v !== 'string' || row.v.trim() === '') continue;
+    const check = checks.get(row.kind);
+    if (!check) throw new Error(`production facts: unknown kind "${row.kind}"`);
+    const c = counters.get(row.kind) ?? { values: 0, checked: 0, publicText: 0 };
+    counters.set(row.kind, c);
+    c.values++;
+    const label = `${row.kind}${check === 'key' ? ' key' : ''} #${c.values}`;
+    const add = (value: string, caseSensitive = false) => {
+      const key = caseSensitive ? value : value.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      forbidden.push(caseSensitive ? { label, value, caseSensitive } : { label, value });
+      c.checked++;
+    };
+    const v = row.v;
+    switch (check) {
+      case 'key':
+        add(v);
+        must404.push({ label, path: `/media/${v}` });
+        break;
+      case 'opaque':
+        add(v);
+        break;
+      case 'id':
+        add(v, true);
+        break;
+      case 'item slug':
+      case 'old slug':
+        // Bounded forms never match inside a longer (public) slug.
+        for (const n of slugNeedles(v)) add(n);
+        for (const path of check === 'item slug' ? hiddenItemPaths(v) : [`/item/${v}`]) {
+          must404.push({ label: `${label} (${path.replace(v, '…')})`, path });
+        }
+        break;
+      case 'category slug':
+        for (const path of [`/category/${v}`, `/embed/category/${v}`, `/slideshow?in=${v}`]) {
+          must404.push({ label: `${label} (${path.replace(v, '…')})`, path });
+        }
+        c.checked++;
+        break;
+      case 'short':
+      case 'long':
+        for (const s of segments(v, check === 'short' ? MIN_SHORT : MIN_LONG)) {
+          if (corpus.includes(s.toLowerCase())) {
+            c.publicText++;
+            continue;
+          }
+          add(s);
+          if (row.kind === 'hidden item title') {
+            titles.push({ label: `search for ${label}`, q: s });
+          }
+        }
+        break;
+    }
+  }
+
+  // A few hidden titles searched each run, different ones each time.
+  const random = input.random ?? Math.random;
+  const pool = [...titles];
+  const searches: ProductionFacts['searches'] = [];
+  while (pool.length > 0 && searches.length < (input.searchCount ?? 8)) {
+    const [pick] = pool.splice(Math.floor(random() * pool.length), 1);
+    if (pick) searches.push(pick);
+  }
+
+  return {
+    forbidden,
+    must404,
+    searches,
+    counts: FACT_QUERIES.filter((q, i, all) => all.findIndex((o) => o.kind === q.kind) === i).map(
+      (q) => ({
+        kind: q.kind,
+        ...(counters.get(q.kind) ?? { values: 0, checked: 0, publicText: 0 }),
+      }),
+    ),
+    totals: input.totals,
+  };
+}
+
+/** Reads production's private facts (read-only) and derives the crawl's checks. */
+export async function readProductionFacts(
+  select: SelectRows,
+  opts: Pick<DeriveInput, 'searchCount' | 'random'> = {},
+): Promise<ProductionFacts> {
+  const run = (sql: string) => {
+    assertReadOnly(sql);
+    return select(sql);
+  };
+  const [count] = await run(COUNT_QUERY);
+  if (!count || typeof count['items'] !== 'number') {
+    // An empty answer must never look like "nothing private exists".
+    throw new Error('production facts: the count query returned no row; the query path is broken');
+  }
+  const totals = {
+    items: Number(count['items']),
+    hidden: Number(count['hidden']),
+    media: Number(count['media']),
+    categories: Number(count['categories']),
+  };
+  const rows: DeriveInput['rows'] = [];
+  for (const q of FACT_QUERIES) {
+    for (const r of await run(q.sql)) rows.push({ kind: q.kind, v: r['v'] });
+  }
+  const publicTexts: string[] = [];
+  for (const sql of PUBLIC_TEXT_QUERIES) {
+    for (const r of await run(sql)) if (typeof r['v'] === 'string') publicTexts.push(r['v']);
+  }
+  return deriveFacts({ rows, publicTexts, totals, ...opts });
+}
