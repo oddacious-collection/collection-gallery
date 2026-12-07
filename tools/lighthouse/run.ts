@@ -87,6 +87,67 @@ const pages: Array<[string, string | undefined]> = [
 const video = process.env['VIDEO_ITEM']?.trim();
 if (video) pages.push(['item with video', video.startsWith('/') ? video : `/${video}`]);
 
+/** An address as it may be shown: the site's own fixed files by path, anything else by kind. */
+function safeUrl(raw: unknown): string {
+  try {
+    const u = new URL(String(raw));
+    if (/^\/(favicon\.ico|robots\.txt|sitemap\.xml|_astro\/[\w.-]+)$/.test(u.pathname)) {
+      return u.pathname;
+    }
+    return u.pathname.startsWith('/media/') ? '[a media file]' : '[a page address]';
+  } catch {
+    return '[not an address]';
+  }
+}
+
+/**
+ * Where a page's time went, from the last run (numbers and kinds only):
+ * the main element's load split into its four parts, the page's own server
+ * time, render-blocking files, console errors and browser issues.
+ */
+function diagnose(lhr: Lhr): string[] {
+  const a = lhr.audits;
+  const out: string[] = [];
+  type Item = Record<string, unknown>;
+  const lists =
+    (a['lcp-breakdown-insight']?.details as { items?: Item[] } | undefined)?.items ?? [];
+  const parts = (lists.find((x) => x['type'] === 'table')?.['items'] as Item[] | undefined) ?? [];
+  if (parts.length > 0) {
+    const el =
+      lists.find((x) => x['type'] === 'node')?.['nodeLabel'] !== undefined ? 'main element' : 'LCP';
+    out.push(
+      `${el}: ` +
+        parts
+          .map((x) => `${String(x['label'])} ${Math.round(Number(x['duration']))} ms`)
+          .join(', '),
+    );
+  }
+  const srt = a['server-response-time']?.numericValue;
+  if (srt !== undefined) out.push(`page server response ${Math.round(srt)} ms`);
+  const blocking =
+    (a['render-blocking-insight']?.details as { items?: Item[] } | undefined)?.items ?? [];
+  if (blocking.length > 0) {
+    out.push(
+      'render-blocking: ' +
+        blocking
+          .map((x) => `${safeUrl(x['url'])} ${Math.round(Number(x['wastedMs'] ?? 0))} ms`)
+          .join(', '),
+    );
+  }
+  const errors = (a['errors-in-console']?.details as { items?: Item[] } | undefined)?.items ?? [];
+  for (const e of errors.slice(0, 5)) {
+    const where = safeUrl((e['sourceLocation'] as Item | undefined)?.['url']);
+    const text = String(e['description'] ?? '')
+      .replace(/https?:\/\/\S+/g, '[address]')
+      .slice(0, 120);
+    out.push(`console (${String(e['source'])}, ${where}): ${text}`);
+  }
+  const issues = (a['inspector-issues']?.details as { items?: Item[] } | undefined)?.items ?? [];
+  if (issues.length > 0)
+    out.push(`browser issues: ${issues.map((x) => String(x['issueType'])).join(', ')}`);
+  return out;
+}
+
 // ---- run
 /**
  * One Lighthouse run in a fresh browser (a browser reused between pages once
@@ -137,6 +198,7 @@ const notes: string[] = [];
     const runs: Array<Record<string, number>> = [];
     let scores: Record<string, number> = {};
     let failing: string[] = [];
+    let why: string[] = [];
     let error = '';
     for (let i = 0; i < RUNS; i++) {
       const lhr = await audit(`${origin}${path}`);
@@ -176,6 +238,7 @@ const notes: string[] = [];
             !['performance'].includes(x.id),
         )
         .map((x) => x.id);
+      why = diagnose(lhr);
     }
     if (runs.length === 0) {
       failures.push(`${label}: Lighthouse could not measure it (${error})`);
@@ -192,6 +255,7 @@ const notes: string[] = [];
         `${scores['accessibility']} | ${scores['best-practices']} | ${scores['seo']} | ${ok ? 'pass' : 'FAIL'} |`,
     );
     if (failing.length > 0) notes.push(`- ${label}: audits not passed: ${failing.join(', ')}`);
+    for (const w of why) notes.push(`  - ${w}`);
   }
 }
 
