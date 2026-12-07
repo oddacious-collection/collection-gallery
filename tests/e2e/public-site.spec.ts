@@ -288,6 +288,25 @@ test.describe('item page and feed (PUB-04, PUB-05)', () => {
     await expect(article.locator('[data-count]')).toHaveText('1 / 2');
   });
 
+  test('keyboard: the carousel never drops focus when an arrow goes away (M7 a11y pass)', async ({
+    page,
+  }) => {
+    await page.goto(`${PUBLIC}/item/seymchan-pallasite-slice`);
+    const article = page.locator('article[data-item]').first();
+    // By selector: a hidden arrow leaves the accessibility tree.
+    const next = article.locator('[data-next]');
+    const prev = article.locator('[data-prev]');
+    await next.focus();
+    await page.keyboard.press('Enter');
+    await expect(article.locator('[data-count]')).toHaveText('2 / 2');
+    // "Next" is gone at the last photo; the focus is on "Previous", not lost.
+    await expect(next).toBeDisabled();
+    await expect(prev).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(article.locator('[data-count]')).toHaveText('1 / 2');
+    await expect(next).toBeFocused();
+  });
+
   test('from a list: next item loads, the URL follows, Back returns to the list', async ({
     page,
   }) => {
@@ -642,4 +661,40 @@ test.describe('browsing lists (owner feedback 2026-11-24)', () => {
     await expect(tree).toContainText('Books');
     await expect(page.locator('main')).not.toContainText('SENTINEL');
   });
+});
+
+test.describe('reflow at 400 % zoom (WCAG 1.4.10; M7 step 8)', () => {
+  // 1280 CSS px at 400 % zoom leaves 320 px: nothing may need sideways scrolling.
+  test.use({ viewport: { width: 320, height: 640 } });
+  for (const path of [
+    '/',
+    '/collections',
+    '/items',
+    '/items?view=grid',
+    '/items?view=list',
+    '/items?view=masonry',
+    '/category/meteorites',
+    '/item/seymchan-pallasite-slice',
+    '/search?q=iron',
+    '/slideshow',
+    '/contact',
+    '/about',
+    '/privacy',
+    '/using-photos',
+    '/no-such-page',
+  ]) {
+    test(`${path} fits 320 px without sideways scrolling`, async ({ page }) => {
+      await page.goto(`${PUBLIC}${path}`);
+      const overflow = await page.evaluate(() => {
+        const width = document.documentElement.clientWidth;
+        const wide = [...document.querySelectorAll<HTMLElement>('body *')]
+          .filter((el) => el.getBoundingClientRect().right > width + 1)
+          // Carousels scroll sideways by design, inside their own box.
+          .filter((el) => !el.closest('.slides'))
+          .map((el) => `${el.tagName.toLowerCase()}.${el.className}`.slice(0, 60));
+        return { scroll: document.documentElement.scrollWidth - width, wide: wide.slice(0, 5) };
+      });
+      expect(overflow).toEqual({ scroll: 0, wide: [] });
+    });
+  }
 });

@@ -16,6 +16,7 @@ import {
   storePage,
   type EdgeCache,
 } from '../src/public/index.ts';
+import { cachedFile, storeFile } from '../src/public/edge-cache.ts';
 import { PUBLIC_ORIGIN, publicEnv } from './helpers.ts';
 
 const MEDIA_ORIGIN = 'https://media.example.test';
@@ -62,6 +63,9 @@ describe('media on its own host (M7 step 4)', () => {
       `${MEDIA_ORIGIN}/`,
       `${MEDIA_ORIGIN}/item/x`,
       `${MEDIA_ORIGIN}/robots.txt`,
+      // Only /media/<key>: nothing deeper, nothing shorter (M7 review).
+      `${MEDIA_ORIGIN}/media/`,
+      `${MEDIA_ORIGIN}/media/a/b`,
       `${PUBLIC_ORIGIN}/media/abc`,
     ]) {
       const res = await call(app, url);
@@ -227,5 +231,37 @@ describe('edge caching of pages (M7 step 5)', () => {
       new Response('stranger', { headers: { 'cache-control': 'max-age=60' } }),
     );
     expect(await cachedPage(edge, req)).toBeNull();
+  });
+});
+
+describe('edge caching of media files (M7 review)', () => {
+  const body = (text: string) => new Response(text).body as ReadableStream;
+  const fileHeaders = () => new Headers({ 'content-type': 'image/webp', 'content-length': '2' });
+
+  it('keys a file on its host and path: an added query is the same file, not a new copy', async () => {
+    const cache = await freshCache();
+    const pending: Promise<unknown>[] = [];
+    const edge: EdgeCache = { cache, ttl: 60, waitUntil: (p) => pending.push(p) };
+    storeFile(edge, new Request(`${MEDIA_ORIGIN}/media/k1?bust=1`), body('v1'), fileHeaders());
+    await Promise.all(pending);
+    for (const q of ['', '?bust=1', '?bust=2']) {
+      const hit = await cachedFile(edge, new Request(`${MEDIA_ORIGIN}/media/k1${q}`));
+      expect(await hit?.text(), q).toBe('v1');
+    }
+  });
+
+  it('stores one copy of a file at a time per instance', async () => {
+    const cache = await freshCache();
+    const pending: Promise<unknown>[] = [];
+    const edge: EdgeCache = { cache, ttl: 60, waitUntil: (p) => pending.push(p) };
+    const put = vi.spyOn(cache, 'put');
+    storeFile(edge, new Request(`${MEDIA_ORIGIN}/media/k2`), body('v1'), fileHeaders());
+    storeFile(edge, new Request(`${MEDIA_ORIGIN}/media/k2?x=1`), body('v2'), fileHeaders());
+    await Promise.all(pending);
+    expect(put).toHaveBeenCalledOnce();
+    // Once the first is stored, the file may be stored again (a later miss).
+    storeFile(edge, new Request(`${MEDIA_ORIGIN}/media/k2`), body('v3'), fileHeaders());
+    await Promise.all(pending);
+    expect(put).toHaveBeenCalledTimes(2);
   });
 });

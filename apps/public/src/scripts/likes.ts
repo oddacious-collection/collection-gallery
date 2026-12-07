@@ -52,9 +52,13 @@ export function initLikes(root: Element | Document = document): void {
       void check(button, slug).then((s) => {
         if (s) state = s;
       });
+      // Busy is aria-disabled, not disabled: disabling the focused button
+      // would drop keyboard focus to the top of the page (M7 keyboard pass).
+      let busy = false;
       button.addEventListener('click', async () => {
-        if (state.liked || button.disabled) return;
-        button.disabled = true;
+        if (state.liked || busy) return;
+        busy = true;
+        button.setAttribute('aria-disabled', 'true');
         say(button, '');
         try {
           const res = await fetch('/like', {
@@ -72,7 +76,8 @@ export function initLikes(root: Element | Document = document): void {
         } catch {
           say(button, "That didn't work. Please try again later.");
         } finally {
-          button.disabled = false;
+          busy = false;
+          button.removeAttribute('aria-disabled');
         }
       });
     });

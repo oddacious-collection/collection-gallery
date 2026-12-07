@@ -56,22 +56,26 @@ if (!local && process.env['PRODUCTION_LAUNCHED'] !== 'true') {
   headers = { 'CF-Access-Client-Id': id, 'CF-Access-Client-Secret': secret };
 }
 
-async function html(path: string): Promise<string> {
+/** A page's HTML; errors name the page type (`label`), never the address. */
+async function html(path: string, label: string): Promise<string> {
   const res = await fetch(`${origin}${path}`, { headers, redirect: 'manual' });
-  if (res.status !== 200) throw new Error(`${path.split('?')[0]} answered ${res.status}`);
+  if (res.status !== 200) throw new Error(`${label} answered ${res.status}`);
   return res.text();
 }
 const firstLink = (page: string, prefix: string) =>
   new RegExp(`href="(${prefix}[a-z0-9-]+)"`).exec(page)?.[1];
 
 // ---- the pages: found from the site itself, so no address is written down
-const home = await html('/');
+const home = await html('/', 'home');
 const category =
-  firstLink(home, '/category/') ?? firstLink(await html('/collections'), '/category/');
-const items = await html('/items');
+  firstLink(home, '/category/') ??
+  firstLink(await html('/collections', 'collections'), '/category/');
+const items = await html('/items', 'all items');
 const item = firstLink(items, '/item/');
 // A search that finds something: a word from that item's title.
-const title = item ? (/<h1[^>]*>([^<]+)</.exec(await html(item))?.[1] ?? '') : '';
+const title = item
+  ? (/<h1[^>]*>([^<]+)</.exec(await html(item, 'item with photos'))?.[1] ?? '')
+  : '';
 const word = title.split(/[^A-Za-z]+/).find((w) => w.length >= 4) ?? 'collection';
 
 const pages: Array<[string, string | undefined]> = [
@@ -102,16 +106,21 @@ try {
     let scores: Record<string, number> = {};
     let failing: string[] = [];
     for (let i = 0; i < RUNS; i++) {
+      // Lighthouse's own errors can quote the address: report the type only.
       const result = await lighthouse(
         `${origin}${path}`,
-        { port: chrome.port, logLevel: 'error', output: 'json', extraHeaders: headers },
+        { port: chrome.port, logLevel: 'silent', output: 'json', extraHeaders: headers },
         {
           extends: 'lighthouse:default',
           settings: {
             onlyCategories: ['performance', 'accessibility', 'best-practices', 'seo'],
           },
         },
-      );
+      ).catch((err: unknown) => {
+        throw new Error(
+          `${label}: Lighthouse failed (${err instanceof Error ? err.name : 'error'})`,
+        );
+      });
       const lhr = result?.lhr;
       if (!lhr) throw new Error(`${label}: Lighthouse returned nothing`);
       if (lhr.runtimeError) throw new Error(`${label}: ${lhr.runtimeError.code}`);

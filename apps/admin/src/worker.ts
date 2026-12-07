@@ -12,6 +12,7 @@ import { handle } from '@astrojs/cloudflare/handler';
 import {
   AdminConfigSchema,
   alertSender,
+  checkLogSize,
   cleanupStaleUploads,
   createAdminPipeline,
   purgeRequestLog,
@@ -64,6 +65,8 @@ const DAILY: Array<[string, (env: Env) => Promise<unknown>]> = [
   ['request_log', (env) => purgeRequestLog(env.SECLOG)],
   // The security log's findings not yet emailed, in one email (M7 step 2).
   ['security_digest', (env) => sendDigest(env.SECLOG, alerts(env))],
+  // A warning before the log's database gets near D1's 10 GB (M7 review).
+  ['security_log_size', (env) => checkLogSize(env.SECLOG, alerts(env))],
   // Contact messages 180 days after their last activity, unless linked to a grant (CON-06).
   ['messages', (env) => purgeOldMessages(env.DB)],
   ['trash', (env) => purgeExpiredTrash(env.DB, env)],

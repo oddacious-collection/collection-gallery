@@ -49,8 +49,17 @@ function initCarousel(root: HTMLElement): void {
       const kind = (slides.children[i] as HTMLElement | undefined)?.dataset['kind'] ?? 'photo';
       ask.textContent = `Ask to use this ${kind}`;
     }
-    if (prev) prev.disabled = i <= 0;
-    if (next) next.disabled = i >= count - 1;
+    // The arrow that can't move goes away. If it has the keyboard focus, the
+    // focus moves to the other arrow first: a disabled button drops it to the
+    // top of the page (found in the M7 keyboard pass).
+    const atStart = i <= 0;
+    const atEnd = i >= count - 1;
+    const hadNext = next !== null && document.activeElement === next;
+    const hadPrev = prev !== null && document.activeElement === prev;
+    if (prev) prev.disabled = atStart;
+    if (next) next.disabled = atEnd;
+    if (hadNext && atEnd && !atStart) prev?.focus();
+    if (hadPrev && atStart && !atEnd) next?.focus();
   };
   carousels.set(root, (delta) => go(index() + delta));
   if (count < 2) return;

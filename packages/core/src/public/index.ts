@@ -283,6 +283,22 @@ export function createPublicPipeline<Env extends object>(
         ),
       );
     }
+    // Any other hostname (one attached by mistake later, say) gets a plain
+    // 404 rather than the whole site without the www and media rules (M7
+    // review: fail closed). Local runs use whatever host they're given.
+    if (
+      config.ENVIRONMENT !== 'local' &&
+      url.origin !== config.PUBLIC_ORIGIN &&
+      url.origin !== config.MEDIA_ORIGIN
+    ) {
+      return finish(
+        withSecurityHeaders(errorResponse(404), {
+          host: 'public',
+          environment: config.ENVIRONMENT,
+        }),
+        'host',
+      );
+    }
     // Media on its own host (M7 step 4, D-66 (7)); the dev server serves one
     // host, as staging does (D-25).
     const mediaOrigin = devServer ? undefined : config.MEDIA_ORIGIN;
@@ -308,7 +324,10 @@ export function createPublicPipeline<Env extends object>(
     // Once media has its own host, it serves files only, and the public
     // host serves none (ABU-03): the same 404 as a file that isn't public.
     const media = path.startsWith('/media/');
-    const wrongHost = onMediaHost ? !media : mediaOrigin !== undefined && media;
+    // The media host answers `/media/<key>` and nothing deeper or shorter
+    // (M7 review: `/media/a/b` reached the site's own 404 page there).
+    const mediaFile = /^\/media\/[^/]+$/.test(path);
+    const wrongHost = onMediaHost ? !mediaFile : mediaOrigin !== undefined && media;
     // Pages from the edge cache (M7 step 5; media files: media.ts).
     const edge =
       !wrongHost && !media && pageCacheable(path)

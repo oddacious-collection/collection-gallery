@@ -197,16 +197,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
       # D-111/D-112: the staging leak crawl and the ZAP baseline run only when
-      # this (squash-merged) commit touches what the public site reads or
-      # shows; they also run weekly (ZAP) and at each milestone's end.
+      # this push touches what the public site reads or shows; they also run
+      # weekly (ZAP) and at each milestone's end. Every commit of the push
+      # counts, not only the last (M7 review); if the push's starting point
+      # isn't known, they run.
       - name: Does this change touch the public site?
         id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
+          if ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            echo "public=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
           # Admin-only and mail code in core can't change what the public sees.
-          if git diff --name-only HEAD^ HEAD \
+          if git diff --name-only "${BEFORE}" HEAD \
             | grep -Ev '^packages/core/src/(admin|mail)/' \
             | grep -Eq '^(apps/public/|packages/core/|tests/leak/|scripts/leak-)'; then
             echo "public=true" >> "${GITHUB_OUTPUT}"
