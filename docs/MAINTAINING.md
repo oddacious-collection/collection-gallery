@@ -37,6 +37,8 @@ Run from the repo root (Node 26, `npm ci` first).
 
 **Normally (CI):** a pull request runs every check; merging to `main` builds for staging, applies migrations, deploys, runs the smoke test, the staging leak crawl and a ZAP baseline. Account-identifying values are GitHub `staging` environment secrets (D-37).
 
+**Production (CI, after your approval, D-136):** each merge's run then waits at **Deploy to production**. A run waiting for you holds up nothing: the next merge's checks and staging deploy start at once. One production deploy runs at a time, and each first checks that its commit is still the newest one on `main` that ships. So if several merges are waiting, approve any one: an older one ends in a few seconds with "Not deployed … main has a newer commit" (green, nothing changed), and the newest asks for your approval next and deploys everything. Approving the newest one first saves a click when GitHub lets you.
+
 **While GitHub is unavailable (D-76):** deploy from the owner's computer with the same gates:
 
 1. lint, typecheck, unit tests, a local build, `db:migrate:local`, `db:seed:local`, `leak:local`, e2e;
