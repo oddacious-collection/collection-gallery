@@ -137,6 +137,8 @@ try {
   console.log("This crawl's own address could not be looked up.");
 }
 
+const minutes = (ms: number) => `${(ms / 60_000).toFixed(1)} min`;
+
 let failures = 0;
 if (!(await selfCheck())) failures++;
 
@@ -162,6 +164,7 @@ for (const c of checked) {
 }
 
 // ------------------------------------------------------------ 3. Crawl
+const crawlStarted = Date.now();
 const result = await crawl({
   ...common,
   forbidden: facts.forbidden,
@@ -188,7 +191,8 @@ console.log(
     `${facts.searches.length} hidden-title searches: ` +
     (result.failures.length === 0 ? 'no leaks.' : `${result.failures.length} FAILURES.`),
 );
-console.log(`  ${pacingReport()}.`);
+// D-138: before the speed-up, 18-22 minutes on the real collection.
+console.log(`  ${pacingReport()}; the crawl took ${minutes(Date.now() - crawlStarted)}.`);
 
 if (explain && result.failures.length > 0) {
   // Local only: which private value each failing label stands for.

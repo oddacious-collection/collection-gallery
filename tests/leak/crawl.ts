@@ -26,6 +26,7 @@ import {
   VISITOR_LIMITS,
   nextAllowedAt,
 } from '../../packages/core/src/visitor-limit.ts';
+import { markerMatcher } from './match.ts';
 
 /**
  * The crawler's own searches and shuffles, per action, for the whole
@@ -109,7 +110,10 @@ export interface CrawlOptions {
    */
   shuffles?: boolean;
   maxRequests?: number;
-  /** Requests in flight at once (default 3: more made staging's D1 queue up). */
+  /**
+   * Requests in flight at once, searches and shuffles not counted. Default:
+   * 3 for a local Worker, `REMOTE_CONCURRENCY` for staging and production.
+   */
   concurrency?: number;
   log?: (line: string) => void;
 }
@@ -125,6 +129,16 @@ export interface CrawlResult {
 const MIN_OPAQUE_MARKER = 8;
 
 const TEXT_TYPES = /^(text\/|application\/(json|xml|javascript)|image\/svg)/;
+/**
+ * Requests in flight for the staging and production crawls (D-138; a local
+ * Worker keeps 3, all one process on the CI machine). Mostly
+ * the time is the round trip to Cloudflare and D1, not the site's work, so
+ * twice the old 3 roughly halves it. The site has no per-visitor limit on
+ * pages and files (only searches, shuffles and likes, which are paced), and
+ * past the security log's allowance requests are summarised, not refused.
+ */
+export const REMOTE_CONCURRENCY = 6;
+
 /** A request taking longer than this is retried once, then reported. */
 const REQUEST_TIMEOUT_MS = 45_000;
 
@@ -167,14 +181,16 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
   const urlOf = (path: string) => new URL(path, path.startsWith('/media/') ? mediaBase : base);
   const log = opts.log ?? (() => {});
   const max = opts.maxRequests ?? 3000;
-  const limit = Math.max(1, opts.concurrency ?? 3);
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
+  const limit = Math.max(1, opts.concurrency ?? (local ? 3 : REMOTE_CONCURRENCY));
   const failures: string[] = [];
   const seen = new Set<string>();
   const queue: string[] = [];
   let requests = 0;
   let pages = 0;
   let files = 0;
-  const needles = opts.forbidden.map((f) => ({ ...f, lower: f.value.toLowerCase() }));
+  const needles = opts.forbidden;
+  const matches = markerMatcher(needles);
 
   const fail = (msg: string) => {
     failures.push(msg);
@@ -291,18 +307,19 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
    * 3-letter currency) are only looked for in page text: photo bytes and
    * header tokens are random enough to contain them by chance.
    *
-   * The text is lowercased once, not once per marker: with ~7,000 markers
-   * and a video of several MB, lowercasing per marker blocked the process
-   * for minutes, so the requests in flight looked stalled (2026-12-02).
+   * The text is lowercased once, not once per marker (2026-12-02), and
+   * walked once for all markers (`match.ts`, D-138): with ~12,500 markers,
+   * one `includes` per marker took ~100 ms per 50 KB page on the thread
+   * that also serves the requests in flight.
    */
-  const found = (text: string, opaque = false, code = false) => {
-    const lower = text.toLowerCase();
-    return needles.filter((n) => {
-      if (opaque && n.value.length < MIN_OPAQUE_MARKER) return false;
-      if (code && n.words) return false;
-      return n.caseSensitive ? text.includes(n.value) : lower.includes(n.lower);
-    });
-  };
+  const found = (text: string, opaque = false, code = false) =>
+    matches(text)
+      .map((i) => needles[i] as Forbidden)
+      .filter((n) => {
+        if (opaque && n.value.length < MIN_OPAQUE_MARKER) return false;
+        if (code && n.words) return false;
+        return true;
+      });
 
   /**
    * The visitor's own search words are shown back to them (the search box,
@@ -404,25 +421,40 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     }
   }
 
-  /** Fetches queued paths, a few at a time, until the queue stays empty. */
+  /**
+   * Fetches queued paths, a few at a time, until the queue stays empty.
+   * Searches and shuffles leave the queue at once and wait for their turn
+   * (`pace`) without holding one of the `limit` places, so the rest of the
+   * crawl goes on meanwhile (D-138: their waits, about 5 minutes on
+   * production, used to hold every place).
+   */
   const drain = async (visit: (path: string) => Promise<void>) => {
     let active = 0;
+    let paced = 0;
     await new Promise<void>((resolve, reject) => {
+      const start = (path: string, isPaced: boolean) => {
+        if (isPaced) paced++;
+        else active++;
+        visit(path)
+          .catch((err: unknown) =>
+            fail(`${show(path, 80)}: ${err instanceof Error ? err.message : 'error'}`),
+          )
+          .finally(() => {
+            if (isPaced) paced--;
+            else active--;
+            pump();
+          })
+          .catch(reject);
+      };
       const pump = () => {
-        while (active < limit && queue.length > 0 && requests < max) {
-          const path = queue.shift() as string;
-          active++;
-          visit(path)
-            .catch((err: unknown) =>
-              fail(`${show(path, 80)}: ${err instanceof Error ? err.message : 'error'}`),
-            )
-            .finally(() => {
-              active--;
-              pump();
-            })
-            .catch(reject);
+        while (queue.length > 0 && requests < max) {
+          const path = queue[0] as string;
+          const isPaced = limitedAction(path) !== null;
+          if (!isPaced && active >= limit) break;
+          queue.shift();
+          start(path, isPaced);
         }
-        if (active === 0 && (queue.length === 0 || requests >= max)) resolve();
+        if (active === 0 && paced === 0 && (queue.length === 0 || requests >= max)) resolve();
       };
       pump();
     });
