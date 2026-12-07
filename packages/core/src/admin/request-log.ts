@@ -468,16 +468,19 @@ async function hourCounts(db: D1Database, since: string, until: string): Promise
 }
 
 /**
- * Emails the owner at once about attack paths answered (one email a run,
- * whatever the number); marks them emailed only if it went, else the daily
- * digest carries them.
+ * Emails the owner at once about attack paths answered and not yet emailed
+ * (one email a run, whatever the number); marks them emailed only if it
+ * went, so a failed email is tried again the next hour (and the daily digest
+ * carries it too).
  */
-async function alertAnswered(
-  db: D1Database,
-  found: NewFinding[],
-  alert: AlertSender,
-  now: Date,
-): Promise<void> {
+async function alertAnswered(db: D1Database, alert: AlertSender, now: Date): Promise<void> {
+  const { results: found } = await db
+    .prepare(
+      `SELECT kind, dedupe_key AS dedupeKey, country, asn, since, detail
+       FROM log_findings WHERE kind = 'probe_answered' AND notified_at IS NULL
+       ORDER BY at LIMIT 100`,
+    )
+    .all<Pick<Finding, 'kind' | 'dedupeKey' | 'country' | 'asn' | 'since' | 'detail'>>();
   if (found.length === 0) return;
   const lines = [
     found.length === 1
@@ -511,7 +514,8 @@ async function alertAnswered(
  * Detections (b)–(e) for the last few complete hours. Returns how many new
  * findings were made. `content` is the content database (security events and
  * contact messages, for (e)). With `alert`, an attack path answered is
- * emailed at once; without, it waits for the digest.
+ * emailed at once (or retried, if an earlier email failed); without, it
+ * waits for the digest.
  */
 export async function runDetections(
   seclog: D1Database,
@@ -520,11 +524,8 @@ export async function runDetections(
   alert?: AlertSender,
 ): Promise<number> {
   let made = 0;
-  const answered: NewFinding[] = [];
-  const add = async (f: NewFinding): Promise<boolean> => {
-    const isNew = await addFinding(seclog, f, now);
-    if (isNew) made++;
-    return isNew;
+  const add = async (f: NewFinding): Promise<void> => {
+    if (await addFinding(seclog, f, now)) made++;
   };
   for (const { since, until } of recentHours(now)) {
     for (const v of await hourCounts(seclog, since, until)) {
@@ -539,7 +540,7 @@ export async function runDetections(
       const key = `${v.visitor}|${since}`;
       if (v.answered > 0) {
         const others = v.answered_paths - 1;
-        const f: NewFinding = {
+        await add({
           ...who,
           kind: 'probe_answered',
           dedupeKey: key,
@@ -548,8 +549,7 @@ export async function runDetections(
             `${oneLine(v.sample_answered ?? '', 160)}` +
             (others > 0 ? ` and ${others} other attack path${others === 1 ? '' : 's'}` : '') +
             ` answered (${v.answered} request${v.answered === 1 ? '' : 's'} in an hour)`,
-        };
-        if (await add(f)) answered.push(f);
+        });
       }
       if (v.media_files >= DETECTION_LIMITS.mediaFiles) {
         await add({
@@ -629,7 +629,7 @@ export async function runDetections(
       detail: `${stored} contact messages stored today; at ${DAILY_STORE} the form takes no more until tomorrow`,
     });
   }
-  if (alert) await alertAnswered(seclog, answered, alert, now);
+  if (alert) await alertAnswered(seclog, alert, now);
   return made;
 }
 

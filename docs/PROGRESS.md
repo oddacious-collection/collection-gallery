@@ -44,7 +44,7 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 
 **Cost:** none; slightly fewer rows written. No new binding, migration or secret.
 
-**Checks:** lint, typecheck, unit tests (13 new or rewritten: a 404 burst, attack-path 404s and refusals, the pipeline marking, a refusing rule kept, the admin never marked, an attack path answered 200 and 304 past the allowance and its email, a failed email left for the digest, many at once in one email, verified crawlers, a route guard over every public page file, the hourly query's parameter count, old findings and summary rows in plain words). No leak suite (D-111: what the log keeps, not what the public site shows); the production deploy runs the leak crawl anyway.
+**Checks:** lint, typecheck, unit tests (13 new or rewritten: a 404 burst, attack-path 404s and refusals, the pipeline marking, a refusing rule kept, the admin never marked, an attack path answered 200 and 304 past the allowance and its email, a failed email retried the next hour or sent with the digest, many at once in one email, verified crawlers, a route guard over every public page file, the hourly query's parameter count, old findings and summary rows in plain words). No leak suite (D-111: what the log keeps, not what the public site shows); the production deploy runs the leak crawl anyway.
 
 ### Category restructure in production (2026-12-06/07, data only; D-133)
 

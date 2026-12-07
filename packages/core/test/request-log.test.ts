@@ -746,12 +746,19 @@ describe('an attack path answered (D-135)', () => {
     expect(alert).toHaveBeenCalledOnce();
   });
 
-  it('a failed email leaves it for the digest', async () => {
+  it('a failed email is tried again the next hour, and the digest carries it meanwhile', async () => {
     await logRequest(bindings(), visit('/.aws/credentials'), { worker: 'public', status: 200 }, at);
     const failing = vi.fn<AlertSender>(async () => false);
     await runDetections(db(), env.DB, now, failing);
     expect(failing).toHaveBeenCalledOnce();
     const alert = vi.fn<AlertSender>(async () => true);
+    expect(await runDetections(db(), env.DB, new Date(now.getTime() + 3_600_000), alert)).toBe(0);
+    expect(alert).toHaveBeenCalledOnce();
+    expect(alert.mock.calls[0]?.[0]).toBe('Attack path answered');
+    expect(await sendDigest(db(), alert, now)).toBe(0);
+
+    // Or, if the next hour's email failed too, the digest.
+    await db().prepare('UPDATE log_findings SET notified_at = NULL').run();
     expect(await sendDigest(db(), alert, now)).toBe(1);
   });
 
