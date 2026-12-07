@@ -14,4 +14,6 @@ DELETE FROM items WHERE id LIKE '01SENT%';
 DELETE FROM tags WHERE id LIKE '01SENT%';
 DELETE FROM field_definitions WHERE id LIKE '01SENT%';
 DELETE FROM category_closure WHERE ancestor_id LIKE '01SENT%';
+-- Subcategories first: their parent link refuses deleting the parent.
+DELETE FROM categories WHERE id LIKE '01SENT%' AND parent_id IS NOT NULL;
 DELETE FROM categories WHERE id LIKE '01SENT%';
