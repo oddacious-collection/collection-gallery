@@ -308,8 +308,10 @@ test.describe('search words in item, feed and slideshow addresses (R-14)', () =>
       const res = await request.get(`${PUBLIC}${path}`);
       expect(res.status(), path).toBe(200);
     }
-    const item = await (await request.get(`${PUBLIC}/item/gibeon-iron-meteorite?q=iron`)).text();
-    expect(item).toContain('href="/search?q=iron"'); // still in its search
+    const inSearch = await request.get(`${PUBLIC}/item/gibeon-iron-meteorite?q=iron`);
+    expect(await inSearch.text()).toContain('href="/search?q=iron"'); // still in its search
+    // Only a refused one says no-store (the leak crawler tells them apart by it).
+    expect(inSearch.headers()['cache-control'] ?? '').not.toContain('no-store');
 
     // New words in item addresses are new searches: they count, and once
     // over the limit the item is still shown, outside any search.

@@ -14,7 +14,7 @@
  * Searches (R-14): the object also keeps the keys (hashes, never the words)
  * of the searches this visitor ran in the last 5 minutes, so browsing one
  * search's results counts once. Written only with a heavy visitor's state,
- * or once a visitor has 10 different searches in 5 minutes.
+ * or (each new one) once a visitor has 10 different searches in 5 minutes.
  *
  * One visitor being limited never limits anyone else.
  */
@@ -90,7 +90,10 @@ export class VisitorLimiter extends DurableObject<Env> {
       const next = noteRecentSearch(state, key, now);
       this.states.search = next;
       const many = Object.keys(next.recent ?? {}).length >= RECENT_SEARCH_KEEP_FROM;
-      if (many && now - this.lastWrite >= WRITE_EVERY_MS) await this.save(now);
+      // Each new one, unthrottled: the crawler paces by what it knows the
+      // Worker remembers (tests/leak/crawl.ts), so a key must not be lost
+      // when an idle object leaves memory between two writes.
+      if (many) await this.save(now);
     }
     return answer;
   }

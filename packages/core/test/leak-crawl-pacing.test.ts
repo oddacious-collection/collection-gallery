@@ -1,15 +1,25 @@
 /**
  * The leak crawler paces every request the Worker may count against a
  * per-visitor limit (D-105), so it is never refused. Since R-14, search
- * words in item, feed and slideshow addresses count as searches too.
+ * words in item, feed and slideshow addresses count as a search unless the
+ * Worker remembers that search; the crawler mirrors that, erring towards
+ * pacing.
  */
 import { describe, expect, it } from 'vitest';
-import { limitedActionOf } from '../../../tests/leak/crawl.ts';
+import {
+  TRUST_SEARCH_MS,
+  limitedActionOf,
+  noteSearchRun,
+  searchKeyOf,
+} from '../../../tests/leak/crawl.ts';
+import { SEARCH_MEMORY_SECONDS } from '../src/public/search-memory.ts';
+import { RECENT_SEARCH_MS } from '../src/visitor-limit.ts';
 
 const BASE = 'http://localhost:4321';
+const MIN = 60_000;
 
 describe('crawler pacing (D-105, R-14)', () => {
-  it('paces Surprise me and every page that runs a search from its address', () => {
+  it('paces Surprise me and search pages; search words elsewhere unless the search is remembered', () => {
     expect(limitedActionOf('/shuffle', BASE)).toBe('shuffle');
     expect(limitedActionOf('/shuffle/leaktest?q=iron&n=3', BASE)).toBe('shuffle');
     for (const path of [
@@ -42,5 +52,60 @@ describe('crawler pacing (D-105, R-14)', () => {
     ]) {
       expect(limitedActionOf(path, BASE), path).toBeNull();
     }
+  });
+
+  it('a search is one key across its pages, views and items; anything else is another', () => {
+    const key = searchKeyOf('/search?q=iron', BASE);
+    expect(key).not.toBeNull();
+    for (const same of [
+      '/search?q=iron&page=3',
+      '/search?q=iron%20&view=feed',
+      '/item/gibeon-iron-meteorite?q=iron',
+      '/item/seymchan-pallasite-slice?q=iron&shuffle=abcd1234&n=4',
+      '/feed?q=iron&offset=10&limit=5',
+      '/slideshow?q=iron&i=7',
+    ]) {
+      expect(searchKeyOf(same, BASE), same).toBe(key);
+    }
+    for (const other of [
+      '/search?q=Iron', // the Worker treats these as one; the crawler errs towards pacing
+      '/search?q=iron&sort=title',
+      '/search?q=iron&tag=olivine',
+      '/item/a?q=iron&in=meteorites',
+      '/search?q=iron&in=meteorites', // the search page may ignore this in=
+    ]) {
+      expect(searchKeyOf(other, BASE), other).not.toBe(key);
+    }
+    expect(searchKeyOf('/search?q=iron&in=meteorites', BASE)).not.toBe(
+      searchKeyOf('/item/a?q=iron&in=meteorites', BASE),
+    );
+  });
+
+  it('trusts a run for a minute less than the Worker remembers, and never extends it', () => {
+    expect(SEARCH_MEMORY_SECONDS * 1000).toBe(RECENT_SEARCH_MS);
+    expect(TRUST_SEARCH_MS).toBe(RECENT_SEARCH_MS - MIN);
+    const runs = new Map<string, number>();
+    const key = searchKeyOf('/search?q=iron', BASE) ?? '';
+    const item = '/item/gibeon-iron-meteorite?q=iron';
+    const at = (now: number) => limitedActionOf(item, BASE, { at: runs, now });
+
+    expect(at(0)).toBe('search'); // never ran: paced
+    noteSearchRun(runs, key, 1_000);
+    expect(at(1_000)).toBeNull();
+    expect(at(1_000 + TRUST_SEARCH_MS - 1)).toBeNull();
+    expect(at(1_000 + TRUST_SEARCH_MS)).toBe('search');
+    expect(at(999)).toBe('search'); // clock oddities: paced
+    // The search page itself is always paced.
+    expect(limitedActionOf('/search?q=iron', BASE, { at: runs, now: 2_000 })).toBe('search');
+
+    // Answers inside the Worker's memory don't start a new one…
+    noteSearchRun(runs, key, 1_000 + 3 * MIN);
+    noteSearchRun(runs, key, 1_000 + RECENT_SEARCH_MS + 10_000);
+    expect(runs.get(key)).toBe(1_000);
+    expect(at(1_000 + 4.5 * MIN)).toBe('search');
+    // …once it has surely lapsed, the next answer is a new run.
+    noteSearchRun(runs, key, 1_000 + RECENT_SEARCH_MS + 30_000);
+    expect(runs.get(key)).toBe(1_000 + RECENT_SEARCH_MS + 30_000);
+    expect(at(1_000 + RECENT_SEARCH_MS + 31_000)).toBeNull();
   });
 });
