@@ -170,6 +170,7 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
+      actions: read # the scope step looks up main's last successful run
     outputs:
       public: ${{ steps.scope.outputs.public }}
     # The Cloudflare API token is NOT set job-wide: only the two steps that
@@ -199,22 +200,36 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       # D-111/D-112: the staging leak crawl and the ZAP baseline run only when
-      # this push touches what the public site reads or shows; they also run
-      # weekly (ZAP) and at each milestone's end. Every commit of the push
-      # counts, not only the last (M7 review); if the push's starting point
-      # isn't known, they run.
+      # something changed what the public site reads or shows since the last
+      # commit whose CI run on main succeeded (so a failed run's changes, or
+      # several commits in one push, are never skipped; M7 review). They
+      # also run weekly (ZAP) and at each milestone's end. If that commit
+      # can't be found, they run.
       - name: Does this change touch the public site?
         id: scope
         env:
-          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
-          set -euo pipefail
-          if ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+          set -uo pipefail
+          # The newest push to main whose staging deploy succeeded (docs-only
+          # runs succeed without deploying, D-127, so a run's success isn't enough).
+          base=""
+          for id in $(gh run list -R "${REPO}" --workflow ci.yml --branch main --event push \
+            --limit 30 --json databaseId --jq '.[].databaseId' 2>/dev/null); do
+            deployed="$(gh run view "${id}" -R "${REPO}" --json jobs,headSha \
+              --jq 'if any(.jobs[]; .name == "Deploy to staging" and .conclusion == "success")
+                    then .headSha else "" end' 2>/dev/null || true)"
+            if [ -n "${deployed}" ]; then base="${deployed}"; break; fi
+          done
+          if [ -z "${base}" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            echo "No earlier successful run found: treating this as a public change."
             echo "public=true" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
+          echo "Changes since ${base}:"
           # Admin-only and mail code in core can't change what the public sees.
-          if git diff --name-only "${BEFORE}" HEAD \
+          if git diff --name-only "${base}" HEAD \
             | grep -Ev '^packages/core/src/(admin|mail)/' \
             | grep -Eq '^(apps/public/|packages/core/|tests/leak/|scripts/leak-)'; then
             echo "public=true" >> "${GITHUB_OUTPUT}"
