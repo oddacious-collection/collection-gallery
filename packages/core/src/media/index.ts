@@ -62,10 +62,16 @@ export {
 export { verifyPart, type VerifyReason, type VerifyResult } from './verify.ts';
 export {
   Mp4Error,
+  VIDEO_DURATION_ALLOWANCE_S,
+  VIDEO_LONG_CLIP_LONG_EDGE,
+  VIDEO_LONG_CLIP_S,
+  VIDEO_LONG_CLIP_SHORT_EDGE,
   VIDEO_MAX_DURATION_S,
   VIDEO_MAX_LONG_EDGE,
   VIDEO_MAX_SHORT_EDGE,
+  isLongClip,
   verifyMp4Header,
+  videoOutputSize,
   type Mp4Info,
   type Mp4Reason,
 } from './mp4.ts';

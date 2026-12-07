@@ -6,6 +6,7 @@
 import { processPhoto, processPoster } from '../photos/process.ts';
 import { encodeWebp } from '../photos/webp.ts';
 import { convertVideo, openVideo, posterFrame } from '../video/process.ts';
+import { VIDEO_MAX_DURATION_S } from '@cg/core/media';
 
 const CSRF = { 'x-cg-request': '1' };
 const RETRIES = 4;
@@ -116,7 +117,8 @@ export async function sendPhoto(
 
 /**
  * One video into an item, whole (Instagram videos are at most 60 s; anything
- * over 120 s would keep its first 120 s, D-70); returns the new media's ID.
+ * longer than the limit keeps its first 5 minutes, D-70, D-NEW-C-1); returns
+ * the new media's ID.
  */
 export async function sendVideo(
   itemId: string,
@@ -126,8 +128,12 @@ export async function sendVideo(
   register: (cancel: () => Promise<void>) => void,
 ): Promise<{ mediaId: string; trimmed: boolean }> {
   const src = await openVideo(file);
-  const trimmed = src.durationS > 120;
-  const choices = { start: 0, end: Math.min(src.durationS, 120), removeAudio: false };
+  const trimmed = src.durationS > VIDEO_MAX_DURATION_S;
+  const choices = {
+    start: 0,
+    end: Math.min(src.durationS, VIDEO_MAX_DURATION_S),
+    removeAudio: false,
+  };
   const pct = (label: string) => (p: number) => say(`${label} ${Math.round(p * 100)}%`);
   const master = await convertVideo(
     src,
@@ -141,7 +147,7 @@ export async function sendVideo(
   });
   say('Making the poster');
   const posterTimeS = Math.min(1, choices.end / 2);
-  const frame = await posterFrame(src, posterTimeS);
+  const frame = await posterFrame(src, posterTimeS, choices.end);
   const posters = await processPoster(
     frame,
     pub.info.width,

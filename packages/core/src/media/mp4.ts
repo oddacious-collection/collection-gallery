@@ -26,9 +26,57 @@
  */
 import { FormatError } from './bytes.ts';
 
-export const VIDEO_MAX_DURATION_S = 120; // D-59
+/** The longest video: 5 minutes (D-59, amended by D-NEW-C-1). */
+export const VIDEO_MAX_DURATION_S = 300;
+/**
+ * Encoder rounding allowed past the limit: a clip trimmed to exactly the
+ * limit can end a few milliseconds later (sound comes in ~21 ms frames).
+ * The uploader and the server use the same allowance.
+ */
+export const VIDEO_DURATION_ALLOWANCE_S = 0.5;
 export const VIDEO_MAX_LONG_EDGE = 1920;
 export const VIDEO_MAX_SHORT_EDGE = 1080;
+/**
+ * Clips longer than this (after trimming) are made at 720p (D-NEW-C-1): the
+ * files must stay under the 100 MB cap (MED-03), so a long clip gets fewer
+ * bits a second, which look sharp at 720p and soft at 1080p.
+ */
+export const VIDEO_LONG_CLIP_S = 150;
+export const VIDEO_LONG_CLIP_LONG_EDGE = 1280;
+export const VIDEO_LONG_CLIP_SHORT_EDGE = 720;
+
+/**
+ * Whether a clip of `lengthS` seconds is made at 720p. Trim points are in
+ * tenths of a second, and an encoded file can run a few hundredths longer
+ * than its trim (sound and picture frames), so the line is drawn half way
+ * to the next tenth. A clip trimmed to exactly 2:30 and its stored master
+ * (which the watermark re-make starts from) then always get the same size.
+ */
+export function isLongClip(lengthS: number): boolean {
+  return lengthS > VIDEO_LONG_CLIP_S + 0.05;
+}
+
+function even(n: number): number {
+  return Math.max(2, Math.round(n / 2) * 2);
+}
+
+/**
+ * The size the uploader makes a video at, from its displayed size and its
+ * length in seconds: long side ≤1920 and short side ≤1080, or ≤1280 and ≤720
+ * for a clip longer than `VIDEO_LONG_CLIP_S`. The aspect ratio is kept, a
+ * smaller video is never enlarged, and both sides are even (H.264 needs it).
+ */
+export function videoOutputSize(
+  width: number,
+  height: number,
+  lengthS: number,
+): { width: number; height: number } {
+  const long = isLongClip(lengthS);
+  const maxLong = long ? VIDEO_LONG_CLIP_LONG_EDGE : VIDEO_MAX_LONG_EDGE;
+  const maxShort = long ? VIDEO_LONG_CLIP_SHORT_EDGE : VIDEO_MAX_SHORT_EDGE;
+  const scale = Math.min(1, maxLong / Math.max(width, height), maxShort / Math.min(width, height));
+  return { width: even(width * scale), height: even(height * scale) };
+}
 
 /** Containers we descend into, and how many bytes of fields precede their children. */
 const CONTAINERS: Record<string, number> = {
@@ -555,7 +603,7 @@ function sampleRanges(t: Track): Array<[number, number]> {
 export function verifyMp4Header(
   head: Uint8Array,
   fileSize: number,
-  maxDurationS: number = VIDEO_MAX_DURATION_S,
+  maxDurationS: number = VIDEO_MAX_DURATION_S + VIDEO_DURATION_ALLOWANCE_S,
 ): Mp4Info {
   if (head.length < 16) throw new Mp4Error('too_short');
   const r = new Reader(head);

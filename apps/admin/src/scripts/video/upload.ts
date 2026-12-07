@@ -12,6 +12,7 @@
  * The screen is kept awake while it works (D-63). Messages use textContent
  * only, and frames are shown as canvases (Trusted Types, no blob: media).
  */
+import { VIDEO_LONG_CLIP_S, VIDEO_MAX_DURATION_S, isLongClip } from '@cg/core/media';
 import { PHOTO_ERROR_TEXT, PhotoError, processPoster } from '../photos/process.ts';
 import { encodeWebp } from '../photos/webp.ts';
 import {
@@ -27,7 +28,7 @@ import {
 
 const CSRF = { 'x-cg-request': '1' };
 const RETRIES = 4;
-const MAX_LENGTH_S = 120;
+const MAX_LENGTH_S = VIDEO_MAX_DURATION_S;
 const POSTER_CHOICES = 6;
 
 class UploadError extends Error {
@@ -190,9 +191,11 @@ function init(root: HTMLElement): void {
     const length = end - start;
     const ok = length >= 0.5 && length <= MAX_LENGTH_S + 0.05;
     lengthNote.textContent = ok
-      ? `Length: ${clock(length)}`
+      ? isLongClip(length)
+        ? `Length: ${clock(length)}. Longer than ${clock(VIDEO_LONG_CLIP_S)}, so it will be made at 720p (sharper at this length than 1080p).`
+        : `Length: ${clock(length)}`
       : length > MAX_LENGTH_S
-        ? `Length: ${clock(length)}. Videos can be at most 2:00: move the start or the end.`
+        ? `Length: ${clock(length)}. Videos can be at most ${clock(MAX_LENGTH_S)}: move the start or the end.`
         : 'The end must be after the start.';
     lengthNote.className = ok ? 'hint' : 'hint error';
     go.disabled = !ok;
@@ -254,7 +257,7 @@ function init(root: HTMLElement): void {
       notePoster();
       say(
         s.durationS > MAX_LENGTH_S
-          ? 'Longer than 2 minutes: the first 2 minutes are selected.'
+          ? `Longer than ${clock(MAX_LENGTH_S)}: the first ${clock(MAX_LENGTH_S)} are selected.`
           : '',
       );
 
@@ -355,7 +358,7 @@ function init(root: HTMLElement): void {
         if (stopped) throw new VideoError('cancelled');
         cancel = null;
         progress('Making the poster', 0);
-        const frame = await posterFrame(s, posterTime);
+        const frame = await posterFrame(s, posterTime, pick.end - pick.start);
         const posterFiles = await processPoster(
           frame,
           pub.info.width,

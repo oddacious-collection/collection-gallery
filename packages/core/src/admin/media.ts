@@ -39,6 +39,7 @@ import {
   MAX_BYTES,
   Mp4Error,
   PlanError,
+  VIDEO_DURATION_ALLOWANCE_S,
   VIDEO_MAX_DURATION_S,
   VIDEO_MAX_LONG_EDGE,
   VIDEO_MAX_SHORT_EDGE,
@@ -1107,7 +1108,10 @@ const DURATION_TOLERANCE_S = 1;
 export const VideoBegin = z.strictObject({
   width: z.number().int().positive().max(VIDEO_MAX_LONG_EDGE),
   height: z.number().int().positive().max(VIDEO_MAX_LONG_EDGE),
-  durationS: z.number().positive().max(VIDEO_MAX_DURATION_S),
+  durationS: z
+    .number()
+    .positive()
+    .max(VIDEO_MAX_DURATION_S + VIDEO_DURATION_ALLOWANCE_S),
   hasAudio: z.boolean(),
   masterBytes: z.number().int().positive().max(VIDEO_MAX_BYTES),
   videoBytes: z.number().int().positive().max(VIDEO_MAX_BYTES),
