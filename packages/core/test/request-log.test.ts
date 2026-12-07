@@ -853,7 +853,7 @@ describe('the attack-path list', () => {
     const samples: Record<string, string> = {
       slug: 'a-real-item-2',
       n: '3',
-      key: '0123456789abcdefghjkmnpqrs',
+      key: 'm'.repeat(26),
       code: 'abc123',
     };
     const routes = files.map((f) => {
@@ -876,7 +876,7 @@ describe('the attack-path list', () => {
       '/search',
       '/embed/item/a-real-item-2',
       '/embed/category/meteorites',
-      '/media/0123456789abcdefghjkmnpqrs',
+      `/media/${'m'.repeat(26)}`,
       '/contact',
       '/about',
       '/privacy',
