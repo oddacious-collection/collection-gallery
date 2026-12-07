@@ -4,7 +4,7 @@ import { env } from 'cloudflare:workers';
 import { categoryCovers, listContextCards, listPublicCategories } from '@cg/core/public';
 import Base from '../layouts/Base.astro';
 import CardGrid from '../components/CardGrid.astro';
-import Photo from '../components/Photo.astro';
+import CategoryTiles from '../components/CategoryTiles.astro';
 import { siteInfo } from '../lib/site.ts';
 
 const RECENT = 12;
@@ -38,30 +38,7 @@ const description = `${site.owner}'s collection of collections.`;
   {top.length > 0 && (
     <section aria-labelledby="cats-h">
       <h2 id="cats-h">Collections</h2>
-      <ul class="card-grid">
-        {top.map((c) => {
-          const cover = covers.get(c.slug);
-          return (
-            <li class="card">
-              <a href={`/category/${encodeURIComponent(c.slug)}`}>
-                {cover ? (
-                  <Photo
-                    image={{ ...cover, alt: '' }}
-                    sizes="(min-width: 70rem) 16rem, (min-width: 40rem) 30vw, 50vw"
-                    class="card-img"
-                  />
-                ) : (
-                  <span class="card-img card-empty" aria-hidden="true" />
-                )}
-                <span class="card-title">{c.name}</span>
-                <span class="card-meta">
-                  {c.itemCount} item{c.itemCount === 1 ? '' : 's'}
-                </span>
-              </a>
-            </li>
-          );
-        })}
-      </ul>
+      <CategoryTiles categories={top} covers={covers} />
     </section>
   )}
 

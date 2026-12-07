@@ -1,0 +1,50 @@
+---
+/**
+ * Categories as photo tiles: cover, name and count (PUB-01 home; category
+ * pages' subcategories, discovery step 3). The covers come from
+ * `categoryCovers` (the newest public item with a photo under each), so a
+ * tile shows nothing a visitor couldn't reach by opening it. A category
+ * without a public photo gets a plain tile.
+ */
+import type { PublicCategory, PublicImage } from '@cg/core/public';
+import Photo from './Photo.astro';
+
+interface Props {
+  categories: PublicCategory[];
+  covers: Map<string, PublicImage>;
+  /** Appended to each tile's link (e.g. "?view=grid" to keep the view). */
+  suffix?: string;
+  /** Smaller tiles (subcategories). */
+  small?: boolean;
+}
+const { categories, covers, suffix = '', small = false } = Astro.props;
+---
+
+<ul class={small ? 'card-grid small' : 'card-grid'}>
+  {categories.map((c) => {
+    const cover = covers.get(c.slug);
+    return (
+      <li class="card">
+        <a href={`/category/${encodeURIComponent(c.slug)}${suffix}`}>
+          {cover ? (
+            <Photo
+              image={{ ...cover, alt: '' }}
+              sizes={
+                small
+                  ? '(min-width: 70rem) 13rem, (min-width: 40rem) 25vw, 50vw'
+                  : '(min-width: 70rem) 16rem, (min-width: 40rem) 30vw, 50vw'
+              }
+              class="card-img"
+            />
+          ) : (
+            <span class="card-img card-empty" aria-hidden="true" />
+          )}
+          <span class="card-title">{c.name}</span>
+          <span class="card-meta">
+            {c.itemCount} item{c.itemCount === 1 ? '' : 's'}
+          </span>
+        </a>
+      </li>
+    );
+  })}
+</ul>

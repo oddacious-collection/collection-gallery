@@ -146,6 +146,25 @@ h2 {
   border: 0;
 }
 
+/* "Skip to content" (WCAG 2.4.1): off screen until focused, then on top. */
+.skip-link {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 100;
+  padding: 0.5rem 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(calc(-100% - 1rem));
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
 /* ---------------------------------------------------------------- controls */
 
 button,
@@ -1654,6 +1673,11 @@ body.bare :focus-visible {
 
 .back-link .surprise {
   margin-left: 1rem;
+}
+
+/* "Something completely different" (discovery step 2), under each item. */
+.item-different {
+  margin: 1rem 0 0;
 }
 
 .spin {

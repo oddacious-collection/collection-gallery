@@ -138,7 +138,18 @@ export type ListContext = (
    * cycle that holds surprise number `n` (1-based).
    */
   shuffle?: { code: string; n: number };
+  /**
+   * "Something completely different" (discovery step 2): leave out items
+   * filed under any of these top-level categories (subcategories included).
+   * At most MAX_AWAY slugs. Shuffles only (scopeIds; ordinary lists ignore
+   * it, so it is no hidden list mode); an empty result falls back to the
+   * same scope without it, so the button always lands somewhere.
+   */
+  away?: string[];
 };
+
+/** Most `away` categories in one scope (an item rarely has more top-level categories). */
+export const MAX_AWAY = 3;
 
 export const SEARCH_MAX_RESULTS = 1000;
 export const SEARCH_MAX_QUERY = 100;
@@ -180,6 +191,23 @@ function contextCondition(ctx: ListContext): SQL | null {
   const filters = filterConditions(ctx.filters);
   if (!filters) return null;
   return filters.length ? sql.join([base, ...filters], sql` AND `) : base;
+}
+
+/**
+ * The `away` scope as a condition on `items`: not filed under any of these
+ * categories or their subcategories. Null (matches nothing) for a bad slug or
+ * too many; an item with no category is always "away".
+ */
+function awayCondition(away: string[] | undefined): SQL[] | null {
+  if (!away || away.length === 0) return [];
+  if (away.length > MAX_AWAY || !away.every(validSlug)) return null;
+  return [
+    sql`items.id NOT IN (
+      SELECT ic.item_id FROM item_categories ic
+      JOIN category_closure cc ON cc.descendant_id = ic.category_id
+      JOIN categories c ON c.id = cc.ancestor_id
+      WHERE c.slug IN (${idList(away)}))`,
+  ];
 }
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -296,10 +324,25 @@ function baseCondition(ctx: ListContext): SQL | null {
     : baseCondition({ kind: 'category', slug: ctx.category, descendants: true });
 }
 
-/** Every id in a context's scope (no order needed: shuffleOrder sorts them). */
+/**
+ * Every id in a context's scope (no order needed: shuffleOrder sorts them).
+ * An `away` scope with nothing left (a collection with one top-level
+ * category) falls back to the same scope without it; a bad `away` slug
+ * matches nothing.
+ */
 async function scopeIds(db: Db, ctx: ListContext): Promise<string[]> {
-  const cond = contextCondition(ctx);
-  if (!cond) return [];
+  const ids = await scopeIdsExact(db, ctx);
+  if (ids.length > 0 || !ctx.away?.length || awayCondition(ctx.away) === null) return ids;
+  const rest: ListContext = { ...ctx };
+  delete rest.away;
+  return scopeIdsExact(db, rest);
+}
+
+async function scopeIdsExact(db: Db, ctx: ListContext): Promise<string[]> {
+  const base = contextCondition(ctx);
+  const away = awayCondition(ctx.away);
+  if (!base || !away) return [];
+  const cond = away.length ? sql.join([base, ...away], sql` AND `) : base;
   if (ctx.kind === 'search') {
     const match = toFtsQuery(ctx.q);
     if (!match) return [];

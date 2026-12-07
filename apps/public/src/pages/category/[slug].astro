@@ -1,12 +1,14 @@
 ---
 /**
- * A category (PUB-07): breadcrumbs, subcategories (compact buttons), and its
+ * A category (PUB-07): breadcrumbs, subcategories (photo tiles, discovery
+ * step 3: the same tiles and covers as the home page), and its
  * items, including those in subcategories (toggle with ?sub=0). Items show as
  * the vertical feed by default, or as a grid (?view=grid); owner feedback
  * 2026-11-24. Categories without any public item give the standard 404.
  */
 import { env } from 'cloudflare:workers';
 import {
+  categoryCovers,
   categoryTrail,
   listContextCards,
   listContextItems,
@@ -22,6 +24,7 @@ import {
 import Base from '../../layouts/Base.astro';
 import CardGrid from '../../components/CardGrid.astro';
 import CardList from '../../components/CardList.astro';
+import CategoryTiles from '../../components/CategoryTiles.astro';
 import FilterPanel from '../../components/FilterPanel.astro';
 import FeedList from '../../components/FeedList.astro';
 import Pager from '../../components/Pager.astro';
@@ -65,6 +68,10 @@ const page = pageFromUrl(Astro.url);
 const size = view === 'feed' ? FEED_PAGE_SIZE : PAGE_SIZE;
 const offset = (page - 1) * size;
 const children = all.filter((c) => c.parentSlug === slug);
+const covers = await categoryCovers(
+  env.DB,
+  children.map((c) => c.slug),
+);
 
 const grid = view !== 'feed' ? await listContextCards(env.DB, context, offset, size) : null;
 const feed = view === 'feed' ? await listContextItems(env.DB, context, offset, size) : null;
@@ -111,17 +118,10 @@ const description = category.description
   {category.description && <div class="prose" set:html={renderMarkdown(category.description)} />}
 
   {children.length > 0 && (
-    <nav class="chips" aria-label="Subcategories">
-      <ul>
-        {children.map((c) => (
-          <li>
-            <a href={`/category/${encodeURIComponent(c.slug)}${keep}`}>
-              {c.name} <span class="chip-count">{c.itemCount}</span>
-            </a>
-          </li>
-        ))}
-      </ul>
-    </nav>
+    <section aria-labelledby="subcats-h">
+      <h2 id="subcats-h">Subcategories</h2>
+      <CategoryTiles categories={children} covers={covers} suffix={keep} small />
+    </section>
   )}
 
   <section aria-labelledby="items-h">

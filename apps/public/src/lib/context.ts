@@ -10,10 +10,13 @@
  *   cat=<slug> (repeatable: any of them)   tag=<slug> (repeatable: all of them)
  *   from=YYYY-MM  to=YYYY-MM   f.<field>=<choice>  f.<field>.min=  f.<field>.max=
  *   sort=newest|oldest|title|title-desc|category|best
+ * and "Something completely different" (discovery step 2):
+ *   away=<top-level category slug> (repeatable, at most 3): leave those out
  */
 import {
   LIST_SORTS,
   SHUFFLE_CODE,
+  MAX_AWAY,
   MAX_FILTER_VALUES,
   type ListContext,
   type ListFilters,
@@ -32,6 +35,7 @@ export function listOptionsFromUrl(url: URL): {
   filters?: ListFilters;
   sort?: ListSort;
   shuffle?: { code: string; n: number };
+  away?: string[];
 } {
   const p = url.searchParams;
   const filters: ListFilters = {};
@@ -69,10 +73,12 @@ export function listOptionsFromUrl(url: URL): {
   const shuffle = SHUFFLE_CODE.test(code)
     ? { code, n: Number.isFinite(n) ? Math.min(Math.max(n, 1), 100_000) : 1 }
     : undefined;
+  const away = uniqueSlugs(p.getAll('away')).slice(0, MAX_AWAY);
   return {
     ...(Object.keys(filters).length ? { filters } : {}),
     ...(sort ? { sort } : {}),
     ...(shuffle ? { shuffle } : {}),
+    ...(away.length ? { away } : {}),
   };
 }
 
@@ -107,6 +113,7 @@ export function appendListOptions(p: URLSearchParams, ctx: ListContext): void {
     if (field.min !== undefined) p.set(`f.${field.key}.min`, String(field.min));
     if (field.max !== undefined) p.set(`f.${field.key}.max`, String(field.max));
   }
+  for (const a of ctx.away ?? []) p.append('away', a);
   if (ctx.sort) p.set('sort', ctx.sort);
   if (ctx.shuffle) {
     p.set('shuffle', ctx.shuffle.code);
@@ -125,6 +132,24 @@ export function listScope(ctx: ListContext): ListContext {
 /** The scope's query string (see listScope). */
 export function scopeQuery(ctx: ListContext): string {
   return contextQuery(listScope(ctx));
+}
+
+/**
+ * "Something completely different" (discovery step 2): a new shuffle of the
+ * public items filed under none of this item's top-level categories. Plain
+ * link to /shuffle (limited per visitor, D-105, never cached); the item's
+ * own page data only, so it is the same for every visitor.
+ */
+export function differentHref(item: {
+  categories: Array<{ trail: Array<{ slug: string }> }>;
+}): string {
+  const tops = [
+    ...new Set(item.categories.flatMap((c) => (c.trail[0] ? [c.trail[0].slug] : []))),
+  ].slice(0, MAX_AWAY);
+  const p = new URLSearchParams();
+  for (const t of tops) p.append('away', t);
+  const s = p.toString();
+  return s ? `/shuffle?${s}` : '/shuffle';
 }
 
 /** Any filter set (sort aside). */

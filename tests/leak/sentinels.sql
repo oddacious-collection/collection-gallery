@@ -19,6 +19,22 @@ INSERT OR IGNORE INTO category_closure (ancestor_id, descendant_id, depth) VALUE
   ('01SENTC0000000000000000001', '01SENTC0000000000000000001', 0),
   ('01SENTC0000000000000000002', '01SENTC0000000000000000002', 0);
 
+-- Train 2 (discovery steps 2-3): two subcategories of the PUBLIC "Leak test".
+-- "Leak test sub" holds the public item and the private one (which has a
+-- photo): its tile and cover must never show the private photo. The hidden
+-- subcategory holds only hidden items (draft, trashed): no tile, no page.
+INSERT OR IGNORE INTO categories (id, parent_id, name, slug, description, position, created_at, updated_at) VALUES
+  ('01SENTC0000000000000000003', '01SENTC0000000000000000001', 'Leak test sub', 'leak-test-sub',
+   'Automated privacy test (TST-02). Safe to ignore.', 0, '1901-02-03T04:05:06.000Z', '1901-02-03T04:05:06.000Z'),
+  ('01SENTC0000000000000000004', '01SENTC0000000000000000001', 'SENTINEL-SQL-HIDDEN-SUBCATEGORY',
+   'sentinel-sql-hidden-subcategory', 'SENTINEL-SQL-HIDDEN-SUBCATEGORY-DESCRIPTION', 1,
+   '1901-02-03T04:05:06.000Z', '1901-02-03T04:05:06.000Z');
+INSERT OR IGNORE INTO category_closure (ancestor_id, descendant_id, depth) VALUES
+  ('01SENTC0000000000000000003', '01SENTC0000000000000000003', 0),
+  ('01SENTC0000000000000000001', '01SENTC0000000000000000003', 1),
+  ('01SENTC0000000000000000004', '01SENTC0000000000000000004', 0),
+  ('01SENTC0000000000000000001', '01SENTC0000000000000000004', 1);
+
 -- ------------------------------------------------------------------ items
 -- P: public, with every admin field set to a marker.
 INSERT OR IGNORE INTO items (id, slug, kind, status, title, description, posted_at, license_override,
@@ -58,7 +74,13 @@ INSERT OR IGNORE INTO item_categories (item_id, category_id) VALUES
   ('01SENTV0000000000000000001', '01SENTC0000000000000000001'),
   ('01SENTV0000000000000000001', '01SENTC0000000000000000002'),
   ('01SENTW0000000000000000001', '01SENTC0000000000000000002'),
-  ('01SENTX0000000000000000001', '01SENTC0000000000000000001');
+  ('01SENTX0000000000000000001', '01SENTC0000000000000000001'),
+  -- Train 2: the subcategories above. The draft (otherwise only in the hidden
+  -- top-level category) now shares the public top-level "Leak test" too.
+  ('01SENTP0000000000000000001', '01SENTC0000000000000000003'),
+  ('01SENTV0000000000000000001', '01SENTC0000000000000000003'),
+  ('01SENTD0000000000000000001', '01SENTC0000000000000000004'),
+  ('01SENTX0000000000000000001', '01SENTC0000000000000000004');
 
 INSERT OR IGNORE INTO tags (id, name, slug, created_at) VALUES
   ('01SENTG0000000000000000001', 'Leak test', 'leak-test', '1901-02-03T04:05:06.000Z'),

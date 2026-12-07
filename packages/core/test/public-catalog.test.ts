@@ -209,6 +209,27 @@ describe('categories and lists', () => {
     ).toBeGreaterThan(0);
   });
 
+  it('subcategory tiles: each cover is a public photo, never a newer hidden one (discovery step 3)', async () => {
+    const top = await category(`Minerals ${uid()}`);
+    const sub = await category(`Quartz ${uid()}`, top.id);
+    const hiddenSub = await category(`Unfinished ${uid()}`, top.id);
+    const shown = await item('Public quartz', [sub.id], { postedAt: '2026-01-01T00:00:00.000Z' });
+    await item('Private quartz', [sub.id], {
+      status: 'private',
+      postedAt: '2026-02-01T00:00:00.000Z',
+    });
+    await item('Draft quartz', [hiddenSub.id], { status: 'draft' });
+
+    const children = (await listPublicCategories(env.DB)).filter((c) => c.parentSlug === top.slug);
+    expect(children.map((c) => c.slug)).toEqual([sub.slug]);
+    const covers = await categoryCovers(env.DB, [sub.slug, hiddenSub.slug]);
+    const publicKeys = (await getPublicItemDetail(env.DB, shown.slug))?.media[0]?.sources.map(
+      (s) => s.key,
+    );
+    expect(covers.get(sub.slug)?.sources.map((s) => s.key)).toEqual(publicKeys);
+    expect(covers.has(hiddenSub.slug)).toBe(false);
+  });
+
   it('lists a category with or without subcategories, newest first, never private items', async () => {
     const top = await category(`Books ${uid()}`);
     const sub = await category(`Signed ${uid()}`, top.id);

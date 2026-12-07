@@ -2,14 +2,15 @@
 /**
  * One item as shown on its page and in the vertical feed (PUB-04, PUB-05):
  * the carousel of photos and videos (PUB-06), then title, date, description,
- * categories and tags.
+ * categories and tags, then "Something completely different" (a new
+ * shuffle away from this item's top-level categories, discovery step 2).
  *
  * The carousel works without JavaScript (swipe/scroll with snapping; each
  * photo links to its full-screen view); scripts/feed.ts adds arrows, dots,
  * keyboard control and the feed itself.
  */
 import { renderMarkdown, type ListContext, type PublicItemDetail } from '@cg/core/public';
-import { itemHref } from '../lib/context.ts';
+import { differentHref, itemHref } from '../lib/context.ts';
 import { formatDate, siteInfo } from '../lib/site.ts';
 import Photo from './Photo.astro';
 import VideoSlide from './VideoSlide.astro';
@@ -201,6 +202,13 @@ const linkText = (url: string) => {
         <span class="like-count" data-like-count hidden></span>
       </button>
       <span class="hint" data-like-status role="status"></span>
+    </p>
+    <p class="item-different">
+      <!-- Discovery step 2: a shuffle of what shares none of this item's
+           top-level categories (scripts/surprise.ts, or a plain link). -->
+      <a class="surprise" href={differentHref(item)} data-surprise>
+        Something completely different
+      </a>
     </p>
   </div>
 </article>

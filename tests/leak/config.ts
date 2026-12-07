@@ -86,6 +86,16 @@ export function phaseChecks(
         label: 'slideshow of a category with only hidden items',
         path: '/slideshow?in=sentinel-sql-hidden-category',
       },
+      // Train 2: a subcategory of a public category with only hidden items
+      // gets no tile and no pages.
+      {
+        label: 'subcategory with only hidden items',
+        path: '/category/sentinel-sql-hidden-subcategory',
+      },
+      {
+        label: 'embed of a subcategory with only hidden items',
+        path: '/embed/category/sentinel-sql-hidden-subcategory',
+      },
       ...['a1', 'a2', 'a3', 'd1', 'e1', 'e2'].map((k) => ({
         label: `sentinel private file ${k}`,
         path: `/media/0sentkey0000000000000000${k}`,
@@ -95,7 +105,20 @@ export function phaseChecks(
     must200: [
       '/item/leak-test-public-item',
       '/category/leak-test',
+      // Train 2: subcategory photo tiles; the private item's photo must never
+      // be this tile's cover.
+      '/category/leak-test-sub',
       `/item/${shown.slug}`,
+      // Train 2, "Something completely different" (away=): the crawl never
+      // follows /shuffle links, so the walk is checked where it lands. The
+      // item page in that shuffle (its previous/next links are followed) and
+      // the feed fragments of the "different" lists, both directions: away
+      // from the public category (the draft and wishlist items under the
+      // hidden one must not appear) and away from the hidden one.
+      '/item/leak-test-public-item?away=sentinel-sql-hidden-category&shuffle=leaktest&n=1',
+      '/feed?away=leak-test&shuffle=leaktest&n=1&offset=0&limit=5',
+      '/feed?away=leak-test&shuffle=leaktest&n=1&offset=5&limit=5',
+      '/feed?away=sentinel-sql-hidden-category&shuffle=leaktest&n=1&offset=0&limit=5',
       '/search?q=leak',
       // M5: the contact form names only public items (D-101/D-102); asking
       // about a hidden one must show nothing of it (scanned like any page).
