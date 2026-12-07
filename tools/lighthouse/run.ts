@@ -88,15 +88,47 @@ const video = process.env['VIDEO_ITEM']?.trim();
 if (video) pages.push(['item with video', video.startsWith('/') ? video : `/${video}`]);
 
 // ---- run
-const chrome = await chromeLauncher.launch({
-  port: Number(process.env['CHROME_PORT'] ?? 9333),
-  chromeFlags: ['--headless=new', '--no-sandbox'],
-});
+/**
+ * One Lighthouse run in a fresh browser (a browser reused between pages once
+ * lost track of a page load: NO_NAVSTART, 2026-12-07). A run that ends in one
+ * of Lighthouse's own errors is tried again, up to three times; the error
+ * code is all that's reported (it never quotes the address).
+ */
+type Lhr = NonNullable<Awaited<ReturnType<typeof lighthouse>>>['lhr'];
+async function audit(url: string): Promise<Lhr | string> {
+  let last = 'unknown';
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const chrome = await chromeLauncher.launch({
+      port: Number(process.env['CHROME_PORT'] ?? 9333),
+      chromeFlags: ['--headless=new', '--no-sandbox'],
+    });
+    try {
+      const result = await lighthouse(
+        url,
+        { port: chrome.port, logLevel: 'silent', output: 'json', extraHeaders: headers },
+        {
+          extends: 'lighthouse:default',
+          settings: {
+            onlyCategories: ['performance', 'accessibility', 'best-practices', 'seo'],
+          },
+        },
+      );
+      const lhr = result?.lhr;
+      if (lhr && !lhr.runtimeError) return lhr;
+      last = lhr?.runtimeError?.code ?? 'no result';
+    } catch (err) {
+      last = err instanceof Error ? err.name : 'error';
+    } finally {
+      chrome.kill();
+    }
+  }
+  return last;
+}
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? NaN;
 const failures: string[] = [];
 const rows: string[] = [];
 const notes: string[] = [];
-try {
+{
   for (const [label, path] of pages) {
     if (!path) {
       failures.push(`${label}: no such page found on the site`);
@@ -105,25 +137,13 @@ try {
     const runs: Array<Record<string, number>> = [];
     let scores: Record<string, number> = {};
     let failing: string[] = [];
+    let error = '';
     for (let i = 0; i < RUNS; i++) {
-      // Lighthouse's own errors can quote the address: report the type only.
-      const result = await lighthouse(
-        `${origin}${path}`,
-        { port: chrome.port, logLevel: 'silent', output: 'json', extraHeaders: headers },
-        {
-          extends: 'lighthouse:default',
-          settings: {
-            onlyCategories: ['performance', 'accessibility', 'best-practices', 'seo'],
-          },
-        },
-      ).catch((err: unknown) => {
-        throw new Error(
-          `${label}: Lighthouse failed (${err instanceof Error ? err.name : 'error'})`,
-        );
-      });
-      const lhr = result?.lhr;
-      if (!lhr) throw new Error(`${label}: Lighthouse returned nothing`);
-      if (lhr.runtimeError) throw new Error(`${label}: ${lhr.runtimeError.code}`);
+      const lhr = await audit(`${origin}${path}`);
+      if (typeof lhr === 'string') {
+        error = lhr;
+        break;
+      }
       const a = lhr.audits;
       const n = (id: string) => a[id]?.numericValue ?? NaN;
       const requests = (
@@ -157,6 +177,11 @@ try {
         )
         .map((x) => x.id);
     }
+    if (runs.length === 0) {
+      failures.push(`${label}: Lighthouse could not measure it (${error})`);
+      rows.push(`| ${label} | n/a | | | | | | | | | error: ${error} |`);
+      continue;
+    }
     const m = (k: string) => median(runs.map((r) => r[k] ?? NaN));
     const [lcp, cls, tbt] = [m('lcp'), m('cls'), m('tbt')];
     const ok = lcp <= LIMITS.lcp && cls < LIMITS.cls && tbt < LIMITS.tbt;
@@ -168,8 +193,6 @@ try {
     );
     if (failing.length > 0) notes.push(`- ${label}: audits not passed: ${failing.join(', ')}`);
   }
-} finally {
-  chrome.kill();
 }
 
 console.log(
