@@ -110,15 +110,16 @@ export function phaseChecks(
       '/category/leak-test-sub',
       `/item/${shown.slug}`,
       // Train 2, "Something completely different" (away=): the crawl never
-      // follows /shuffle links, so the walk is checked where it lands. The
-      // item page in that shuffle (its previous/next links are followed) and
-      // the feed fragments of the "different" lists, both directions: away
-      // from the public category (the draft and wishlist items under the
-      // hidden one must not appear) and away from the hidden one.
-      '/item/leak-test-public-item?away=sentinel-sql-hidden-category&shuffle=leaktest&n=1',
+      // follows /shuffle links, so the walk is checked where it lands: the
+      // feed fragments of the "different" lists (their items' pages, in
+      // that shuffle, are followed from there). Away from the public
+      // category, the draft and wishlist items under the hidden one must
+      // not appear; away from the public subcategory, the private item
+      // filed in it neither. (Not away from the hidden category: its slug
+      // holds the SENTINEL marker, and every link would echo it.)
       '/feed?away=leak-test&shuffle=leaktest&n=1&offset=0&limit=5',
       '/feed?away=leak-test&shuffle=leaktest&n=1&offset=5&limit=5',
-      '/feed?away=sentinel-sql-hidden-category&shuffle=leaktest&n=1&offset=0&limit=5',
+      '/feed?away=leak-test-sub&shuffle=leaktest&n=1&offset=0&limit=5',
       '/search?q=leak',
       // M5: the contact form names only public items (D-101/D-102); asking
       // about a hidden one must show nothing of it (scanned like any page).
