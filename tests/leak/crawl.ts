@@ -35,6 +35,27 @@ import { markerMatcher } from './match.ts';
  */
 const pacers = new Map<LimitAction, { times: number[]; turn: Promise<void>; waited: number }>();
 
+/**
+ * Which per-visitor limit a request counts against (D-105), if any, so the
+ * crawler can pace it. Surprise me: every /shuffle request. Search: the
+ * search page, and (R-14) every page that shows a search's results from
+ * words in its address, i.e. item pages, feed fragments and the slideshow.
+ * The Worker doesn't count those when it remembers the search, but the
+ * crawler can't see that, so it paces them as if they always counted:
+ * slower, never refused.
+ */
+export function limitedActionOf(path: string, base: string | URL): LimitAction | null {
+  const u = new URL(path, base);
+  if (u.pathname.startsWith('/shuffle')) return 'shuffle';
+  if (!(u.searchParams.get('q') ?? '').trim()) return null;
+  const searchPage =
+    u.pathname === '/search' ||
+    u.pathname === '/feed' ||
+    u.pathname === '/slideshow' ||
+    /^\/item\/[^/]+$/.test(u.pathname);
+  return searchPage ? 'search' : null;
+}
+
 /** How many searches and shuffles this process made so far, and how long it waited for its turn (for the run's summary). */
 export function pacingReport(): string {
   const parts = [...pacers].map(
@@ -251,11 +272,7 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     await new Promise((r) => setTimeout(r, wait));
     return done;
   };
-  const limitedAction = (path: string): LimitAction | null => {
-    if (path.startsWith('/shuffle')) return 'shuffle';
-    const u = new URL(path, base);
-    return u.pathname === '/search' && u.searchParams.get('q') ? 'search' : null;
-  };
+  const limitedAction = (path: string): LimitAction | null => limitedActionOf(path, base);
 
   /** One page, taking its turn first if it's a search or a shuffle. */
   const get = async (path: string) => {
