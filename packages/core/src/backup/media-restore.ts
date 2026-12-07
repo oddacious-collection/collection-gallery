@@ -25,6 +25,7 @@
  */
 import {
   bucketId,
+  capReachedMessage,
   downloadFile,
   listFileNames,
   sha1OfBytes,
@@ -170,6 +171,7 @@ export async function restoreMedia(
   const present = await targetKeys(target);
   let uploadsLeft = opts.maxUploads ?? Infinity;
   let done = 0;
+  const queue = [...selected];
 
   const one = async (key: string): Promise<void> => {
     const file = inBackup.get(key);
@@ -197,7 +199,14 @@ export async function restoreMedia(
       if (err instanceof CorruptBackup) report.corruptInBackup++;
       else {
         report.failed++;
-        report.firstError ??= errorText(err);
+        const cap = capReachedMessage(err);
+        if (cap !== undefined) {
+          // A Backblaze spending cap refuses every further download today:
+          // stop and say so. Running again later resumes (nothing is redone).
+          report.firstError = cap;
+          report.notAttempted += queue.length;
+          queue.length = 0;
+        } else report.firstError ??= errorText(err);
       }
       return;
     }
@@ -217,7 +226,6 @@ export async function restoreMedia(
     }
   };
 
-  const queue = [...selected];
   const workers = Array.from({ length: Math.max(1, opts.concurrency ?? 4) }, async () => {
     for (let key = queue.shift(); key !== undefined; key = queue.shift()) {
       await one(key);

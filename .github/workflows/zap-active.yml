@@ -1,0 +1,187 @@
+# Full active ZAP scans for M7 (SEC-16; plan step 7). Run by hand only, once
+# or twice before launch (D-112 (3)): Actions → ZAP active scan → Run workflow.
+#
+# - public: an active scan of PUBLIC STAGING through Cloudflare Access with the
+#   CI service token, exactly as the weekly baseline (zap-staging.yml) gets in.
+#   Staging is a copy of the real code with no visitors; the scan sends a few
+#   thousand attack requests, so staging's detections will email you a digest
+#   the next morning (expected). Its limits answer some requests with 429:
+#   that's what a real attacker sees too.
+# - admin: an active scan of the admin running as the LOCAL DEV SERVER inside
+#   this runner, on a seeded throwaway database. The admin can't be scanned
+#   through Access without adding a bypass, which we never do (SEC-02/03); the
+#   dev server (D-35) skips Access only on loopback hosts in the local
+#   environment, and the scan runs with host networking against localhost.
+#   It is the same application code; what the dev server does differently (the
+#   Access and CSRF checks, report-only CSP, Vite's own files) is tested
+#   elsewhere (TST-03/04, the staging baseline) and its Vite-only paths are
+#   kept out of the scan.
+#
+# The job fails on any High-risk alert. Everything else is triaged by hand
+# into PROGRESS (M7 step 7). Reports go to the job's summary, the staging one
+# only after redaction (D-37: this repository is public).
+name: ZAP active scan
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'What to scan'
+        type: choice
+        options: [both, public, admin]
+        default: both
+
+permissions: {}
+
+concurrency:
+  group: zap-active
+  cancel-in-progress: false
+
+jobs:
+  public:
+    name: ZAP active scan (public staging)
+    if: ${{ vars.STAGING_ENABLED == 'true' && inputs.target != 'admin' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    environment: staging
+    permissions:
+      contents: read
+    env:
+      TARGET: ${{ secrets.STAGING_PUBLIC_URL }}
+    steps:
+      # D-37, as zap-staging.yml: keep this the first step.
+      - name: Mask account-identifying values in logs (D-37)
+        env:
+          PUBLIC_URL: ${{ secrets.STAGING_PUBLIC_URL }}
+          TEAM_DOMAIN: ${{ secrets.ACCESS_TEAM_DOMAIN }}
+        run: |
+          set -euo pipefail
+          host="${PUBLIC_URL#https://}"; host="${host%%/*}"
+          sub="${host#*.}"; sub="${sub%%.*}"
+          team="${TEAM_DOMAIN#https://}"; team="${team%%.*}"
+          for v in "${host}" "${sub}" "${team}"; do
+            if [ -n "${v}" ]; then echo "::add-mask::${v}"; fi
+          done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run ZAP full (active) scan
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          ADMIN_URL: ${{ secrets.STAGING_ADMIN_URL }}
+          TEAM_DOMAIN: ${{ secrets.ACCESS_TEAM_DOMAIN }}
+        run: |
+          set -uo pipefail
+          mkdir -p zap && chmod -R 777 zap
+          host="${TARGET#https://}"; host="${host%%/*}"
+          scope="^https://${host//./\\.}(/.*)?$"
+          rule() { # index, header, value: the service token, staging host only
+            printf -- '-config replacer.full_list(%s).%s ' \
+              "$1" "description=$2" "$1" "enabled=true" "$1" "matchtype=REQ_HEADER" \
+              "$1" "matchstr=$2" "$1" "regex=false" "$1" "replacement=$3" \
+              "$1" "url=${scope}"
+          }
+          zopts="$(rule 0 CF-Access-Client-Id "${CF_ACCESS_CLIENT_ID}")$(rule 1 CF-Access-Client-Secret "${CF_ACCESS_CLIENT_SECRET}")"
+          # Bounded, so a slow rule can't hold the runner: 100 minutes in all,
+          # 15 per rule.
+          zopts="${zopts}-config scanner.maxScanDurationInMins=100 -config scanner.maxRuleDurationInMins=15"
+          docker run --rm -v "${PWD}/zap:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af \
+            zap-full-scan.py -t "${TARGET}" -m 5 -I -w report.md -J report.json -z "${zopts}" \
+            | tee zap/console.txt
+          status=${PIPESTATUS[0]}
+          # zap-full-scan exits 0 (clean), 1 (a FAIL rule), 2 (warnings, -I
+          # ignores) or 3 (it didn't run properly). Only 3 matters here; the
+          # risk levels are judged from the JSON below.
+          if [ "${status}" -ge 3 ]; then echo "ZAP did not complete (exit ${status})" >&2; else status=0; fi
+          urls="$(sed -nE 's/^Total of ([0-9]+) URLs.*/\1/p' zap/console.txt | tail -n 1)"
+          if [ -z "${urls}" ] || [ "${urls}" -lt 10 ]; then
+            echo "ZAP scanned ${urls:-no} URLs: the service token did not get past Access" >&2
+            status=1
+          fi
+          if grep -q 'cloudflareaccess\.com' zap/console.txt zap/report.md; then
+            echo "ZAP reached the Access login page: some requests lacked the service token" >&2
+            status=1
+          fi
+          python3 .github/scripts/zap-risk.py zap/report.json > zap/risk.md || status=1
+          if python3 .github/scripts/redact.py zap/risk.md \
+            "${CF_ACCESS_CLIENT_SECRET}" "${CF_ACCESS_CLIENT_ID}" \
+            "${TARGET}" "${ADMIN_URL}" "${TEAM_DOMAIN}" > zap-risk.md \
+            && python3 .github/scripts/redact.py zap/report.md \
+            "${CF_ACCESS_CLIENT_SECRET}" "${CF_ACCESS_CLIENT_ID}" \
+            "${TARGET}" "${ADMIN_URL}" "${TEAM_DOMAIN}" > zap-report.md; then
+            { echo "ZAP scanned ${urls:-no} URLs."; cat zap-risk.md zap-report.md; } >> "${GITHUB_STEP_SUMMARY}"
+          else
+            echo "ZAP report withheld: redaction failed." >> "${GITHUB_STEP_SUMMARY}"
+            status=1
+          fi
+          exit "${status}"
+
+  admin:
+    name: ZAP active scan (admin, local dev server)
+    if: ${{ inputs.target != 'public' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run db:migrate:local
+      - run: npm run db:seed:local
+      # The public dev server too: the admin's rate-limit panel reaches the
+      # public Worker's limiter. Only the admin is scanned. Both listen on
+      # 127.0.0.1 inside this runner and nowhere else.
+      - name: Start the dev servers
+        run: |
+          set -euo pipefail
+          nohup npm run dev -w @cg/public -- --host 127.0.0.1 > dev-public.log 2>&1 &
+          nohup npm run dev -w @cg/admin -- --host 127.0.0.1 > dev-admin.log 2>&1 &
+          for port in 4321 4322; do
+            for _ in $(seq 1 90); do
+              if curl -s -o /dev/null "http://localhost:${port}/"; then break; fi
+              sleep 2
+            done
+            curl -s -o /dev/null -w "port ${port}: %{http_code}\n" "http://localhost:${port}/"
+          done
+          # The admin must answer as the dev admin (the local owner), or the
+          # scan would test nothing but the error page.
+          code="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:4322/)"
+          if [ "${code}" != "200" ]; then echo "dev admin answered ${code}" >&2; tail -n 50 dev-admin.log; exit 1; fi
+      - name: Run ZAP full (active) scan
+        run: |
+          set -uo pipefail
+          mkdir -p zap && chmod -R 777 zap
+          ex() { # index, regex: never spidered or scanned
+            printf -- '-config globalexcludeurl.url_list.url(%s).%s ' \
+              "$1" "regex=$2" "$1" "description=dev-only-or-outbound" "$1" "enabled=true"
+          }
+          # Vite's own dev files (never in a build), and the ISBN lookup, the
+          # one admin feature that calls another site (Open Library): an active
+          # scan would send it hundreds of requests.
+          zopts="$(ex 0 '^http://localhost:4322/@.*')$(ex 1 '^http://localhost:4322/node_modules/.*')$(ex 2 '^http://localhost:4322/src/.*')$(ex 3 '^http://localhost:4322/api/items/[^/]+/isbn.*')$(ex 4 '^http://localhost:4322/__.*')"
+          zopts="${zopts}-config scanner.maxScanDurationInMins=80 -config scanner.maxRuleDurationInMins=10"
+          docker run --rm --network host -v "${PWD}/zap:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af \
+            zap-full-scan.py -t http://localhost:4322/ -j -m 5 -I -w report.md -J report.json -z "${zopts}" \
+            | tee zap/console.txt
+          status=${PIPESTATUS[0]}
+          if [ "${status}" -ge 3 ]; then echo "ZAP did not complete (exit ${status})" >&2; else status=0; fi
+          urls="$(sed -nE 's/^Total of ([0-9]+) URLs.*/\1/p' zap/console.txt | tail -n 1)"
+          if [ -z "${urls}" ] || [ "${urls}" -lt 10 ]; then
+            echo "ZAP scanned ${urls:-no} URLs: the dev admin wasn't reachable" >&2
+            status=1
+          fi
+          python3 .github/scripts/zap-risk.py zap/report.json > zap/risk.md || status=1
+          { echo "ZAP scanned ${urls:-no} URLs."; cat zap/risk.md zap/report.md; } >> "${GITHUB_STEP_SUMMARY}"
+          exit "${status}"
+      - name: Dev server errors (if any)
+        if: always()
+        run: grep -iE 'error|exception' dev-admin.log | sort | uniq -c | sort -rn | head -n 40 || true

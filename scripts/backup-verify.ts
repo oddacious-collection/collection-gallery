@@ -22,6 +22,7 @@
 import {
   authorize,
   bucketId,
+  capReachedMessage,
   downloadFile,
   gunzip,
   listFileNames,
@@ -50,6 +51,15 @@ function need(name: string): string {
   }
   return v;
 }
+
+// A Backblaze spending cap refusing any call (listing included) gets a plain
+// sentence instead of a stack trace (found 2026-12-04).
+process.on('uncaughtException', (err) => {
+  const cap = capReachedMessage(err);
+  const why = cap ?? (err instanceof Error ? err.message : 'unknown error');
+  console.error(`\nbackup:verify FAILED: ${why}`);
+  process.exit(1);
+});
 
 const backupEnv = process.env['BACKUP_ENV'] ?? 'staging';
 if (backupEnv !== 'staging' && backupEnv !== 'production') {
@@ -95,7 +105,10 @@ if (!latest) {
     const rows = Object.values(data.tables).reduce((n, t) => n + t.rows.length, 0);
     ok(`export parses: ${Object.keys(data.tables).length} tables, ${rows} rows`);
   } catch (err) {
-    bad(`newest export can't be read: ${err instanceof Error ? err.message : 'unknown error'}`);
+    bad(
+      capReachedMessage(err) ??
+        `newest export can't be read: ${err instanceof Error ? err.message : 'unknown error'}`,
+    );
   }
 }
 const monthlies = await listFileNames(s, dbBucket, 'monthly/');

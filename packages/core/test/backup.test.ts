@@ -8,6 +8,7 @@ import { createItem } from '../src/admin/items.ts';
 import {
   B2Error,
   DAY_MS,
+  capReachedMessage,
   isRetryable,
   retryPolicy,
   alertText,
@@ -334,6 +335,21 @@ describe('a backup run', () => {
     const next = await runBackup(config, env, 'media', new Date(), fake.fetch);
     expect(next.media.failed).toBe(0);
     expect(fake.named('media-private/alwaysbad0000000000000001')).toHaveLength(1);
+  });
+
+  it("names Backblaze's spending caps in a plain sentence, nothing else", () => {
+    expect(capReachedMessage(new B2Error(403, 'download_cap_exceeded', ''))).toMatch(
+      /download cap is reached.*backups themselves are fine.*midnight UTC.*Caps & Alerts/,
+    );
+    expect(capReachedMessage(new B2Error(403, 'transaction_cap_exceeded', ''))).toMatch(
+      /transaction/,
+    );
+    expect(capReachedMessage(new B2Error(403, 'storage_cap_exceeded', ''))).toMatch(
+      /storage cap.*until the cap is raised/,
+    );
+    expect(capReachedMessage(new B2Error(401, 'unauthorized', ''))).toBeUndefined();
+    expect(capReachedMessage(new Error('download_cap_exceeded'))).toBeUndefined();
+    expect(isRetryable(new B2Error(403, 'download_cap_exceeded', ''))).toBe(false);
   });
 
   it('does not retry errors that will not go away (bad key, bad request)', () => {

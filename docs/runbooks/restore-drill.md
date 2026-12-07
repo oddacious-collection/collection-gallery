@@ -52,6 +52,9 @@ npm run restore:media -- --scratch
 
 ## If it fails
 
+- `cap is reached` (Backblaze's `download_cap_exceeded`): not a backup
+  problem. A Backblaze spending cap was used up today; re-run after midnight
+  UTC, or raise it in Backblaze → **Caps & Alerts** (restore-media.md).
 - `schema versions differ`: the export was made before a new migration.
   Normal right after a schema change; re-run the next day.
 - `table …: … rows restored` or `broken links`: a restore bug. Don't rely on

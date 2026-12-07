@@ -33,6 +33,16 @@ updates:
       - dependency-name: typescript
         update-types: ['version-update:semver-major']
 
+  # The Lighthouse audit tool (M7 step 8): its own lockfile, CI-only.
+  - package-ecosystem: npm
+    directory: /tools/lighthouse
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

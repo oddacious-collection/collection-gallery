@@ -14,9 +14,21 @@ on:
     - cron: '37 6 * * 1' # Mondays 06:37 UTC
   push:
     branches: [main]
-    paths: [package-lock.json, osv-scanner.toml, .github/workflows/osv-scan.yml]
+    paths:
+      [
+        package-lock.json,
+        tools/lighthouse/package-lock.json,
+        osv-scanner.toml,
+        .github/workflows/osv-scan.yml,
+      ]
   pull_request:
-    paths: [package-lock.json, osv-scanner.toml, .github/workflows/osv-scan.yml]
+    paths:
+      [
+        package-lock.json,
+        tools/lighthouse/package-lock.json,
+        osv-scanner.toml,
+        .github/workflows/osv-scan.yml,
+      ]
   workflow_dispatch:
 
 permissions: {}
@@ -44,7 +56,8 @@ jobs:
           set -uo pipefail
           scan() {
             docker run --rm -v "${PWD}:/src:rw" -w /src "${OSV_IMAGE}" \
-              scan source --config=/src/osv-scanner.toml --lockfile=/src/package-lock.json "$@"
+              scan source --config=/src/osv-scanner.toml --lockfile=/src/package-lock.json \
+              --lockfile=/src/tools/lighthouse/package-lock.json "$@"
           }
           scan --format=table | tee osv.txt
           status=${PIPESTATUS[0]}

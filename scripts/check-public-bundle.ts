@@ -7,9 +7,12 @@
  * 3. No build may ship inline <script> or style="" (CSP has no 'unsafe-inline').
  * 4. Every email binding is limited to one sender address.
  * 5. Both sites ship their third-party notices (D-95), made by the build.
+ * 6. The public JavaScript budget (NFR-01): 30 KB gzip per page, the
+ *    feed/carousel island excepted (60 KB).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { gzipSync } from 'node:zlib';
 
 const root = path.join(import.meta.dirname, '..');
 
@@ -110,6 +113,29 @@ if (!existsSync(adminNotices)) {
 }
 if (existsSync(path.join(root, 'apps/public/dist/client/third-party-notices.txt'))) {
   failures.push('apps/public: a third-party-notices.txt is in the public build (D-123)');
+}
+
+// 6. NFR-01's JavaScript budget, checked on the build so it can't creep (M7
+//    step 8). A page can't load more script than the build contains, so while
+//    ALL of the public build's JavaScript fits in the per-page 30 KB, every
+//    page does, the feed included. Simple and conservative; if the whole
+//    build ever outgrows 30 KB, this must become a per-page count (each
+//    page's scripts and what they import) before anything ships.
+const PAGE_BUDGET = 30 * 1024;
+let publicJs = 0;
+for (const file of files(path.join(root, 'apps/public/dist/client'), ['.js', '.mjs'])) {
+  publicJs += gzipSync(readFileSync(file), { level: 9 }).length;
+}
+const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
+if (publicJs === 0) {
+  failures.push('apps/public: no JavaScript found in the build (was it built?)');
+} else if (publicJs > PAGE_BUDGET) {
+  failures.push(
+    `apps/public: all public JavaScript is ${kb(publicJs)} gzip, over the 30 KB a page may load ` +
+      `(NFR-01). Count per page (the feed island may use 60 KB) instead of in total.`,
+  );
+} else {
+  console.log(`Public JavaScript, all pages together: ${kb(publicJs)} gzip (budget 30 KB a page).`);
 }
 
 if (failures.length > 0) {

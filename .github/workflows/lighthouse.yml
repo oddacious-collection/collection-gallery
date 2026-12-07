@@ -1,0 +1,54 @@
+# Lighthouse lab audit of production (NFR-01/03; M7 step 8). Run by hand:
+# Actions → Lighthouse → Run workflow. It uses the `production` environment
+# only for the Access service token that gets past cg-prelaunch (the one
+# smoke:production uses), so it waits for your approval like a deploy, but it
+# only reads public pages: nothing is deployed or changed. After launch it
+# runs anonymously (vars.PRODUCTION_LAUNCHED). Results go to the job summary;
+# Lighthouse's own report is never saved (it would hold the token).
+name: Lighthouse
+
+on:
+  workflow_dispatch:
+    inputs:
+      video_item:
+        description: 'Optional: the path of a public item with a video, e.g. /item/some-name'
+        type: string
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: lighthouse
+  cancel-in-progress: false
+
+jobs:
+  lighthouse:
+    name: Lighthouse (production, mobile)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      # Its own lockfile (tools/lighthouse), so CI's main install stays small.
+      # No package in it has an install script; --ignore-scripts keeps it so.
+      - run: npm ci --ignore-scripts
+        working-directory: tools/lighthouse
+      - name: Run Lighthouse
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          PRODUCTION_LAUNCHED: ${{ vars.PRODUCTION_LAUNCHED }}
+          VIDEO_ITEM: ${{ inputs.video_item }}
+        run: |
+          set -uo pipefail
+          node tools/lighthouse/run.ts | tee lighthouse.md
+          status=${PIPESTATUS[0]}
+          cat lighthouse.md >> "${GITHUB_STEP_SUMMARY}"
+          exit "${status}"
