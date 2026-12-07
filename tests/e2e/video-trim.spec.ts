@@ -4,13 +4,16 @@
  * script under the REAL admin security headers (CSP and Trusted Types), with
  * a minimal copy of the item editor's video section, as the photo harness.
  *
- * Playwright's browsers can't encode or decode H.264, so the test clip is
- * VP9: one frame, encoded here by the browser, repeated once a second into a
- * clip of the wanted length (a few KB, made at test time, nothing committed).
- * The uploader reads it like any clip; only the steps after "Process and
- * upload" need H.264, and they are covered by the core unit tests (the 720p
- * size rule and the server's check) and the owner's phone test on staging.
- * Chromium only: it is the browser whose WebCodecs reliably encode VP9.
+ * Playwright's browsers often can't encode or decode H.264, so the test clip
+ * uses the first codec the browser can both encode and decode (VP9, VP8, then
+ * H.264): one frame, encoded here by the browser, repeated once a second into
+ * a clip of the wanted length (a few KB, made at test time, nothing
+ * committed). The uploader reads it like any clip; only the steps after
+ * "Process and upload" need H.264 encoding, and they are covered by the core
+ * unit tests (the 720p size rule and the server's check) and the owner's
+ * phone test on staging. A browser that can decode VP8 but not encode uses a
+ * stored 68-byte frame; one without WebCodecs decoding (Playwright's WebKit
+ * on Windows) skips the test, as the uploader can't open any video there.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -28,7 +31,6 @@ import { securityHeaders } from '../../packages/core/src/headers.ts';
 const ORIGIN = 'http://admin.video-trim-harness.localhost';
 const ITEM = '01J0000000000000000000ITEM';
 const ASSETS = path.join(import.meta.dirname, '../../apps/admin/dist/client/_astro');
-const CODEC = 'vp09.00.10.08';
 const SIZE = { width: 64, height: 36 };
 
 /** The built script that contains the video uploader. */
@@ -72,52 +74,139 @@ const PAGE = (script: string) => `<!doctype html>
 </div>
 </main></body></html>`;
 
-/** One VP9 key frame, encoded by the browser. */
-async function vp9Frame(page: Page): Promise<Uint8Array> {
-  const b64 = await page.evaluate(
-    async ({ codec, width, height }) => {
-      const chunks: EncodedVideoChunk[] = [];
-      const encoder = new VideoEncoder({
-        output: (chunk) => chunks.push(chunk),
-        error: (e) => {
-          throw e;
-        },
-      });
-      encoder.configure({ codec, width, height, bitrate: 100_000 });
-      const canvas = new OffscreenCanvas(width, height);
-      const ctx = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D;
-      ctx.fillStyle = '#3a6';
-      ctx.fillRect(0, 0, width, height);
-      const frame = new VideoFrame(canvas, { timestamp: 0 });
-      encoder.encode(frame, { keyFrame: true });
-      frame.close();
-      await encoder.flush();
-      const chunk = chunks[0];
-      if (!chunk) throw new Error('no frame');
-      const bytes = new Uint8Array(chunk.byteLength);
-      chunk.copyTo(bytes);
-      return btoa(String.fromCharCode(...bytes));
+/** A key frame encoded by the browser, with the decoder setup it needs. */
+interface TestFrame {
+  codec: 'vp9' | 'vp8' | 'avc';
+  config: { codec: string; description?: Uint8Array };
+  data: Uint8Array;
+}
+
+/**
+ * A 64×36 VP8 key frame (one flat colour, 68 bytes), made once with Chromium's
+ * encoder: for a browser that can decode VP8 but not encode it.
+ */
+const VP8_FRAME =
+  'sAMAnQEqQAAkAAAHCIWFiJmEiAEkEBOt0SQD+AIIIRUvMIP3zogA/u89b/7Wh1aHVofy3f/yQj5IR8kI/+Rn7yB/PgA=';
+
+/**
+ * One key frame in the first codec this browser can both encode and decode
+ * (VP9, VP8, then H.264); else the stored VP8 frame if it can decode VP8;
+ * else null.
+ */
+async function testFrame(page: Page): Promise<TestFrame | null> {
+  const encoded = await encodedFrame(page);
+  if (encoded) return encoded;
+  const decodesVp8 = await page.evaluate(async () => {
+    try {
+      return (
+        typeof VideoDecoder !== 'undefined' &&
+        (await VideoDecoder.isConfigSupported({ codec: 'vp8' })).supported === true
+      );
+    } catch {
+      return false;
+    }
+  });
+  if (!decodesVp8) return null;
+  return {
+    codec: 'vp8',
+    config: { codec: 'vp8' },
+    data: Uint8Array.from(Buffer.from(VP8_FRAME, 'base64')),
+  };
+}
+
+async function encodedFrame(page: Page): Promise<TestFrame | null> {
+  const got = await page.evaluate(async ({ width, height }) => {
+    const candidates = [
+      { name: 'vp9', codec: 'vp09.00.10.08' },
+      { name: 'vp8', codec: 'vp8' },
+      { name: 'avc', codec: 'avc1.42001f' },
+    ] as const;
+    const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
+    for (const c of candidates) {
+      if (typeof VideoEncoder === 'undefined' || typeof VideoDecoder === 'undefined') return null;
+      const config = {
+        codec: c.codec,
+        width,
+        height,
+        bitrate: 100_000,
+        ...(c.name === 'avc' ? { avc: { format: 'avc' as const } } : {}),
+      };
+      try {
+        if (!(await VideoEncoder.isConfigSupported(config)).supported) continue;
+        if (!(await VideoDecoder.isConfigSupported({ codec: c.codec })).supported) continue;
+        let chunk: EncodedVideoChunk | null = null;
+        let description: Uint8Array | null = null;
+        const encoder = new VideoEncoder({
+          output: (out, meta) => {
+            chunk ??= out;
+            const d = meta?.decoderConfig?.description;
+            if (d && !description) {
+              description = new Uint8Array(
+                d instanceof ArrayBuffer ? d.slice(0) : (d.buffer as ArrayBuffer).slice(0),
+              );
+            }
+          },
+          error: () => {},
+        });
+        encoder.configure(config);
+        const canvas = new OffscreenCanvas(width, height);
+        const ctx = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D;
+        ctx.fillStyle = '#3a6';
+        ctx.fillRect(0, 0, width, height);
+        const frame = new VideoFrame(canvas, { timestamp: 0 });
+        encoder.encode(frame, { keyFrame: true });
+        frame.close();
+        await encoder.flush();
+        encoder.close();
+        const first = chunk as EncodedVideoChunk | null;
+        if (!first) continue;
+        const data = new Uint8Array(first.byteLength);
+        first.copyTo(data);
+        return {
+          name: c.name,
+          codec: c.codec,
+          data: b64(data),
+          description: description ? b64(description) : null,
+        };
+      } catch {
+        continue;
+      }
+    }
+    return null;
+  }, SIZE);
+  if (!got) return null;
+  const bytes = (s: string) => Uint8Array.from(Buffer.from(s, 'base64'));
+  return {
+    codec: got.name,
+    config: {
+      codec: got.codec,
+      ...(got.description ? { description: bytes(got.description) } : {}),
     },
-    { codec: CODEC, ...SIZE },
-  );
-  return Uint8Array.from(Buffer.from(b64, 'base64'));
+    data: bytes(got.data),
+  };
 }
 
 /** A silent clip `seconds` long: the same key frame once a second. */
-async function clip(frame: Uint8Array, seconds: number): Promise<Buffer> {
+async function clip(frame: TestFrame, seconds: number): Promise<Buffer> {
   const output = new Output({
     format: new Mp4OutputFormat({ fastStart: 'in-memory' }),
     target: new BufferTarget(),
   });
   output.setMetadataTags({ creationTime: null });
-  const video = new EncodedVideoPacketSource('vp9');
+  const video = new EncodedVideoPacketSource(frame.codec);
   output.addVideoTrack(video, { frameRate: 1 });
   await output.start();
   for (let i = 0; i < seconds; i++) {
     await video.add(
-      new EncodedPacket(frame, 'key', i, 1),
+      new EncodedPacket(frame.data, 'key', i, 1),
       i === 0
-        ? { decoderConfig: { codec: CODEC, codedWidth: SIZE.width, codedHeight: SIZE.height } }
+        ? {
+            decoderConfig: {
+              ...frame.config,
+              codedWidth: SIZE.width,
+              codedHeight: SIZE.height,
+            },
+          }
         : undefined,
     );
   }
@@ -179,14 +268,12 @@ async function harness(page: Page): Promise<string[]> {
 
 test.describe.configure({ timeout: 120_000 });
 
-test('video limits: 5 minutes at most, 720p over 2½ minutes (D-NEW-C-1)', async ({
-  page,
-  browserName,
-}) => {
-  test.skip(browserName !== 'chromium', 'The test clip is VP9, made with Chromium’s encoder.');
+test('video limits: 5 minutes at most, 720p over 2½ minutes (D-NEW-C-1)', async ({ page }) => {
   const violations = await harness(page);
   await page.goto(`${ORIGIN}/blank`);
-  const frame = await vp9Frame(page);
+  const frame = await testFrame(page);
+  test.skip(!frame, 'This browser has no WebCodecs video decoding (the uploader needs it).');
+  if (!frame) return;
   const long = await clip(frame, 301);
   const short = await clip(frame, 130);
 
