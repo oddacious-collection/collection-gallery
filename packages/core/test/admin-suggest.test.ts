@@ -13,6 +13,7 @@ import {
   SUGGEST_MAX_TAGS,
   SUGGEST_MODEL,
   SuggestRequest,
+  checkAnswer,
   parseAnswer,
   suggestForItem,
   suggestionsToday,
@@ -158,6 +159,34 @@ describe('Suggest tags: the answer is checked, never trusted', () => {
     expect(await suggestForItem(deps(slow, { timeoutMs: 20 }), item.id, TEXT, freshDay())).toEqual({
       available: false,
     });
+  });
+
+  it('long runs of spaces take linear time (CodeQL js/polynomial-redos)', () => {
+    const tree = [
+      { id: 'T', parentId: null, name: 'Top' },
+      { id: 'M', parentId: 'T', name: 'Mid' },
+    ];
+    const spaces = ' '.repeat(200_000);
+    const started = Date.now();
+    // No separator at all: the slow case for the old pattern.
+    const none = checkAnswer({ tags: [], categories: [`x${spaces}y`] }, [], tree, {
+      tags: [],
+      categoryIds: [],
+    });
+    // Spaces around the separators still match.
+    const found = checkAnswer(
+      { tags: [], categories: [`${spaces}Top${spaces}›${spaces}Mid${spaces}`] },
+      [],
+      tree,
+      { tags: [], categoryIds: [] },
+    );
+    const fenced = parseAnswer({
+      response: `\`\`\`json${' '.repeat(7000)}{"tags":["A"]}${' '.repeat(500)}\`\`\``,
+    });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(none.categories).toEqual([]);
+    expect(found.categories).toEqual([{ id: 'M', path: 'Top › Mid' }]);
+    expect(fenced).toEqual({ tags: ['A'], categories: [] });
   });
 
   it('reads a fenced JSON answer, or a JSON object', () => {

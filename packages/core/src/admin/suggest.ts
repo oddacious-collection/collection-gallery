@@ -127,10 +127,15 @@ const SEP = ' › ';
 /** Compare names the way the owner would: case, accents and spacing aside. */
 const norm = (s: string) =>
   s.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
-/** A path as the model may write it: any of › > / as the separator. */
+/**
+ * A path as the model may write it: any of › > / » as the separator. Split
+ * on the single character, then trim each part (`norm`): no repeated
+ * pattern around the separator, so the time is linear in the length
+ * (CodeQL js/polynomial-redos).
+ */
 const normPath = (s: string) =>
   s
-    .split(/\s*(?:›|>|\/|»)\s*/)
+    .split(/[›>/»]/)
     .map(norm)
     .filter(Boolean)
     .join('>');
@@ -204,10 +209,14 @@ function answerText(raw: unknown): string | null {
 export function parseAnswer(raw: unknown): z.infer<typeof Answer> | null {
   const text = answerText(raw);
   if (text === null || text.length > ANSWER_MAX_CHARS) return null;
-  const body = text
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/, '');
+  // Without regular expressions around the spaces (linear time).
+  let body = text.trim();
+  if (body.startsWith('```')) {
+    body = body.slice(3);
+    if (body.slice(0, 4).toLowerCase() === 'json') body = body.slice(4);
+  }
+  if (body.endsWith('```')) body = body.slice(0, -3);
+  body = body.trim();
   try {
     const parsed = Answer.safeParse(JSON.parse(body));
     return parsed.success ? parsed.data : null;
