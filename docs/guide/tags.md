@@ -6,11 +6,15 @@ Tags are loose labels that cut across categories, such as **Iron**, **Signed** o
 
 On the item's page, type tags in the **Tags** card, separated by commas, and save. A new tag is created the first time you use it.
 
+A new tag gets a capital at the start of each word, except short joining words (a, an, and, of, the, in, on, for, by, to, or) unless they come first: **stone tools** becomes **Stone Tools**, **rocks of the moon** becomes **Rocks of the Moon**. Capitals are only ever added, never taken away, so **NASA** or **iPhone** stay as you typed them. Typing an existing tag in other capitals (**stone tools** when **Stone Tools** exists) just uses that tag.
+
 While you type, existing tags that match appear as buttons under the box: click one to use it. If a tag you typed would be new but looks like one you already have (for example **meteorite** when **meteorites** exists, or a one-letter typo), you'll see **Did you mean…?** with the existing tag to click instead. Nothing is saved until you press **Save tags**.
 
 Tag names are words in Latin-alphabet languages: letters (accents are fine), digits, spaces, hyphens, apostrophes, ampersands, full stops, slashes, brackets and plus signs. Emoji and other scripts are refused with a message, never dropped silently.
 
 If the item's categories suggest tags, they appear as one-click buttons under the box; see below. Imported Instagram drafts also show their old hashtags as one-click suggestions. See [Instagram import and review](import.md).
+
+Those hashtag suggestions follow the Tags page: a hashtag whose tag you renamed or combined is offered under the tag's name now (so **#stonetools** is offered as **Stone Tools** after you rename it), and a hashtag whose tag is in the trash isn't offered. Typing an old name yourself still makes a new tag with that name.
 
 ## Suggested tags for a category
 
@@ -34,7 +38,8 @@ Tags are always listed A–Z, ignoring capitals and accents, with numbers in num
 Type the new name in **Rename to** and press **Rename**.
 
 - If no other tag has that name, the tag is simply renamed. Every item keeps it, and old links to the tag forward to the new name.
-- If another tag already has that name, you're asked whether to **combine** them, with how many items each one has. Say yes and every item of both tags gets the name **exactly as you typed it** (so you can also fix capitals this way), and the tag you started from goes away. Each item's history records the change. Say no and nothing changes.
+- If another tag already has that name, you're asked whether to **combine** them, with how many items each one has. Say yes and every item of both tags gets the name **as you typed it** (so you can also add capitals this way), and the tag you started from goes away. Each item's history records the change. Say no and nothing changes.
+- New names get the capitals rule above. Capitals are only added, so renaming **Meteorite** to **meteorite** leaves it as **Meteorite**.
 - If a tag with that name is in the trash, restore it first (below), then try again.
 
 After each change, a line at the top of the page says what happened, for example _Combined: "meteorite" is gone and 5 items now show "Meteorites"._

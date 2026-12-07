@@ -297,7 +297,8 @@ describe('hashtag rules never get stuck on one draft', () => {
     } while (cursor);
     expect(failed).toBeGreaterThanOrEqual(1);
     expect((await getItem(env.DB, full)).tagNames).toHaveLength(50);
-    expect((await getItem(env.DB, later)).tagNames).toEqual([`tag-${word}`]);
+    // A new tag gets the capitals rule.
+    expect((await getItem(env.DB, later)).tagNames).toEqual([`Tag-${word}`]);
     await setHashtagRule(env.DB, { hashtag: word, categoryId: null, tagName: null }, ACTOR);
   });
 });

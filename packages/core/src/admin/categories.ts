@@ -12,6 +12,7 @@ import { drizzle } from 'drizzle-orm/d1';
 import { z } from 'zod';
 import { LICENSES, categories, categoryClosure, itemCategories } from '../db/schema.ts';
 import { ulid } from '../ids.ts';
+import { nameCase } from '../name-case.ts';
 import { SLUG_MAX_LENGTH, SLUG_PATTERN, slugify, uniqueSlug } from '../slug.ts';
 import { audit, run, type Db, type Op } from './db-util.ts';
 import { DomainError } from './domain-error.ts';
@@ -22,7 +23,8 @@ export type CategoryRow = typeof categories.$inferSelect;
 
 const id = z.string().min(1).max(32);
 const fields = {
-  name: singleLine(100),
+  // The capitals rule (owner, 2026-12-06): capitals only added; the slug never changes.
+  name: singleLine(100).transform(nameCase),
   slug: z.string().max(SLUG_MAX_LENGTH).regex(SLUG_PATTERN),
   description: z.string().max(5_000),
   defaultLicense: z.enum(LICENSES).nullable(),

@@ -8,6 +8,8 @@ An item can be in several categories. It also shows up in every category above t
 
 A public item needs at least one category.
 
+When you tick categories on an item (in the item editor or the review queue), the categories above a ticked one show a grey **✓ via …**: the item will be listed there anyway, so there's no need to tick them. If you tick a category **and** one below it, a note says the upper tick isn't needed, with a button to untick it. Nothing is unticked unless you press it.
+
 ## Making and changing categories
 
 On the **Categories** page:
@@ -17,6 +19,8 @@ On the **Categories** page:
 - **Move under** puts a category (with everything below it) under another one. A category can't go inside itself.
 - **↑ / ↓** change the order among its neighbours. On a computer you can also drag categories with the mouse.
 - **Delete** works only for an empty category.
+
+Names get a capital at the start of each word, except short joining words (a, an, and, of, the, in, on, for, by, to, or) unless they come first: **rocks of the moon** is saved as **Rocks of the Moon**. Capitals are only ever added, never taken away, so **NASA** or **McDonald** stay as you typed them. While you type a name, a line under the box shows how it will be saved. The URL name never changes because of this.
 
 ## Fields and suggested tags for a category
 

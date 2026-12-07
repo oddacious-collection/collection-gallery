@@ -31,9 +31,10 @@ import {
   valuations,
 } from '../db/schema.ts';
 import { ulid } from '../ids.ts';
+import { nameCase } from '../name-case.ts';
 import { sortTagNames } from '../tag-order.ts';
 import { slugify, uniqueSlug } from '../slug.ts';
-import { audit, run, type Db, type Op } from './db-util.ts';
+import { audit, run, slices, type Db, type Op } from './db-util.ts';
 import { DomainError } from './domain-error.ts';
 import { reindexItemOps } from './search-index.ts';
 import {
@@ -401,7 +402,74 @@ export interface AdminItem extends ItemRow {
   mediaCount: number;
 }
 
-export async function getItem(d1: D1Database, id: string): Promise<AdminItem> {
+/**
+ * A draft's one-click hashtag offers (D-42) as the editor and the review
+ * queue show them, following the tag manager (D-84):
+ * - a word that is an old address of a renamed or combined tag
+ *   (`tag_redirects`) is offered as that tag's current name, so clicking it
+ *   adds the tag instead of making a new one with the old name;
+ * - a word whose tag is in the trash isn't offered (adding it would fail);
+ * - a word that is an existing tag's address is offered as that tag's name;
+ * - any other word is offered as the new tag it would make (capitals rule).
+ * Offers that come out the same are shown once. Display only: the stored
+ * list is unchanged, and typing a name keeps D-84's rule (a new tag owns its
+ * name; `setItemTags`).
+ */
+export async function resolveHashtagOffers(db: Db, words: string[]): Promise<string[]> {
+  const slugOf = words.map((w) => slugify(w, ''));
+  const slugs = [...new Set(slugOf.filter((s) => s !== ''))];
+  const meant = new Map<string, { name: string; deletedAt: string | null }>();
+  for (const part of slices(slugs)) {
+    const [direct, moved] = await db.batch([
+      db
+        .select({ slug: tags.slug, name: tags.name, deletedAt: tags.deletedAt })
+        .from(tags)
+        .where(inArray(tags.slug, part)),
+      db
+        .select({ slug: tagRedirects.oldSlug, name: tags.name, deletedAt: tags.deletedAt })
+        .from(tagRedirects)
+        .innerJoin(tags, eq(tags.id, tagRedirects.tagId))
+        .where(inArray(tagRedirects.oldSlug, part)),
+    ]);
+    for (const r of moved) meant.set(r.slug, r);
+    // A tag's own address wins over a redirect (D-84: a new tag owns its name).
+    for (const r of direct) meant.set(r.slug, r);
+  }
+  const out: string[] = [];
+  const seen = new Set<string>();
+  words.forEach((word, i) => {
+    const slug = slugOf[i] ?? '';
+    const tag = slug ? meant.get(slug) : undefined;
+    if (tag && tag.deletedAt !== null) return;
+    const name = tag ? tag.name : slug ? nameCase(word) : word;
+    const key = slugify(name, '') || name.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(name);
+  });
+  return out;
+}
+
+/** The stored hashtag list (a JSON array of words), or null if it isn't one. */
+function storedOffers(json: string): string[] | null {
+  try {
+    const parsed: unknown = JSON.parse(json);
+    return Array.isArray(parsed) && parsed.every((w) => typeof w === 'string') ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One item for the admin. Its `suggestedTags` are the hashtag offers as
+ * shown (`resolveHashtagOffers`); pass `storedOffers: true` for the list as
+ * stored (the spreadsheet compares against that).
+ */
+export async function getItem(
+  d1: D1Database,
+  id: string,
+  opts: { storedOffers?: boolean } = {},
+): Promise<AdminItem> {
   const db = drizzle(d1);
   const row = await getRow(db, id);
   const rel = await readRelations(db, id);
@@ -411,8 +479,11 @@ export async function getItem(d1: D1Database, id: string): Promise<AdminItem> {
         .from(tags)
         .where(and(inArray(tags.id, rel.tagIds), isNull(tags.deletedAt)))
     : [];
+  const words =
+    opts.storedOffers || row.suggestedTags === null ? null : storedOffers(row.suggestedTags);
   return {
     ...row,
+    ...(words ? { suggestedTags: JSON.stringify(await resolveHashtagOffers(db, words)) } : {}),
     categoryIds: rel.categoryIds,
     tagNames: sortTagNames(tagRows.map((t) => t.name)), // D-92
     mediaCount: rel.mediaIds.length,
@@ -735,7 +806,13 @@ export async function setItemTags(
   const existingBySlug = new Map(existing.map((t) => [t.slug, t.id]));
   const created = slugs
     .filter((s) => !existingBySlug.has(s))
-    .map((s) => ({ id: ulid(now.getTime()), name: bySlug.get(s) ?? s, slug: s, createdAt: at }));
+    // A new tag gets the capitals rule (owner, 2026-12-06); its slug is unchanged by it.
+    .map((s) => ({
+      id: ulid(now.getTime()),
+      name: nameCase(bySlug.get(s) ?? s),
+      slug: s,
+      createdAt: at,
+    }));
   const tagIds = [...existing.map((t) => t.id), ...created.map((t) => t.id)].sort();
 
   const rel = await readRelations(db, id);

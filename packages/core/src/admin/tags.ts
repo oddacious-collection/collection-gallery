@@ -23,6 +23,7 @@ import {
   tagRedirects,
   tags,
 } from '../db/schema.ts';
+import { nameCase } from '../name-case.ts';
 import { slugify } from '../slug.ts';
 import { compareTagNames } from '../tag-order.ts';
 import { audit, run, type Db, type Op } from './db-util.ts';
@@ -134,7 +135,8 @@ export async function renameTag(
   actor: string,
   now: Date = new Date(),
 ): Promise<TagRow> {
-  const name = TagName.parse(newName);
+  // The capitals rule (owner, 2026-12-06): capitals only added; the slug never changes.
+  const name = nameCase(TagName.parse(newName));
   const db = drizzle(d1);
   const at = now.toISOString();
   const current = await liveRow(db, tagId);
@@ -191,7 +193,7 @@ export async function renameTag(
 
 export interface TagChangeResult {
   kind: 'renamed' | 'combined';
-  /** The tag's name now (the name that was typed). */
+  /** The tag's name now (the name that was typed, with the capitals rule). */
   name: string;
   /** Items carrying it now. */
   items: number;
@@ -211,7 +213,7 @@ async function itemCount(db: Db, tagId: string): Promise<number> {
  * another tag already uses is refused with that tag's item count, unless
  * `combine` is set: then every item moves to that tag and this one goes
  * (a merge). Either way the name that was typed is the one that survives,
- * exactly as typed.
+ * as typed apart from the capitals rule (`nameCase`: capitals only added).
  */
 export async function renameOrCombineTag(
   d1: D1Database,
@@ -221,7 +223,7 @@ export async function renameOrCombineTag(
   opts: { combine?: boolean } = {},
   now: Date = new Date(),
 ): Promise<TagChangeResult> {
-  const name = TagName.parse(newName);
+  const name = nameCase(TagName.parse(newName));
   const slug = slugify(name, '');
   if (!slug) throw new DomainError('invalid', { reason: 'tag_name' });
   const db = drizzle(d1);

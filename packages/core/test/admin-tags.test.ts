@@ -25,6 +25,7 @@ import {
   restoreTag,
   trashTag,
 } from '../src/admin/tags.ts';
+import { nameCase } from '../src/name-case.ts';
 import { getPublicItemDetail, listContextCards, publicTagRedirect } from '../src/public/catalog.ts';
 import { ACTOR, count, insertCategory, insertMedia } from './db-helpers.ts';
 
@@ -258,7 +259,13 @@ describe('one Rename box: rename, or combine with a tag that has the name (D-90)
 
     const e = await refusal(renameOrCombineTag(env.DB, id, typed, ACTOR));
     expect(e.code).toBe('conflict');
-    expect(e.details).toMatchObject({ reasons: ['tag_exists'], tag: theirs, items: 2, mine: 2 });
+    // Made from a lower-case name, the tag got the capitals rule.
+    expect(e.details).toMatchObject({
+      reasons: ['tag_exists'],
+      tag: nameCase(theirs),
+      items: 2,
+      mine: 2,
+    });
     expect((await getItem(env.DB, a.id)).tagNames).toEqual([mine]); // nothing changed yet
 
     const r = await renameOrCombineTag(env.DB, id, typed, ACTOR, { combine: true });

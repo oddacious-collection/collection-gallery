@@ -1,5 +1,10 @@
 ---
-/** Nested category checkboxes for the item editor (recursive). */
+/**
+ * Nested category checkboxes for the item editor and the review queue
+ * (recursive). scripts/category-checks.ts shows what a tick implies: a greyed
+ * "✓ via …" on the categories above a ticked one, and a note offering to
+ * untick a category whose subcategory is ticked too.
+ */
 import type { CategoryNode } from '@cg/core/admin';
 
 interface Props {
@@ -12,7 +17,7 @@ const children = byParent.get(parentId) ?? [];
 ---
 
 {children.length > 0 && (
-  <ul class="checks tree">
+  <ul class="checks tree" data-category-checks={parentId === null ? '' : undefined}>
     {children.map((c) => (
       <li>
         <label class="inline">
@@ -30,3 +35,7 @@ const children = byParent.get(parentId) ?? [];
     ))}
   </ul>
 )}
+
+<script>
+  import '../scripts/category-checks.ts';
+</script>

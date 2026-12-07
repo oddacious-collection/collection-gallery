@@ -5,9 +5,14 @@
  *   2. adds a ticked checkbox for it in the Categories list, under its parent;
  *   3. saves the item's categories (PUT /api/items/:id/categories);
  *   4. updates the publish checklist in place.
- * No page reload, so unsaved edits elsewhere on the page are kept.
+ * No page reload, so unsaved edits elsewhere on the page are kept. The name
+ * box shows the name as it will be saved (the capitals rule), and the new
+ * checkbox uses the name the server saved.
  * DOM is built with createElement/textContent only (Trusted Types).
  */
+
+import './category-checks.ts';
+import { attachNameCasePreview } from './name-case-preview.ts';
 
 const CSRF = { 'x-cg-request': '1', 'content-type': 'application/json' };
 
@@ -121,6 +126,7 @@ function init(form: HTMLFormElement): void {
   const message = panel?.querySelector<HTMLElement>('[data-new-category-message]');
   const itemId = form.dataset['itemId'];
   if (!panel || !nameInput || !parentSelect || !button || !message || !itemId) return;
+  attachNameCasePreview(nameInput);
 
   const say = (text: string, ok: boolean) => {
     message.textContent = text;
@@ -140,12 +146,14 @@ function init(form: HTMLFormElement): void {
     try {
       const created = await send('POST', '/api/categories', { name, parentId: parentId || null });
       const id = String(created['id'] ?? '');
+      // As saved, with the capitals rule ("rocks of the moon" → "Rocks of the Moon").
+      const saved = typeof created['name'] === 'string' ? created['name'] : name;
       const list = listFor(form, parentId);
       if (!id || !list)
         throw new Error('Created, but the list could not be updated. Reload the page.');
-      list.appendChild(checkbox(id, name));
+      list.appendChild(checkbox(id, saved));
       form.querySelector('[data-no-categories]')?.remove();
-      addParentOption(parentSelect, id, name, parentId);
+      addParentOption(parentSelect, id, saved, parentId);
 
       const categoryIds = Array.from(
         form.querySelectorAll<HTMLInputElement>('input[name="categoryIds"]:checked'),
@@ -155,7 +163,8 @@ function init(form: HTMLFormElement): void {
       // The ticks were just saved too.
       delete form.dataset['dirty'];
       nameInput.value = '';
-      say(`Created “${name}” and added this item to it.`, true);
+      nameInput.dispatchEvent(new Event('input'));
+      say(`Created “${saved}” and added this item to it.`, true);
     } catch (err) {
       say(err instanceof Error ? err.message : 'Something went wrong.', false);
     } finally {

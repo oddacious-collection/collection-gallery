@@ -22,14 +22,16 @@ describe('tag order (D-92)', () => {
     await setItemTags(
       env.DB,
       item.id,
-      ['Zz order', 'carbonaceous order', 'CK order', 'aa order'],
+      ['Zz order', 'carbonaceous order', 'CK order', 'aa order', 'cB order'],
       ACTOR,
     );
+    // New tags get the capitals rule; a word typed with a capital stays as typed.
     expect((await getItem(env.DB, item.id)).tagNames).toEqual([
-      'aa order',
-      'carbonaceous order',
-      'CK order',
-      'Zz order',
+      'Aa Order',
+      'Carbonaceous Order',
+      'cB Order',
+      'CK Order',
+      'Zz Order',
     ]);
   });
 });
