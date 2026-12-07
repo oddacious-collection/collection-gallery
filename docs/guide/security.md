@@ -50,14 +50,20 @@ Every request the site's code answers, on the public site and in the admin, is n
 
 A visitor's requests are logged one by one up to a generous number a minute (120 on the public site, 600 in the admin). Past that, one line a minute says how many more there were ("summary of …"), so a flood can't flood the log. A line near the top of this page says roughly how many requests the log holds and since when.
 
+Two kinds of junk on the public site are summarised the same way, one line a minute per visitor, so the log stays readable:
+
+- **Attack paths the site doesn't have**: addresses only attack tools ask for ("/wp-admin", "/.env", "/.git" and the like). The public internet sends a lot of these; a "not found" or a refusal is the site working. They show as "summary of N attack-path requests, e.g. this one", and the line's address is one of them.
+- **Not-found answers past the first 10 a minute** from one visitor. The first 10 are still logged one by one, so a broken link a real visitor followed can be found; the rest show as "summary of N more not-found".
+
+A summary's number is "at least": the last few requests of a burst are only counted when that visitor comes back, and a count is lost if Cloudflare restarts the site's code.
+
 Choose an address anywhere on this page to see that visitor's requests (the newest 200).
 
 ## Findings
 
 Every hour the log is checked for things worth your attention. **Nothing is blocked because of a finding**; they're for you to look at.
 
-- **Scanning**: one visitor with 30 or more "not found" answers in an hour, or trying 3 or more addresses that only attack tools ask for ("/wp-admin", "/.env", "/.git" and the like; the site has none of them). The public internet sees a lot of this; one finding now and then is normal.
-- **Trying hidden or missing items**: one visitor asking for 20 or more item or photo addresses in an hour that don't exist or are hidden (both get the same "not found").
+- **Attack path answered**: an address that only attack tools ask for ("/.env", "/.git", "/wp-admin" and the like) got a real answer instead of "not found". The site has none of these, so an answer means something is reachable that shouldn't be. Emailed **within the hour**, not left for the daily email. Open the address in a private browser window: if it shows anything, tell Claude. These lines are never summarised and never dropped, however busy the visitor.
 - **Bulk downloading**: one visitor fetching 500 or more different photo or video files in an hour.
 - **Very heavy use**: one visitor making more requests in a minute than the log notes one by one, or 3,000 or more in an hour.
 - **Blocked for a day**: someone reached the third level of a search, Surprise me or likes limit.
@@ -65,7 +71,13 @@ Every hour the log is checked for things worth your attention. **Nothing is bloc
 - **Admin used from somewhere new**: you (or someone signed in as you) used the admin from a country or network not seen in the last 90 days. Emailed **at once**. Expect one the first time you use the admin, and when you travel or use a new network.
 - **Admin reached without a valid sign-in**: a request reached the admin's code without Cloudflare Access letting it through. This should never happen; it would mean a setting is wrong. Emailed **at once** (at most once an hour; the rest are counted).
 
-New findings are emailed to you in **one email a day** (if there are any), except the two admin ones, which are emailed straight away. The emails go to your admin sign-in address unless a separate alert address has been set.
+New findings are emailed to you in **one email a day** (if there are any), except "attack path answered" and the two admin ones, which are emailed straight away. The emails go to your admin sign-in address unless a separate alert address has been set.
+
+**No longer checked** (since 7 December 2026): "Scanning" (many not-found answers or attack paths) and "Trying hidden or missing items". Both fired on the internet's background noise and on the site's own test runs, and told you nothing: a hidden item and a missing one give the same "not found", so trying them learns nothing. Findings of these kinds made before then still show here until they're deleted after 12 months.
+
+**Search engines' crawlers.** When Cloudflare has checked that a visitor really is a known crawler (Google's, Bing's and so on), its category shows next to the browser in the visitor's requests. A verified crawler makes no finding except "attack path answered", and never counts toward bulk downloading or very heavy use: crawlers read a lot by design. They are still limited and logged like anyone. A visitor that only _claims_ to be Googlebot is an ordinary visitor.
+
+**Our own test runs.** Each time a new version goes live, the site's leak check reads every page once from one address, so expect about 2 findings each time (very heavy use, maybe bulk downloading). They show that the check ran; there's no secret way to hide them, on purpose, because a secret like that could be used by an attacker to hide too.
 
 The numbers are first guesses for a quiet site and will be tuned once real visitors arrive.
 

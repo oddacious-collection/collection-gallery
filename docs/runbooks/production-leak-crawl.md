@@ -66,9 +66,11 @@ collection in.
   collection in, several thousand requests: about 5 to 10 minutes).
 - **It shows up in the security log.** The crawl is one visitor asking for
   thousands of pages and hidden addresses, so the hourly detections will
-  report it (scanning, hidden items, very heavy use) in the next daily email.
-  Those findings come from a GitHub address within an hour after a
-  production deploy you approved. See D-128 for how this is handled.
+  report it (very heavy use, maybe bulk downloading: about 2 findings) in
+  the next daily email; its not-found answers are summarised, not logged
+  one by one. Those findings come from a GitHub address within an hour
+  after a production deploy you approved: a receipt that the crawl ran,
+  with no exemption on purpose (D-135).
 - It writes nothing to the content database. Its requests are noted in the
   request log like anyone's.
 

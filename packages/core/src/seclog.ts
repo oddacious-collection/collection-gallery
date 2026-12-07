@@ -13,6 +13,12 @@
  * says how many more there were (at least: counts in a Worker instance that
  * Cloudflare recycles are lost, which only ever undercounts).
  *
+ * Junk on the public site is summarised the same way (D-135): requests for
+ * attack paths that the site refuses or doesn't have (`probe`), and a
+ * visitor's not-found answers past the first few a minute. An attack path
+ * the site *answers* (`probe_answered`) always gets its own row: that's a
+ * real misconfiguration, never folded into a summary.
+ *
  * Shared by the public and admin Workers: imports nothing admin-only.
  */
 import { visitorOf } from './contact-backoff.ts';
@@ -32,6 +38,76 @@ export const RULE_HEADER = 'x-cg-rule';
 
 /** Summary rows carry this rule; their `count` is how many requests they stand for. */
 export const OVERFLOW_RULE = 'log_overflow';
+
+/**
+ * Rules this module sets itself on public requests (D-135). `probe`: an
+ * attack path refused or not found (never written one by one, only counted
+ * into a `probe_summary` row). `probe_answered`: an attack path answered 2xx
+ * or 304, always written. `not_found_summary`: a visitor's not-found answers
+ * past the first {@link NOT_FOUND_ROWS_PER_MINUTE} in a minute.
+ */
+export const PROBE_RULE = 'probe';
+export const PROBE_ANSWERED_RULE = 'probe_answered';
+export const PROBE_SUMMARY_RULE = 'probe_summary';
+export const NOT_FOUND_SUMMARY_RULE = 'not_found_summary';
+
+/** Ordinary not-found answers written one by one per visitor per minute. */
+export const NOT_FOUND_ROWS_PER_MINUTE = 10;
+
+/**
+ * Paths no visitor of this site has a reason to ask for: other software's
+ * admin pages and files that leak secrets. Matched case-insensitively as a
+ * prefix of the path, except the entries starting with `%`, which match
+ * anywhere in it (the site serves no PHP or ASP pages at all, and its own
+ * addresses have no dots except in media files' extensions). A test checks
+ * that none of the public site's real routes matches.
+ */
+export const PROBE_PATTERNS = [
+  '/wp-',
+  '/wordpress',
+  '/xmlrpc',
+  '/.env',
+  '/.git',
+  '/.svn',
+  '/.aws',
+  '/.ssh',
+  '/.ds_store',
+  '/.vscode',
+  '/phpmyadmin',
+  '/pma',
+  '/cgi-bin',
+  '/vendor/',
+  '/server-status',
+  '/actuator',
+  '/admin',
+  '/login',
+  '/user/login',
+  '/boaform',
+  '/hnap1',
+  '/owa/',
+  '/autodiscover',
+  '/config.',
+  '/backup',
+  '%.php',
+  '%.asp',
+  '%.jsp',
+  '%.cgi',
+  '%.sql',
+  '%.bak',
+] as const;
+
+/** Whether a path is one only attack tools ask for (see {@link PROBE_PATTERNS}). */
+export function isProbePath(path: string): boolean {
+  const p = path.toLowerCase();
+  return PROBE_PATTERNS.some((pattern) =>
+    pattern.startsWith('%') ? p.includes(pattern.slice(1)) : p.startsWith(pattern),
+  );
+}
+
+/** An answer that means the site has something there (not refused, not missing). */
+function answered(status: number): boolean {
+  return (status >= 200 && status < 300) || status === 304;
+}
 
 interface RateLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
@@ -172,24 +248,73 @@ export async function writeRows(db: D1Database, rows: RequestRow[]): Promise<voi
 }
 
 /**
- * Requests past the allowance, counted in this Worker instance's memory per
- * visitor until the next summary row. Bounded: a flood from very many
- * addresses can't grow it without limit (the counts are dropped, which only
- * undercounts).
+ * Requests summarised rather than written, counted in this Worker instance's
+ * memory per visitor (and per kind: past the allowance, attack paths,
+ * not-found answers) until the next summary row. Bounded: a flood from very
+ * many addresses can't grow it without limit (the counts are dropped, which
+ * only undercounts).
  */
-const overflow = new Map<string, number>();
-const OVERFLOW_MAX_KEYS = 10_000;
+const pending = new Map<string, number>();
+/** Each visitor's not-found answers in the current clock minute. */
+const notFoundSeen = new Map<string, { minute: number; n: number }>();
+const MEMORY_MAX_KEYS = 10_000;
 
 /** For tests: forget the in-memory counts. */
 export function resetOverflowCounts(): void {
-  overflow.clear();
+  pending.clear();
+  notFoundSeen.clear();
 }
 
 /**
- * Logs one request. Within the visitor's allowance: its own row. Past it:
- * counted in memory, and at most one summary row a minute. If the allowance
- * can't be checked, the request is logged (failing open costs at most a
- * row). Never throws: a logging failure must not affect the answer.
+ * Counts one more request under `key` and, at most once a minute per key
+ * (the summary limiter), writes one summary row standing for all counted so
+ * far. The row is this request's, with the summary's rule and count, so its
+ * path is one example.
+ */
+async function summarise(
+  bindings: RequestLogBindings,
+  key: string,
+  row: RequestRow,
+  rule: string,
+): Promise<void> {
+  const n = (pending.get(key) ?? 0) + 1;
+  if (pending.size >= MEMORY_MAX_KEYS && !pending.has(key)) pending.clear();
+  pending.set(key, n);
+  let write: boolean;
+  try {
+    write = (await bindings.summary.limit({ key })).success;
+  } catch {
+    write = false;
+  }
+  if (!write) return;
+  pending.delete(key);
+  await writeRows(bindings.db, [{ ...row, rule, count: n }]);
+}
+
+/**
+ * Whether this not-found answer is past the visitor's first few this clock
+ * minute. Forgetting (a full map, a recycled instance) only means more rows,
+ * which the allowance still caps.
+ */
+function pastNotFoundRows(key: string, now: Date): boolean {
+  const minute = Math.floor(now.getTime() / 60_000);
+  const seen = notFoundSeen.get(key);
+  const n = seen && seen.minute === minute ? seen.n + 1 : 1;
+  if (notFoundSeen.size >= MEMORY_MAX_KEYS && !notFoundSeen.has(key)) notFoundSeen.clear();
+  notFoundSeen.set(key, { minute, n });
+  return n > NOT_FOUND_ROWS_PER_MINUTE;
+}
+
+/**
+ * Logs one request. On the public site an attack path is marked first
+ * (unless a rule already refused it): answered, it is always written; refused
+ * or not found, it only counts toward a `probe_summary` row. A visitor's
+ * not-found answers past the first few a minute count toward a
+ * `not_found_summary` row. Everything else: within the visitor's allowance,
+ * its own row; past it, counted in memory, and at most one summary row a
+ * minute. If the allowance can't be checked, the request is logged (failing
+ * open costs at most a row). Never throws: a logging failure must not affect
+ * the answer.
  */
 export async function logRequest(
   bindings: RequestLogBindings,
@@ -200,6 +325,27 @@ export async function logRequest(
   try {
     const row = requestRow(request, facts, now);
     const key = `${facts.worker}:${row.visitor}`;
+    if (facts.worker === 'public' && !row.rule && isProbePath(row.path)) {
+      row.rule = answered(row.status) ? PROBE_ANSWERED_RULE : PROBE_RULE;
+    }
+    if (row.rule === PROBE_ANSWERED_RULE) {
+      // Past the allowance too: this is what the owner must hear about.
+      await writeRows(bindings.db, [row]);
+      return;
+    }
+    if (row.rule === PROBE_RULE) {
+      await summarise(bindings, `probe:${key}`, row, PROBE_SUMMARY_RULE);
+      return;
+    }
+    if (
+      facts.worker === 'public' &&
+      row.status === 404 &&
+      !row.rule &&
+      pastNotFoundRows(key, now)
+    ) {
+      await summarise(bindings, `404:${key}`, row, NOT_FOUND_SUMMARY_RULE);
+      return;
+    }
     let within = true;
     try {
       within = (await bindings.allowance.limit({ key })).success;
@@ -210,18 +356,7 @@ export async function logRequest(
       await writeRows(bindings.db, [row]);
       return;
     }
-    const n = (overflow.get(key) ?? 0) + 1;
-    if (overflow.size >= OVERFLOW_MAX_KEYS && !overflow.has(key)) overflow.clear();
-    overflow.set(key, n);
-    let summarize = false;
-    try {
-      summarize = (await bindings.summary.limit({ key })).success;
-    } catch {
-      summarize = false;
-    }
-    if (!summarize) return;
-    overflow.delete(key);
-    await writeRows(bindings.db, [{ ...row, rule: OVERFLOW_RULE, count: n }]);
+    await summarise(bindings, key, row, OVERFLOW_RULE);
   } catch (err) {
     logEvent('warn', 'request_not_logged', {
       worker: facts.worker,

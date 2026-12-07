@@ -188,6 +188,10 @@ Full plan `plan-tag-cleanup.md`, the concrete proposal `tag-cleanup-proposal.md`
   - **your phone test** (a 4–5-minute iPhone clip on staging, about 10 minutes).
 - **Size:** about half a day. **Leak suite:** not needed.
 
+### Alongside: security log CSV export (the coordinator, added 2026-12-07)
+
+Admin-only; touches only the security log code (see the PROGRESS backlog entry). **Owner decision first**, amending D-98 / D-118 (1): admin-only download with `Cache-Control: no-store`, whether IP addresses are included, and whether the export is itself recorded as a security event. Cells starting with `=`, `+`, `-`, `@`, tab or carriage return are escaped against CSV formula injection (unit test). About half a day. **Leak suite:** not needed.
+
 ---
 
 ## Train 3: More like this (when about 100 items are public)
