@@ -16,6 +16,7 @@ import { asc, isNotNull, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { z } from 'zod';
 import { TAG_GUIDE_GROUPS, TAG_GUIDE_MEANING_MAX, tagGuide, tags } from '../db/schema.ts';
+import { nameCase } from '../name-case.ts';
 import { slugify } from '../slug.ts';
 import { compareTagNames } from '../tag-order.ts';
 import { audit, run, type Db, type Op } from './db-util.ts';
@@ -76,7 +77,8 @@ export async function listTagGuide(d1: D1Database): Promise<TagGuideEntry[]> {
 
 /**
  * Add or change one entry. An entry for the same tag address (any spelling)
- * is replaced; an existing tag's spelling wins over the typed one.
+ * is replaced; an existing tag's spelling wins over the typed one, and a
+ * name with no tag yet gets the capitals rule (as the tag will when made).
  */
 export async function setTagGuideEntry(
   d1: D1Database,
@@ -99,7 +101,8 @@ export async function setTagGuideEntry(
   if (tag && tag.deletedAt !== null) {
     throw new DomainError('conflict', { reasons: ['tag_in_trash'], tag: tag.name });
   }
-  const name = tag?.name ?? typed;
+  // A new name gets the capitals rule, like a new tag (D-NEW-A-1).
+  const name = tag?.name ?? nameCase(typed);
   const same = rows.filter((r) => slugify(r.name, '') === slug);
   if (same.length === 0 && rows.length >= MAX_TAG_GUIDE_ENTRIES) {
     throw new DomainError('invalid', { reason: 'tag_guide_full', max: MAX_TAG_GUIDE_ENTRIES });

@@ -71,6 +71,24 @@ describe('the tag guide', () => {
     ]);
   });
 
+  it('gives a name with no tag yet the capitals rule, the address unchanged', async () => {
+    const n1 = ++n;
+    const saved = await setTagGuideEntry(
+      env.DB,
+      { name: `tg rocks of the moon ${n1}`, group: 'theme', meaning: '' },
+      ACTOR,
+    );
+    expect(saved.name).toBe(`Tg Rocks of the Moon ${n1}`);
+    expect((await entry(`tg rocks of the moon ${n1}`))?.name).toBe(`Tg Rocks of the Moon ${n1}`);
+    // Capitals are only added: a word typed with a capital stays as typed.
+    const kept = await setTagGuideEntry(
+      env.DB,
+      { name: `NASA tg ${n1}`, group: 'theme', meaning: '' },
+      ACTOR,
+    );
+    expect(kept.name).toBe(`NASA Tg ${n1}`);
+  });
+
   it('uses an existing tag’s spelling', async () => {
     const name = uniq('Tg Cold War ');
     await tagged(name);
