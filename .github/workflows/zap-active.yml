@@ -152,9 +152,14 @@ jobs:
             curl -s -o /dev/null -w "port ${port}: %{http_code}\n" "http://localhost:${port}/"
           done
           # The admin must answer as the dev admin (the local owner), or the
-          # scan would test nothing but the error page.
-          code="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:4322/)"
-          if [ "${code}" != "200" ]; then echo "dev admin answered ${code}" >&2; tail -n 50 dev-admin.log; exit 1; fi
+          # scan would test nothing but the error page. Its home page sends
+          # you on to the item list (a 302), so follow that, on localhost only.
+          code="$(curl -s -o /dev/null -L --max-redirs 3 --proto-redir =http \
+            -w '%{http_code} %{url_effective}' http://localhost:4322/)"
+          case "${code}" in
+            "200 http://localhost:4322/"*) echo "dev admin: ${code}" ;;
+            *) echo "dev admin answered ${code}" >&2; tail -n 50 dev-admin.log; exit 1 ;;
+          esac
       - name: Run ZAP full (active) scan
         run: |
           set -uo pipefail
