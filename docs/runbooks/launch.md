@@ -4,8 +4,10 @@ Every step in order, with who does it, how to check it and how to undo it.
 Draft of 2026-12-06; Claude rereads it with you before launch day.
 
 **Before you start:** step 8's audits are recorded in PROGRESS, `main` is
-green and production runs it (the last production deploy's smoke test and
-leak crawl passed), and the last `backup:verify` for production passed.
+green and production runs it (the last production deploy's smoke test
+passed, and a production leak crawl passed after that deploy: the deploy's
+own, the weekly one, or one run by hand, D-136), and the last
+`backup:verify` for production passed.
 
 Time: part A (any day before) about 30 minutes in dashboards; part B (launch
 day) about an hour, most of it checks Claude runs; part C two weeks later.
@@ -196,7 +198,9 @@ are added and ours (with its sitemap line) is still there. **Undo:** set the pol
 - Delete the `ci-production` Access service token (Zero Trust → Service
   credentials → Service tokens): nothing needs to pass `cg-prelaunch` any
   more. Remove `CF_ACCESS_CLIENT_ID` and `_SECRET` from the GitHub
-  `production` environment.
+  `production` environment. The same for the weekly crawl's
+  `ci-production-crawl` service token and its two secrets in
+  `production-crawl` (D-136).
 - Run the Lighthouse workflow again anonymously (now with edge caching).
 - Record in PROGRESS: the time the site opened, each check's result.
 

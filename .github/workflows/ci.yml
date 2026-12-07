@@ -204,7 +204,8 @@ jobs:
       # commit whose CI run on main succeeded (so a failed run's changes, or
       # several commits in one push, are never skipped; M7 review). They
       # also run weekly (ZAP) and at each milestone's end. If that commit
-      # can't be found, they run.
+      # can't be found, they run. The production job has the same path check
+      # (D-136): keep the two in step.
       - name: Does this change touch the public site?
         id: scope
         env:
@@ -305,6 +306,7 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
+      actions: read # the scope step looks up the last production deploy
     # As for staging, the Cloudflare token reaches only the steps that need it.
     env:
       CLOUDFLARE_ENV: production
@@ -320,6 +322,44 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      # D-136: the production leak crawl runs only when something changed what
+      # the public site reads or shows since the last commit deployed to
+      # production (same paths as staging's check above; keep the two in
+      # step). Several merges waiting behind one approval, or a failed deploy,
+      # are compared as one change, so none is skipped. If that commit can't
+      # be found, the crawl runs. leak-production.yml also crawls weekly.
+      - name: Does this deploy touch the public site?
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          # The newest push to main whose production deploy succeeded.
+          base=""
+          for id in $(gh run list -R "${REPO}" --workflow ci.yml --branch main --event push \
+            --limit 100 --json databaseId --jq '.[].databaseId' 2>/dev/null); do
+            deployed="$(gh run view "${id}" -R "${REPO}" --json jobs,headSha \
+              --jq 'if any(.jobs[]; .name == "Deploy to production" and .conclusion == "success")
+                    then .headSha else "" end' 2>/dev/null || true)"
+            if [ -n "${deployed}" ]; then base="${deployed}"; break; fi
+          done
+          if [ -z "${base}" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            echo "No earlier production deploy found: the leak crawl runs (D-136)."
+            echo "public=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          # Admin-only and mail code in core can't change what the public sees.
+          if git diff --name-only "${base}" HEAD \
+            | grep -Ev '^packages/core/src/(admin|mail)/' \
+            | grep -Eq '^(apps/public/|packages/core/|tests/leak/|scripts/leak-)'; then
+            echo "The public site changed since ${base} (the last production deploy): the leak crawl runs (D-136)."
+            echo "public=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "Nothing the public site reads or shows changed since ${base} (the last production deploy): the leak crawl is skipped; the weekly crawl still covers production (D-136)."
+            echo "public=false" >> "${GITHUB_OUTPUT}"
+          fi
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
@@ -355,8 +395,10 @@ jobs:
       # production's own private values from D1 (single SELECTs only) and
       # looks for them on every public page and file. Logs print labels and
       # counts, never values. A failure means a leak may be live: follow
-      # docs/runbooks/production-leak-crawl.md.
+      # docs/runbooks/production-leak-crawl.md. Only when this deploy changes
+      # the public site (D-136, the scope step above says why in the log).
       - name: Privacy-leak crawl of production (TST-02, D-116)
+        if: steps.scope.outputs.public == 'true'
         run: npm run leak:production
         env:
           PRODUCTION_LAUNCHED: ${{ vars.PRODUCTION_LAUNCHED }}

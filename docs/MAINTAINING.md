@@ -24,7 +24,7 @@ Run from the repo root (Node 26, `npm ci` first).
 | `npm test`                                         | Core unit and integration tests, inside workerd (Vitest)                                                                         |
 | `npm run test:e2e`                                 | Playwright and axe against the built Workers (build, `db:migrate:local` and `db:seed:local` first)                               |
 | `npm run leak:local` / `npm run leak:staging`      | The privacy-leak suite (TST-02): plants markers, crawls everything, fails on any leak                                            |
-| `npm run leak:production`                          | After a production deploy (CI): reads production's own private values read-only and crawls for them (D-116, D-128)               |
+| `npm run leak:production`                          | Reads production's private values read-only, crawls for them (CI: public-site deploys, weekly, by hand; D-116, D-136)            |
 | `npm run lint`                                     | ESLint, Prettier, the handbook check (`scripts/check-help.ts`) and the template-space check (`scripts/check-template-spaces.ts`) |
 | `npm run typecheck`                                | `tsc` plus `astro check` for both apps                                                                                           |
 | `npm run check:bundle`                             | After a build: no admin code in public, no dev bypass, no inline scripts or styles                                               |
