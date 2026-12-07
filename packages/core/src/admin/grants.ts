@@ -489,7 +489,10 @@ export async function grantDraftFromMessage(
   const asked = await db
     .select({ mediaId: permissionRequestMedia.mediaId })
     .from(permissionRequestMedia)
-    .where(eq(permissionRequestMedia.requestId, requestId));
+    .where(eq(permissionRequestMedia.requestId, requestId))
+    // In the order of the photo numbers the visitor asked about (without it,
+    // SQLite's order followed the photos' IDs, which a test caught at random).
+    .orderBy(permissionRequestMedia.photoNo);
   // Only photos still on the item.
   const live = req.itemId ? await itemPhotoNumbers(db, req.itemId) : new Map<string, number>();
   return {
