@@ -141,9 +141,9 @@ async function encodedFrame(page: Page): Promise<TestFrame | null> {
             chunk ??= out;
             const d = meta?.decoderConfig?.description;
             if (d && !description) {
-              description = new Uint8Array(
-                d instanceof ArrayBuffer ? d.slice(0) : (d.buffer as ArrayBuffer).slice(0),
-              );
+              description = ArrayBuffer.isView(d)
+                ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength).slice()
+                : new Uint8Array(d).slice();
             }
           },
           error: () => {},
