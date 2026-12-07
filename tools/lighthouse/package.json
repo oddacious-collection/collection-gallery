@@ -1,0 +1,14 @@
+{
+  "name": "cg-lighthouse",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "description": "Lighthouse for the M7 step 8 lab audit (manual workflow only; never shipped). Own lockfile so the main install stays small.",
+  "dependencies": {
+    "lighthouse": "13.6.0"
+  },
+  "overrides": {
+    "minimatch": "11.0.9"
+  }
+}

@@ -44,7 +44,18 @@ const EXCEPTIONS: Array<{ prefix: string; reason: string }> = [
     prefix: '@img/sharp-',
     reason: 'build-time only (Astro image tooling), never shipped',
   },
+  {
+    // Sentry's CLI (FSL-1.1, source-available, becomes Apache-2.0 after two
+    // years), pulled in by Lighthouse's error reporting in tools/lighthouse.
+    // It only runs in the manual Lighthouse workflow (error reporting off),
+    // never ships, and FSL allows any use that isn't a competing product.
+    prefix: 'sentry',
+    reason: 'tools/lighthouse only (CI audit tool), never shipped; FSL permits this use',
+  },
 ];
+
+/** Every lockfile checked: the project's, and the separate Lighthouse tool's (M7 step 8). */
+const LOCKFILE_DIRS = [ROOT, path.join(ROOT, 'tools/lighthouse')];
 
 interface Component {
   name: string;
@@ -72,17 +83,22 @@ function allowed(expr: string): boolean {
   return ALLOWED.has(e);
 }
 
-const bom = JSON.parse(
-  execSync('npm sbom --sbom-format cyclonedx --sbom-type application --package-lock-only', {
-    cwd: ROOT,
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-  }),
-) as { components?: Component[] };
+const components = LOCKFILE_DIRS.flatMap(
+  (cwd) =>
+    (
+      JSON.parse(
+        execSync('npm sbom --sbom-format cyclonedx --sbom-type application --package-lock-only', {
+          cwd,
+          encoding: 'utf8',
+          maxBuffer: 64 * 1024 * 1024,
+        }),
+      ) as { components?: Component[] }
+    ).components ?? [],
+);
 
 const problems: string[] = [];
 let checked = 0;
-for (const c of bom.components ?? []) {
+for (const c of components) {
   const name = c.group ? `${c.group}/${c.name}` : c.name;
   const ls = licencesOf(c);
   if (ls.length === 0 && c.version === '0.0.0') continue; // our own packages

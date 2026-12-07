@@ -8,6 +8,14 @@ Deleted originals stay as hidden prior versions for 365 days.
 Public photo sizes (`media-public`) are **not** backed up: they are made
 from the masters (BAK-03).
 
+**Before any restore, check the spending caps:** Backblaze → **Caps & Alerts** first. A restore downloads every file it
+restores, and once a daily cap is reached Backblaze refuses more until
+midnight UTC (the tools then say "cap is reached"; Backblaze's code is
+`download_cap_exceeded`). Since 2026-12-06 each cap is $1 a day, which covers
+a full restore of today's collection (about 1 GB) with room to spare; for
+anything much bigger, raise the download cap before starting and set it back
+afterwards.
+
 ## One file
 
 1. Find the key: the admin's **Download original** link shows the photo; the

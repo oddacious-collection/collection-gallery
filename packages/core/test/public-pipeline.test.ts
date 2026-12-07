@@ -92,12 +92,17 @@ describe('public pipeline', () => {
       expect(new URL(sneaky.headers.get('location') ?? '').origin).toBe(PUBLIC_ORIGIN);
     });
 
-    it('leaves every other host alone', async () => {
+    it('serves the site itself, and refuses any host it does not know (M7 review)', async () => {
       const { app, res } = www(`${PUBLIC_ORIGIN}/`);
       expect((await res).status).toBe(200);
       expect(app).toHaveBeenCalledOnce();
-      const other = www('https://wwwexample.test/');
-      expect((await other.res).status).toBe(200);
+      for (const url of ['https://wwwexample.test/', 'https://attached-by-mistake.example/']) {
+        const other = www(url);
+        const answer = await other.res;
+        expect(answer.status).toBe(404);
+        expect(answer.headers.get('content-security-policy')).toContain("default-src 'none'");
+        expect(other.app).not.toHaveBeenCalled();
+      }
     });
   });
 

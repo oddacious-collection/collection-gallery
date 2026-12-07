@@ -24,6 +24,14 @@ nothing private became public, and check the admin item list.
 
 ## 2. From a Backblaze backup (older than 30 days, or Cloudflare lost the data)
 
+**Check the spending caps:** Backblaze → **Caps & Alerts** first. A restore downloads every file it
+restores, and once a daily cap is reached Backblaze refuses more until
+midnight UTC (the tools then say "cap is reached"; Backblaze's code is
+`download_cap_exceeded`). Since 2026-12-06 each cap is $1 a day, which covers
+a full restore of today's collection (about 1 GB) with room to spare; for
+anything much bigger, raise the download cap before starting and set it back
+afterwards.
+
 The nightly exports in B2 are `daily/YYYY-MM-DD.json.gz` (30 days) and
 `monthly/YYYY-MM.json.gz` (12 months). Credentials: the **verify** key (read
 only) as `B2_VERIFY_KEY_ID` / `B2_VERIFY_APP_KEY`.

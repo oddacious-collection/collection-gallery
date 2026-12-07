@@ -471,7 +471,13 @@ describe('is the sender verified? (D-124)', () => {
 
   it("trusts Cloudflare's DMARC pass, or a DKIM pass by the visitor's own domain", () => {
     expect(senderVerified(h(CF_PASS), 'example.com')).toBe(true);
-    expect(senderVerified(h('mx.cloudflare.net; dmarc=pass'), 'example.com')).toBe(true);
+    expect(
+      senderVerified(h('mx.cloudflare.net; dmarc=pass header.from=example.com'), 'example.com'),
+    ).toBe(true);
+    // A quoted value (RFC 8601) still reads.
+    expect(
+      senderVerified(h('mx.cloudflare.net; dkim=pass header.d="example.com"'), 'example.com'),
+    ).toBe(true);
     expect(
       senderVerified(
         h('mx.cloudflare.net; dkim=pass header.d=example.com; dmarc=none'),
@@ -501,6 +507,16 @@ describe('is the sender verified? (D-124)', () => {
       );
     }
     expect(senderVerified(h('mx.cloudflare.net; dkim=pass'), 'example.com')).toBe(false);
+    // A DMARC pass must name the From domain (M7 review).
+    expect(senderVerified(h('mx.cloudflare.net; dmarc=pass'), 'example.com')).toBe(false);
+    // A visitor-chosen quoted value can't start a result of its own (M7 review).
+    for (const forged of [
+      'mx.cloudflare.net; dkim=pass header.d=forger.example; spf=pass smtp.mailfrom="x;dmarc=pass"@example.com; dmarc=fail header.from=example.com',
+      'mx.cloudflare.net; spf=pass smtp.mailfrom="x; dkim=pass header.d=example.com"@example.com; dmarc=none header.from=example.com',
+      'mx.cloudflare.net; spf=pass smtp.mailfrom="a\\";dmarc=pass header.from=example.com;"@x.example',
+    ]) {
+      expect(senderVerified(h(forged), 'example.com')).toBe(false);
+    }
     expect(
       senderVerified(h('mx.cloudflare.net; dmarc=pass header.from=forger.example'), 'example.com'),
     ).toBe(false);

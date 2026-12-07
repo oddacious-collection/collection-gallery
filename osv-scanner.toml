@@ -17,7 +17,8 @@ that server; none of it ships to the site. Checked 2026-11-26: drizzle-kit \
 id = "GHSA-3924-r96c-gp9w"
 effectiveUntil = 2027-01-03
 reason = """minimatch 11.0.6-11.0.9 (low): crafted glob patterns can upset its \
-shared matcher cache. Only ESLint uses it here, at lint time, with this \
-repository's own patterns; none of it ships to the site. The fix, 11.0.10 \
+shared matcher cache. Only ESLint (at lint time) and the Lighthouse tool's \
+Sentry bundler plugin (tools/lighthouse, a manual CI audit that never builds \
+anything with it) use it, with fixed patterns; none of it ships to the site. The fix, 11.0.10 \
 (published 2026-11-30), is taken in the next routine update after the 7-day \
 release wait (D-33); low findings don't get the fast path. Checked 2026-12-04."""

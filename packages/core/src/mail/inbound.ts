@@ -107,8 +107,13 @@ export function senderVerified(
 ): boolean {
   const field = headers.find((h) => h.key === 'authentication-results')?.value;
   if (!field) return false;
-  // Comments "(...)" carry nothing we need and may hold ';' or '='.
-  let text = field.slice(0, 4000);
+  // Quoted strings (RFC 8601 values, e.g. an envelope sender the visitor
+  // chose, `"x;dmarc=pass"@...`) keep their text but lose the characters
+  // that separate results, so they can't start a result of their own (M7
+  // review). Then comments "(...)", which carry nothing we need.
+  let text = field
+    .slice(0, 4000)
+    .replace(/"(?:[^"\\]|\\.)*"?/g, (q) => q.slice(1).replace(/["\\;=()\s]/g, ''));
   for (let i = 0; i < 5; i++) text = text.replace(/\([^()]*\)/g, ' ');
   const [id = '', ...results] = text.split(';');
   if ((id.trim().split(/\s+/)[0] ?? '').toLowerCase() !== CLOUDFLARE_AUTHSERV_ID) return false;
@@ -119,9 +124,11 @@ export function senderVerified(
     if (!m || (m[2] ?? '').toLowerCase() !== 'pass') continue;
     const props = m[3] ?? '';
     if ((m[1] ?? '').toLowerCase() === 'dmarc') {
-      // DMARC is judged on the From domain itself; if named, it must be ours.
-      const named = /\bheader\.from\s*=\s*"?([^\s;"]+)/i.exec(props)?.[1];
-      if (!named || named.toLowerCase() === from) return true;
+      // DMARC is judged on the From domain itself, which Cloudflare names:
+      // it must be named, and be the visitor's (M7 review: a pass naming no
+      // domain could come from a crafted value, not Cloudflare's verdict).
+      const named = /\bheader\.from\s*=\s*([^\s;]+)/i.exec(props)?.[1];
+      if (named?.toLowerCase() === from) return true;
     } else {
       const d = /\bheader\.d\s*=\s*"?([^\s;"]+)/i.exec(props)?.[1];
       const i = /\bheader\.i\s*=\s*"?[^\s;"@]*@([^\s;"]+)/i.exec(props)?.[1];

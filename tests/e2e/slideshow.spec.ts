@@ -18,7 +18,8 @@ test('plays one slide at a time; pause, keys and the next item', async ({ page, 
   // Pause, then step through by keyboard until the address moves to the next item.
   const pause = page.getByRole('button', { name: 'Pause' });
   await pause.click();
-  await expect(page.getByRole('button', { name: 'Play' })).toHaveAttribute('aria-pressed', 'false');
+  // The name alone carries the state (no contradictory aria-pressed).
+  await expect(page.getByRole('button', { name: 'Play' })).not.toHaveAttribute('aria-pressed');
   for (let k = 0; k < 6 && !page.url().includes('i=1'); k++) {
     await page.keyboard.press('ArrowRight');
     await page.waitForTimeout(150);

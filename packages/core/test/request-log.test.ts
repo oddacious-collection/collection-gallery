@@ -10,6 +10,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DETECTION_LIMITS,
   checkAdminPlace,
+  checkLogSize,
   createAdminPipeline,
   forgetNoAccess,
   forgetSeenPlaces,
@@ -339,6 +340,81 @@ describe('detection (a), directly', () => {
     await checkAdminPlace(db(), owner, failing, new Date('2026-12-03T10:00:00Z'));
     const [finding] = await listFindings(db());
     expect(finding?.notifiedAt).toBeNull();
+  });
+
+  it('alerts even when the log cannot record the finding (a full log must not silence it)', async () => {
+    const alert = vi.fn<AlertSender>(async () => true);
+    // A database whose reads work and whose writes fail, as a full D1 does.
+    const real = db();
+    const full = {
+      prepare: (sql: string) => {
+        const stmt = real.prepare(sql);
+        if (!/^\s*(INSERT|UPDATE)/i.test(sql)) return stmt;
+        const failing = {
+          bind: () => failing,
+          run: async () => {
+            throw new Error('D1_ERROR: database full');
+          },
+          first: async () => {
+            throw new Error('D1_ERROR: database full');
+          },
+        };
+        return failing;
+      },
+      batch: async () => {
+        throw new Error('D1_ERROR: database full');
+      },
+    } as unknown as D1Database;
+    const now = new Date('2026-12-03T10:00:00Z');
+    expect(await checkAdminPlace(full, owner, alert, now)).toBe(true);
+    expect(alert).toHaveBeenCalledOnce();
+    expect(alert.mock.calls[0]?.[1]).toContain('could not be saved');
+    // Remembered by this instance: no email for every request after it.
+    expect(await checkAdminPlace(full, owner, alert, now)).toBe(false);
+    expect(alert).toHaveBeenCalledOnce();
+
+    const r = { ...owner, host: 'admin.example.test', path: '/', rule: 'access_missing' };
+    const t = Date.parse('2026-12-03T10:00:00Z');
+    expect(await noteAdminWithoutAccess(full, r, alert, new Date(t))).toBe(true);
+    // Unrecorded: at most one email an hour per instance.
+    expect(await noteAdminWithoutAccess(full, r, alert, new Date(t + 70_000))).toBe(false);
+    expect(alert).toHaveBeenCalledTimes(2);
+  });
+
+  it('emails never carry an IP address (INV-3: raw IPs stay in the log)', async () => {
+    const alert = vi.fn<AlertSender>(async () => true);
+    const now = new Date('2026-12-03T10:00:00Z');
+    await checkAdminPlace(db(), owner, alert, now);
+    const r = { ...owner, host: 'admin.example.test', path: '/', rule: 'access_missing' };
+    await noteAdminWithoutAccess(db(), r, alert, now);
+    await writeRows(
+      db(),
+      ['/.env', '/.git/config', '/wp-login.php'].map((path) =>
+        row('2026-12-03T11:20:00.000Z', {
+          path,
+          status: 404,
+          ip: '192.0.2.77',
+          visitor: '192.0.2.77',
+        }),
+      ),
+    );
+    await runDetections(db(), env.DB, new Date('2026-12-03T12:10:00Z'));
+    await sendDigest(db(), alert, new Date('2026-12-03T12:10:00Z'));
+    expect(alert).toHaveBeenCalledTimes(3);
+    for (const [, text] of alert.mock.calls) {
+      expect(text).not.toContain(owner.ip);
+      expect(text).not.toContain('192.0.2.77');
+      expect(text).not.toMatch(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/);
+    }
+  });
+
+  it('warns when the log nears D1 size limit', async () => {
+    const alert = vi.fn<AlertSender>(async () => true);
+    const size = await checkLogSize(db(), alert);
+    expect(size).toBeGreaterThan(0);
+    expect(alert).not.toHaveBeenCalled();
+    await checkLogSize(db(), alert, 1);
+    expect(alert.mock.calls[0]?.[0]).toBe('Security log nearly full');
   });
 
   it('notes a missing sign-in at most once a minute per instance', async () => {

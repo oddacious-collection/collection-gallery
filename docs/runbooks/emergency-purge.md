@@ -9,6 +9,10 @@ You need the **break-glass key** (kept offline; created by
 `scripts/b2-setup-keys.ps1`). It is the only key with `deleteFiles` and
 `bypassGovernance`.
 
+Backblaze's spending caps (**Caps & Alerts**) also count the listing and
+deleting calls below; if one answers `transaction_cap_exceeded`, raise that
+cap or wait until midnight UTC.
+
 1. Delete it from the live site first (admin: remove the photo, then purge
    it from the trash or wait for the 30-day purge), so the next backup run
    doesn't upload it again.

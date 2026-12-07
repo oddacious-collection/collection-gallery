@@ -102,6 +102,19 @@ function keyFor(url: string, headers?: HeadersInit): Request {
   return new Request(url, headers ? { method: 'GET', headers } : { method: 'GET' });
 }
 
+/**
+ * A media file's key: host and path only. File addresses never carry a
+ * query, so one added by a visitor can't make a fresh copy to fetch and
+ * store each time (M7 review: cache-busting large files to exhaust memory).
+ */
+function fileUrl(url: string): string {
+  const u = new URL(url);
+  return `${u.origin}${u.pathname}`;
+}
+
+/** Files being stored by this instance now: one store per file at a time. */
+const storing = new Set<string>();
+
 function cacheFailed(err: unknown, op: string): null {
   logEvent('warn', 'edge_cache_failed', { op, error: err instanceof Error ? err.name : 'error' });
   return null;
@@ -182,7 +195,7 @@ export async function cachedFile(edge: EdgeCache, request: Request): Promise<Res
     if (v !== null) headers[name] = v;
   }
   try {
-    return (await edge.cache.match(keyFor(request.url, headers))) ?? null;
+    return (await edge.cache.match(keyFor(fileUrl(request.url), headers))) ?? null;
   } catch (err) {
     return cacheFailed(err, 'match');
   }
@@ -198,14 +211,21 @@ export function storeFile(
   body: ReadableStream,
   headers: Headers,
 ): void {
+  const url = fileUrl(request.url);
+  if (storing.has(url)) {
+    void body.cancel();
+    return;
+  }
+  storing.add(url);
   const stored = new Headers(headers);
   stored.set('cache-control', `public, max-age=${edge.ttl}`);
   edge.waitUntil(
     new Response(body)
       .arrayBuffer()
       .then((bytes) =>
-        edge.cache.put(keyFor(request.url), new Response(bytes, { status: 200, headers: stored })),
+        edge.cache.put(keyFor(url), new Response(bytes, { status: 200, headers: stored })),
       )
-      .catch((err: unknown) => cacheFailed(err, 'put')),
+      .catch((err: unknown) => cacheFailed(err, 'put'))
+      .finally(() => storing.delete(url)),
   );
 }

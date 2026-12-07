@@ -191,7 +191,13 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
       label: `[${label}]`,
     })),
   );
+  // Hidden items' and files' own addresses are private too (a slug is made
+  // from a title): any message about one names its label only, e.g. a
+  // timeout retry (M7 review; D-128 (6): labels and counts only).
+  const privatePaths = new Map(opts.must404.map((m) => [m.path, `[${m.label}]`]));
   const show = (path: string, max = 120): string => {
+    const hidden = privatePaths.get(path) ?? privatePaths.get(path.split('?')[0] ?? '');
+    if (hidden !== undefined) return hidden;
     let out = path;
     for (const { form, label } of secrets) if (form) out = out.split(form).join(label);
     return out.length > max ? `${out.slice(0, max - 3)}...` : out;

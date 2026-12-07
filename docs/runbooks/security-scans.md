@@ -13,6 +13,11 @@ What runs, where the results go, and what to do with a finding.
 | Dependabot                          | Mondays                                                    | Newer npm packages and Action pins (7-day wait, D-58); known-vulnerable versions        | Pull requests and Security tab → Dependabot                       |
 | Heartbeat (`heartbeat.yml`)         | Mondays 09:07 UTC                                          | Every scheduled workflow above (and the backup checks) is switched on and ran recently  | The run fails if one is paused or overdue                         |
 
+**By hand** (Actions → the workflow → Run workflow; D-112: before launch and before big changes, not routinely):
+
+- **ZAP active scan** (`zap-active.yml`, D-132): a full attack scan of public staging through Access, and of the admin running as the dev server inside the runner (never through Access). Fails on a High alert; read the rest in the summary. Staging's detections email you a digest the next morning.
+- **Lighthouse** (`lighthouse.yml`, D-132): the mobile lab audit of production. Uses the `production` environment, so it waits for your approval; it only reads public pages.
+
 GitHub emails the owner when a scheduled run fails. GitHub pauses scheduled workflows after 60 days without repository activity; the heartbeat reports a pause each week (it never switches a workflow back on itself, D-112), so a quiet repository doesn't quietly stop checking.
 
 ## The SBOM

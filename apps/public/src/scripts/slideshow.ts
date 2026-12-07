@@ -125,8 +125,9 @@ if (root && stage) {
   function setPlaying(on: boolean): void {
     playing = on;
     if (playButton) {
+      // The name says what it does; no aria-pressed as well, or a screen
+      // reader would announce "Play, not pressed" (M7 accessibility pass).
       playButton.textContent = on ? 'Pause' : 'Play';
-      playButton.setAttribute('aria-pressed', String(on));
     }
     if (on) show(current);
     else stopCurrent();
@@ -141,7 +142,6 @@ if (root && stage) {
   soundButton?.addEventListener('click', () => {
     sound = !sound;
     soundButton.textContent = sound ? 'Sound on' : 'Sound off';
-    soundButton.setAttribute('aria-pressed', String(sound));
     const v = videoOf(slides()[current]);
     if (v) v.muted = !sound;
   });

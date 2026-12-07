@@ -274,6 +274,10 @@ export async function checkAdminPlace(
   const where = placeWords(row.country, row.asn, row.asOrg);
   const day = now.toISOString().slice(0, 10);
   const key = `${place}|${day}`;
+  // The email must not depend on the log accepting the finding: a log that
+  // can't be written (full, or failing) would otherwise silence this alert
+  // (M7 review). This instance then remembers the place instead.
+  let recorded = true;
   const isNew = await addFinding(
     db,
     {
@@ -289,7 +293,15 @@ export async function checkAdminPlace(
       detail: `New ${what} for the admin: ${where}. Signed in as ${row.identity}.`,
     },
     now,
-  );
+  ).catch((err: unknown) => {
+    logEvent('error', 'finding_not_recorded', {
+      kind: 'admin_new_place',
+      err: err instanceof Error ? err.name : 'error',
+    });
+    recorded = false;
+    seenPlaces.add(place);
+    return true;
+  });
   if (!isNew) return true;
   const sent = await alert(
     `Admin used from a new ${what}`,
@@ -297,25 +309,31 @@ export async function checkAdminPlace(
       `The admin was used from a ${what} not seen in the last ${REQUEST_LOG_DAYS} days.`,
       '',
       `Where: ${quoted(where)}`,
-      `Address: ${row.ip}`,
       `Signed in as: ${row.identity}`,
       `When: ${row.at}`,
+      ...(recorded
+        ? []
+        : ['', 'This finding could not be saved in the security log (is it full?).']),
       '',
       'If this was you (travelling, a new network, your phone), there is nothing to do.',
       'If not: sign out of Cloudflare Access everywhere, check your sign-in accounts,',
-      "and look at this address's requests on the admin's Security page.",
+      // No IP address in emails: raw IPs stay in the security log (INV-3).
+      "and look at that time's requests (with the address) on the admin's Security page.",
     ].join('\n'),
   );
-  if (sent) await markNotified(db, 'admin_new_place', key, now);
+  if (sent && recorded) await markNotified(db, 'admin_new_place', key, now);
   return true;
 }
 
 /** When this Worker instance last recorded an admin request without a valid sign-in. */
 let lastNoAccessAt = 0;
+/** The hour this instance emailed about one without being able to record it. */
+let unrecordedNoAccessHour = '';
 
 /** For tests. */
 export function forgetNoAccess(): void {
   lastNoAccessAt = 0;
+  unrecordedNoAccessHour = '';
 }
 
 /**
@@ -351,7 +369,19 @@ export async function noteAdminWithoutAccess(
       detail: `${row.rule || 'access'}: ${oneLine(row.host, 120)}${oneLine(row.path, 200)}`,
     },
     now,
-  );
+  ).catch((err: unknown) => {
+    // As for a new place: the email doesn't wait on the log (M7 review);
+    // without the log's record, at most one email an hour per instance.
+    logEvent('error', 'finding_not_recorded', {
+      kind: 'admin_no_access',
+      err: err instanceof Error ? err.name : 'error',
+    });
+    const first = unrecordedNoAccessHour !== hour;
+    unrecordedNoAccessHour = hour;
+    return first ? ('unrecorded' as const) : ('skip' as const);
+  });
+  if (isNew === 'skip') return false;
+  const recorded = isNew !== 'unrecorded';
   if (!isNew) {
     await db
       .prepare(
@@ -370,13 +400,14 @@ export async function noteAdminWithoutAccess(
       '',
       `Reason: ${quoted(row.rule || 'access')}`,
       `Host and path: ${quoted(row.host + row.path, 300)}`,
-      `From: ${row.ip} (${row.country || '??'}, AS${row.asn ?? '?'})`,
+      // No IP address in emails: raw IPs stay in the security log (INV-3).
+      `From: ${row.country || '??'}, AS${row.asn ?? '?'} (the address is on the Security page)`,
       `When: ${row.at}`,
       '',
       'Further ones this hour are counted on the Security page, not emailed.',
     ].join('\n'),
   );
-  if (sent) await markNotified(db, 'admin_no_access', key, now);
+  if (sent && recorded) await markNotified(db, 'admin_no_access', key, now);
   return true;
 }
 
@@ -632,7 +663,8 @@ export async function sendDigest(
     const words = FINDING_WORDS[kind as FindingKind] ?? kind;
     lines.push(`${words}: ${list.length}`);
     for (const f of list.slice(0, 10)) {
-      const who = f.visitor ? `${f.ip} (${f.country || '??'}, AS${f.asn ?? '?'})` : 'the site';
+      // No IP address in emails (INV-3): country and network only.
+      const who = f.visitor ? `a visitor in ${f.country || '??'}, AS${f.asn ?? '?'}` : 'the site';
       lines.push(
         `  - ${f.since.slice(0, 16).replace('T', ' ')} UTC, ${who}: ${quoted(f.detail, 300)}`,
       );
@@ -785,4 +817,38 @@ export async function requestLogSize(
     )
     .first<{ rows: number | null; oldest: string | null }>();
   return { rows: row?.rows ?? 0, oldest: row?.oldest ?? null };
+}
+
+/** D1's size limit per database is 10 GB; warn well before it (M7 review). */
+export const LOG_SIZE_WARN_BYTES = 6e9;
+
+/**
+ * Daily: the security log's database size. A log that fills up stops
+ * recording (every write fails), so the detections go quiet; this warns the
+ * owner first, by email, every day it stays over the mark. A flood from very
+ * many addresses (each IPv6 /64 is its own visitor) is the realistic way to
+ * get there; the owner then decides (purge early, tighten the allowance).
+ */
+export async function checkLogSize(
+  db: D1Database,
+  alert: AlertSender,
+  warnAt: number = LOG_SIZE_WARN_BYTES,
+): Promise<number> {
+  const { meta } = await db.prepare('SELECT 1').run();
+  const size = Number(meta.size_after ?? 0);
+  if (size >= warnAt) {
+    await alert(
+      'Security log nearly full',
+      [
+        `The security log's database is ${(size / 1e9).toFixed(1)} GB; Cloudflare stops writes at 10 GB,`,
+        'and then the log and its detections go quiet until rows age out (90 days).',
+        '',
+        "Look at the admin's Security page for who is filling it (many visitors at once,",
+        'usually from one network), and tell Claude: the fix is to purge early or tighten',
+        "the per-visitor logging allowance. Workers' and D1's usage also shows on the",
+        'Cloudflare billing page.',
+      ].join('\n'),
+    );
+  }
+  return size;
 }

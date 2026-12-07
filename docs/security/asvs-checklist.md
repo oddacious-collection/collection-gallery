@@ -2,7 +2,7 @@
 
 Target: **ASVS 5.0.0, Level 2** (every L1 and L2 requirement). Reviewed line by line in **M7 step 7 (2026-12-03)** against the code on branch `claude/m7-step7-hardening-78a27a`. The requirement list comes from OWASP's official release file (`OWASP/ASVS`, tag `v5.0.0`, `5.0/docs_en/OWASP_Application_Security_Verification_Standard_5.0.0_en.csv`); the wording below is abridged from it (ASVS is CC BY-SA 4.0, © OWASP Foundation). Read the full text there before relying on a row.
 
-**253 requirements** (L1 70, L2 183): 144 done, 4 fixed in this review, 95 not applicable, 10 findings: 8 risks the owner accepted (D-122) and 2 waiting on step 3 (F-6).
+**253 requirements** (L1 70, L2 183): 144 done, 4 fixed in this review, 95 not applicable, 10 findings: 8 risks the owner accepted (D-122) and 2 closed in step 3 (F-6, done 2026-12-06 and checked by `smoke:production` on every production deploy).
 
 Legend: ✅ done (where in the code, and the automated test that covers it) · ✅ fixed (a finding fixed in this review, with its new test) · N/A (why it doesn't apply) · ⚠️ accepted (a finding the owner accepted as a risk, D-122) · ⚠️ finding (see the list below and PROGRESS, "M7 step 7: ASVS and threat model").
 
@@ -18,13 +18,13 @@ Tests named `*.test.ts` are the core unit tests (`packages/core/test/`, `npm tes
 | F-11 | V13.2.2                | The public and backup Workers' email bindings had no sender restriction: a bug or a compromised Worker could send as any address on the domain, DKIM-signed          | **Fixed**: one allowed sender per binding                                   |
 | F-4  | V3.3.1, V3.3.2, V3.3.4 | Access's `CF_Authorization` cookie: HttpOnly is off and SameSite is None by default for new Access applications; its name can't carry a `__Host-`/`__Secure-` prefix | **Done** 2026-12-03 (owner set both on all four Access apps); name accepted |
 | F-5  | V7.1.1, V7.3.1         | No inactivity timeout: Access has only an absolute session (24 h)                                                                                                    | **Accepted** by the owner 2026-12-03 (D-122)                                |
-| F-6  | V12.1.1, V12.1.2       | Production zone needs Minimum TLS 1.2 and TLS 1.3 on; choosing cipher suites needs a paid add-on                                                                     | Step 3 owner task + accept                                                  |
+| F-6  | V12.1.1, V12.1.2       | Production zone needs Minimum TLS 1.2 and TLS 1.3 on; choosing cipher suites needs a paid add-on                                                                     | **Done** 2026-12-06 (step 3 part C) + accept                                |
 | F-7  | V11.2.3, V11.4.1       | Vendor cryptography below ASVS's bar: Access signs with RSA-2048 (~112-bit); backups use Backblaze's and R2's SHA-1 upload checksums                                 | **Accepted** (vendor), D-122                                                |
 | F-8  | V13.2.1                | Long-lived service keys (Backblaze job key, Turnstile secret, CI tokens): no short-term identity is offered                                                          | **Accepted** (vendor), D-122                                                |
 | F-9  | V16.4.2, V16.4.3       | The security log isn't write-once and stays in the same Cloudflare account; only alert emails leave it                                                               | **Accepted** for launch; revisit with the IR bot (D-122)                    |
 | F-10 | V15.1.1, V15.2.1       | No written time frames for fixing vulnerable dependencies                                                                                                            | **Done**: deadlines in `security-scans.md` (D-122)                          |
 
-No high or critical finding. F-4 to F-10 are written up with a recommendation, cost and risk in PROGRESS; the owner's decisions are D-122 (2026-12-03). Only F-6 is still open (a step 3 setting).
+No high or critical finding. F-4 to F-10 are written up with a recommendation, cost and risk in PROGRESS; the owner's decisions are D-122 (2026-12-03). F-6 was done in step 3 (production-setup.md part C): `smoke:production` checks on every production deploy that each host offers TLS 1.3, refuses 1.0 and 1.1, and sends `http://` to `https://`. No finding is open. The M7 fresh-context review (2026-12-06, D-131) found nothing high or critical; its fixes are in PROGRESS (M7 step 7).
 
 ## V1 Encoding and Sanitization
 

@@ -63,6 +63,26 @@ async function get(url: string, headers: Record<string, string> = {}, method = '
   return fetch(url, { method, headers, redirect: 'manual' });
 }
 
+/**
+ * Cloudflare's own "Worker threw exception" page (error 1101) instead of our
+ * answer: almost always a hostname attached to the wrong Worker (it happened
+ * on 2026-12-06). Reported once per host with where to look, instead of a
+ * failure for every header that page lacks.
+ */
+function crashed(label: string, status: number, body: string): boolean {
+  if (status < 500 || !/error code:? ?1101|Error 1101|Worker threw exception/i.test(body)) {
+    return false;
+  }
+  check(
+    false,
+    `${label} answers Cloudflare's "Worker threw exception" page (error 1101): is this ` +
+      `hostname attached to the right Worker? DNS → Records must show it as type Worker with ` +
+      `content cg-public-production (cg-admin-production for admin); production-setup.md, ` +
+      `part D. Its other checks are skipped.`,
+  );
+  return true;
+}
+
 /** Access blocks with a redirect to the team login, or a 401/403. Never a 200. */
 function isBlockedByAccess(res: Response): boolean {
   if (res.status === 401 || res.status === 403) return true;
@@ -188,91 +208,137 @@ if (!accessOnly) {
   }
   const pageHeaders = securityHeaders({ host: 'public', environment: 'production', mediaOrigin });
 
-  // The public site.
+  const noKey = `/media/${'0'.repeat(26)}`;
+
+  // The public site. Each host's checks stop at Cloudflare's 1101 page.
   const home = await get(`${publicOrigin}/`, auth);
-  check(home.status === 200, `apex / → 200 (got ${home.status})`);
   const homeHtml = await home.text();
-  check(
-    homeHtml.includes('class="site-header"') && homeHtml.includes('data-surprise'),
-    'apex / renders the home page',
-  );
-  for (const [name, value] of Object.entries(pageHeaders)) {
-    check(home.headers.get(name) === value, `apex / header ${name}`);
+  const apexOk = !crashed('apex', home.status, homeHtml);
+  if (apexOk) {
+    check(home.status === 200, `apex / → 200 (got ${home.status})`);
+    check(
+      homeHtml.includes('class="site-header"') && homeHtml.includes('data-surprise'),
+      'apex / renders the home page',
+    );
+    for (const [name, value] of Object.entries(pageHeaders)) {
+      check(home.headers.get(name) === value, `apex / header ${name}`);
+    }
+    check(home.headers.get('x-robots-tag') === null, 'apex / is indexable (no X-Robots-Tag)');
+    const appCookies = home.headers
+      .getSetCookie()
+      .filter((c) => !c.startsWith('CF_Authorization='));
+    check(appCookies.length === 0, 'apex / sets no cookies of its own (INV-3)');
+
+    const robots = await (await get(`${publicOrigin}/robots.txt`, auth)).text();
+    check(
+      robots.includes(`Sitemap: ${publicOrigin}/sitemap.xml`),
+      'production robots.txt welcomes search engines and names the sitemap',
+    );
+    check(
+      (await get(`${publicOrigin}/sitemap.xml`, auth)).status === 200,
+      'apex /sitemap.xml → 200',
+    );
+
+    // Static files carry the same headers from the generated `_headers`.
+    const css = /href="(\/_astro\/[^"]+\.css)"/.exec(homeHtml)?.[1];
+    check(css !== undefined, 'apex / links a built stylesheet');
+    if (css !== undefined) {
+      const asset = await get(`${publicOrigin}${css}`, auth);
+      check(asset.status === 200, `apex static asset → 200 (got ${asset.status})`);
+      for (const [name, value] of Object.entries(
+        securityHeaders({ host: 'public', environment: 'production' }),
+      )) {
+        check(asset.headers.get(name) === value, `apex static asset header ${name}`);
+      }
+    }
+    check((await get(`${publicOrigin}/_headers`, auth)).status === 404, 'apex /_headers → 404');
+
+    for (const path of ['/items', '/search?q=test', '/feed?offset=0&limit=1']) {
+      const res = await get(`${publicOrigin}${path}`, auth);
+      check(res.status === 200, `apex ${path} → 200 (got ${res.status})`);
+    }
+    const missingItem = await get(`${publicOrigin}/item/smoke-no-such-item`, auth);
+    const missingPage = await get(`${publicOrigin}/smoke-no-such-page`, auth);
+    check(
+      missingItem.status === 404 && (await missingItem.text()) === (await missingPage.text()),
+      'apex unknown item and unknown page give the identical 404',
+    );
+    check(
+      (await get(`${publicOrigin}${noKey}`, auth)).status === 404,
+      'apex serves no media (ABU-03)',
+    );
+    check((await get(`${publicOrigin}/`, auth, 'POST')).status === 405, 'apex POST / → 405');
   }
-  check(home.headers.get('x-robots-tag') === null, 'apex / is indexable (no X-Robots-Tag)');
-  const appCookies = home.headers.getSetCookie().filter((c) => !c.startsWith('CF_Authorization='));
-  check(appCookies.length === 0, 'apex / sets no cookies of its own (INV-3)');
 
-  const robots = await (await get(`${publicOrigin}/robots.txt`, auth)).text();
-  check(
-    robots.includes(`Sitemap: ${publicOrigin}/sitemap.xml`),
-    'production robots.txt welcomes search engines and names the sitemap',
-  );
-  check((await get(`${publicOrigin}/sitemap.xml`, auth)).status === 200, 'apex /sitemap.xml → 200');
-
-  // Static files carry the same headers from the generated `_headers`.
-  const css = /href="(\/_astro\/[^"]+\.css)"/.exec(homeHtml)?.[1];
-  check(css !== undefined, 'apex / links a built stylesheet');
-  if (css !== undefined) {
-    const asset = await get(`${publicOrigin}${css}`, auth);
-    check(asset.status === 200, `apex static asset → 200 (got ${asset.status})`);
+  // www: only a redirect, with every security header (TST-04, D-126 (1)).
+  const www = await get(`${wwwOrigin}/items?smoke=1`, auth);
+  if (www.status < 500 || !crashed('www', www.status, await www.text())) {
+    check(www.status === 301, `www → 301 (got ${www.status})`);
+    check(
+      www.headers.get('location') === `${publicOrigin}/items?smoke=1`,
+      'www keeps the path and query and goes to the apex',
+    );
     for (const [name, value] of Object.entries(
       securityHeaders({ host: 'public', environment: 'production' }),
     )) {
-      check(asset.headers.get(name) === value, `apex static asset header ${name}`);
+      check(www.headers.get(name) === value, `www header ${name}`);
     }
+    check(www.headers.getSetCookie().length === 0, 'www sets no cookies');
+    const wwwPost = await get(`${wwwOrigin}/contact`, auth, 'POST');
+    check(
+      wwwPost.status === 308 && wwwPost.headers.get('location') === `${publicOrigin}/contact`,
+      `www POST → 308 to the apex (got ${wwwPost.status})`,
+    );
   }
-  check((await get(`${publicOrigin}/_headers`, auth)).status === 404, 'apex /_headers → 404');
-
-  for (const path of ['/items', '/search?q=test', '/feed?offset=0&limit=1']) {
-    const res = await get(`${publicOrigin}${path}`, auth);
-    check(res.status === 200, `apex ${path} → 200 (got ${res.status})`);
-  }
-  const missingItem = await get(`${publicOrigin}/item/smoke-no-such-item`, auth);
-  const missingPage = await get(`${publicOrigin}/smoke-no-such-page`, auth);
-  check(
-    missingItem.status === 404 && (await missingItem.text()) === (await missingPage.text()),
-    'apex unknown item and unknown page give the identical 404',
-  );
-  const noKey = `/media/${'0'.repeat(26)}`;
-  check(
-    (await get(`${publicOrigin}${noKey}`, auth)).status === 404,
-    'apex serves no media (ABU-03)',
-  );
-  check((await get(`${publicOrigin}/`, auth, 'POST')).status === 405, 'apex POST / → 405');
-
-  // www: only a redirect, with HSTS.
-  const www = await get(`${wwwOrigin}/items?smoke=1`, auth);
-  check(www.status === 301, `www → 301 (got ${www.status})`);
-  check(
-    www.headers.get('location') === `${publicOrigin}/items?smoke=1`,
-    'www keeps the path and query and goes to the apex',
-  );
-  check(
-    www.headers.get('strict-transport-security') === pageHeaders['Strict-Transport-Security'],
-    'www sends HSTS',
-  );
 
   // The media host: files only, CORS for the site only, never credentials.
-  const mediaMissing = await get(`${mediaOrigin}${noKey}`, auth);
-  check(mediaMissing.status === 404, `media unknown file → 404 (got ${mediaMissing.status})`);
   const mediaHeaders = securityHeaders({
     host: 'public',
     environment: 'production',
     corsOrigin: publicOrigin,
   });
-  for (const [name, value] of Object.entries(mediaHeaders)) {
-    check(mediaMissing.headers.get(name) === value, `media header ${name}`);
+  const mediaMissing = await get(`${mediaOrigin}${noKey}`, auth);
+  const mediaMissingBody = await mediaMissing.text();
+  if (!crashed('media', mediaMissing.status, mediaMissingBody)) {
+    check(mediaMissing.status === 404, `media unknown file → 404 (got ${mediaMissing.status})`);
+    for (const [name, value] of Object.entries(mediaHeaders)) {
+      check(mediaMissing.headers.get(name) === value, `media 404 header ${name}`);
+    }
+    check(
+      mediaMissing.headers.get('access-control-allow-credentials') === null,
+      'media never allows credentials',
+    );
+    const mediaPage = await get(`${mediaOrigin}/items`, auth);
+    check(
+      mediaPage.status === 404 && (await mediaPage.text()) === mediaMissingBody,
+      'media host serves no pages (the media 404)',
+    );
+
+    // A real public file, as a page links it (TST-04 for a served file). The
+    // item list links the newest public items' photos; with none public yet
+    // (a fresh production) there is nothing to fetch and the check says so.
+    const list = apexOk ? await (await get(`${publicOrigin}/items`, auth)).text() : '';
+    const escaped = mediaOrigin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const file = new RegExp(`${escaped}/media/[A-Za-z0-9._/-]+`).exec(list)?.[0];
+    check(file !== undefined, 'the item list links a photo on the media host');
+    if (file !== undefined) {
+      const res = await get(file, auth);
+      check(res.status === 200, `media file → 200 (got ${res.status})`);
+      for (const [name, value] of Object.entries(mediaHeaders)) {
+        check(res.headers.get(name) === value, `media file header ${name}`);
+      }
+      check(
+        /^(image|video)\//.test(res.headers.get('content-type') ?? ''),
+        `media file has an image or video type (got ${res.headers.get('content-type')})`,
+      );
+      check(res.headers.getSetCookie().length === 0, 'media file sets no cookies (INV-3)');
+      check(
+        res.headers.get('access-control-allow-credentials') === null,
+        'media file never allows credentials',
+      );
+      await res.body?.cancel();
+    }
   }
-  check(
-    mediaMissing.headers.get('access-control-allow-credentials') === null,
-    'media never allows credentials',
-  );
-  const mediaPage = await get(`${mediaOrigin}/items`, auth);
-  check(
-    mediaPage.status === 404 && (await mediaPage.text()) === (await mediaMissing.text()),
-    'media host serves no pages (the media 404)',
-  );
 
   // The admin: the service token never opens it; a forged JWT is refused.
   const adminWithToken = await get(`${adminOrigin}/`, auth);

@@ -39,6 +39,8 @@ class FakeBackup {
   downloads: string[] = [];
   /** Answer this many downloads of a file with a 503 first. */
   busy = new Map<string, number>();
+  /** Answer downloads after this many with Backblaze's download-cap refusal. */
+  capAfter = Infinity;
 
   async add(key: string, bytes: Uint8Array, contentType = 'image/jpeg'): Promise<void> {
     this.files.push({ name: `${MEDIA_PREFIX}${key}`, bytes, sha1: await sha1(bytes), contentType });
@@ -92,6 +94,8 @@ class FakeBackup {
     if (url.host === 'dl.fake') {
       const name = decodeURIComponent(url.pathname.replace('/file/media-backups/', ''));
       this.downloads.push(name);
+      if (this.downloads.length > this.capAfter)
+        return json({ code: 'download_cap_exceeded', message: 'Cannot download file' }, 403);
       const left = this.busy.get(name) ?? 0;
       if (left > 0) {
         this.busy.set(name, left - 1);
@@ -213,6 +217,26 @@ describe('bulk media restore (M7 step 6)', () => {
     expect(r.firstError).toBeTruthy();
     expect(r.firstError).not.toContain('key');
     expect(await env.MEDIA_PRIVATE.head(b2.key(0))).toBeNull();
+  });
+
+  it("stops at Backblaze's download cap and says so plainly; a later run resumes", async () => {
+    const b2 = await backupOf(5);
+    b2.capAfter = 2;
+    const r = await restoreMedia(session, 'media-backups', counted(env.MEDIA_PRIVATE), {
+      fetch: b2.fetch,
+      concurrency: 1,
+    });
+    // Two restored, the third refused (not retried), the other two not tried.
+    expect(r).toMatchObject({ restored: 2, failed: 1, notAttempted: 2 });
+    expect(b2.downloads).toHaveLength(3);
+    expect(r.firstError).toMatch(/download cap is reached.*Caps & Alerts/);
+    expect(restoreComplete(r)).toBe(false);
+    b2.capAfter = Infinity;
+    const again = await restoreMedia(session, 'media-backups', counted(env.MEDIA_PRIVATE), {
+      fetch: b2.fetch,
+    });
+    expect(again).toMatchObject({ alreadyThere: 2, restored: 3 });
+    expect(restoreComplete(again)).toBe(true);
   });
 
   it('never overwrites: a different file under the same name is a conflict, left alone', async () => {

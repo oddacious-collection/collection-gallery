@@ -68,6 +68,33 @@ export function isRetryable(err: unknown): boolean {
   return err instanceof TypeError; // fetch could not reach B2
 }
 
+/** Backblaze's own spending caps (Caps & Alerts), by the code its API answers. */
+const CAPS: Record<string, string> = {
+  download_cap_exceeded: 'download',
+  transaction_cap_exceeded: 'transaction (Class B/C calls)',
+  storage_cap_exceeded: 'storage',
+};
+
+/**
+ * A plain sentence when a Backblaze spending cap refused the call, else
+ * undefined. Not a failure of the backups: the files are untouched, Backblaze
+ * just won't serve more today (a full media restore test once used up the
+ * default download cap, 2026-12-04). Daily caps reset at midnight UTC.
+ */
+export function capReachedMessage(err: unknown): string | undefined {
+  if (!(err instanceof B2Error)) return undefined;
+  const which = CAPS[err.code];
+  if (which === undefined) return undefined;
+  const when =
+    err.code === 'storage_cap_exceeded'
+      ? 'Uploads stay refused until the cap is raised.'
+      : 'It resets at midnight UTC; to go on sooner (always before a real restore), raise it.';
+  return (
+    `Backblaze's ${which} cap is reached, so Backblaze refused the request. The backups ` +
+    `themselves are fine. ${when} Backblaze → Caps & Alerts.`
+  );
+}
+
 /** Attempts per call and the first wait (doubled each time: 1 s, 2 s, 4 s). Tests set the wait to 0. */
 export const retryPolicy = { attempts: 4, baseDelayMs: 1000 };
 
