@@ -25,6 +25,25 @@ On **Categories**, a category's **Fields & tags** page has a **Suggested tags** 
 - Renaming or combining a tag updates suggestions. A tag in the trash isn't suggested until you restore it. Deleting a tag for good also removes it from suggestions.
 - To give **every** item in a category a tag at once, use the Items list instead: filter by the category, tick **Select all on this page**, and choose **Add tag**.
 
+## Suggest tags (AI)
+
+Under the Tags box, in the item editor and in the review queue, **Suggest tags** asks an AI for a first guess at the item's tags and category. After a few seconds you see buttons: click a tag to add it to the Tags box, or a category to tick it. Nothing is saved until you save, and nothing is ever added without your click.
+
+- **What it suggests:** only tags in the **Tag guide** (below) and only categories you already have. It never makes a new tag or category, and it leaves out what the item already has. For categories it picks the most specific one, since the parents are implied.
+- **What it sends:** the title and description as they are in the form (unsaved edits count), plus your tag guide and category names, to Cloudflare's AI service (Workers AI). **Your notes and private records are never sent.** Cloudflare doesn't train on it or keep it after answering.
+- **Include photo:** tick it to also send a small copy of the item's cover photo, which helps when the text says little. It's off each time you open a page.
+- **When it can't answer** (the service is down, or the limits below are reached), it says _Suggestions aren't available right now_ and everything else works as usual.
+- **Limits:** at most 20 suggestions a minute and 300 a day, so a stuck button can't run up a bill. The Tags page shows how many were used today. Cloudflare's free daily allowance covers about 200 suggestions; past that they cost about 5 cents per hundred.
+
+## The tag guide
+
+On the **Tags** page, the **Tag guide** lists the tags Suggest tags may offer. Each has a **group** (kind of object, flavour, theme, or class name) and a one-line **meaning**, such as _Fluorescent: glows under ultraviolet light._ The AI follows the meanings, so a clear meaning gives better suggestions; it helps you remember what each tag is for, too.
+
+- **Add** an entry with the form at the bottom of the section. An entry doesn't need the tag to exist yet: the tag is made when you first add it to an item.
+- **Change** an entry's group or meaning, or **Remove from guide** (the tag itself and its items are unchanged).
+- Class names (such as meteorite classes) are only suggested when the title or description names that class.
+- Renaming or combining a tag updates its entry. A tag in the trash isn't suggested until you restore it. Deleting a tag for good removes its entry.
+
 ## Order
 
 Tags are always listed A–Z, ignoring capitals and accents, with numbers in number order (C2 before C10): on items, on the Tags page, in suggestions and dropdowns, and on the public site. The public filter shows the 20 most-used tags first and the rest under **More tags**, each part A–Z.

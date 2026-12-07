@@ -1,0 +1,40 @@
+---
+/**
+ * Suggest tags (Train 1 lane E): a button that asks the AI for tags and
+ * categories for this item, shown as chips. A chip adds its tag to the Tags
+ * box, or ticks its category, without saving: the page's own Save does that.
+ * Used in the item editor and the review queue (scripts/suggest-tags.ts).
+ *
+ * What's sent is the title and description from the form, never the Notes;
+ * the photo only when "Include photo" is ticked, read by the server itself.
+ * The photo box has no `name`, so ticking it never marks a form unsaved.
+ */
+interface Props {
+  itemId: string;
+  /** The item has a photo to send. */
+  hasPhoto: boolean;
+}
+const { itemId, hasPhoto } = Astro.props;
+---
+
+<div class="suggest-tags" data-suggest={itemId}>
+  <div class="actions">
+    <button type="button" class="small" data-suggest-run>
+      Suggest tags
+    </button>
+    <label class="inline">
+      <input type="checkbox" data-suggest-photo disabled={!hasPhoto} />
+      Include photo{!hasPhoto && ' (no photo yet)'}
+    </label>
+  </div>
+  <p class="hint">
+    Asks Cloudflare's AI, using the title and description (never your notes) and, if ticked, a small
+    copy of the cover photo. Nothing is added until you click a suggestion and save.
+  </p>
+  <p class="hint" data-suggest-message role="status"></p>
+  <div data-suggest-chips></div>
+</div>
+
+<script>
+  import '../scripts/suggest-tags.ts';
+</script>

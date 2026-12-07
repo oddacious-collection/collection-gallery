@@ -22,6 +22,7 @@ import Admin from '../../../layouts/Admin.astro';
 import CategoryChecks from '../../../components/CategoryChecks.astro';
 import CollectorRecords from '../../../components/CollectorRecords.astro';
 import ItemFixPanel from '../../../components/ItemFixPanel.astro';
+import SuggestTags from '../../../components/SuggestTags.astro';
 import { LICENSE_LABEL, STATUS_LABEL, centsToInput, shortDateTime } from '../../../lib/format.ts';
 import { embedSnippet } from '../../../lib/embed.ts';
 import { watermarkDefaults } from '../../../lib/watermark.ts';
@@ -540,6 +541,7 @@ const REASON: Record<string, string> = {
       value={item.tagNames.join(', ')}
     />
     <div id="tag-hints" data-tag-hints aria-live="polite"></div>
+    <SuggestTags itemId={id} hasPhoto={photos.active.some((p) => p.thumbKey !== null)} />
     {categorySuggestions.length > 0 && (
       <>
         <p class="hint">Suggested for its categories (click to add):</p>
