@@ -3,16 +3,26 @@
  * GET /feed?<context>&offset=N&limit=M — the next items of a list, as HTML
  * <article>s for the vertical feed (PUB-05; scripts/feed.ts). A partial: no
  * page shell. The same public queries and component as the item page, so it
- * can't show anything the item page wouldn't.
+ * can't show anything the item page wouldn't. A search's list is
+ * remembered (R-14): a new search counts against the search limit, and over
+ * it the answer is an empty 429 (the feed simply stops loading).
  */
 import { env } from 'cloudflare:workers';
-import { listContextItems } from '@cg/core/public';
+import { RULE_HEADER, listContextItems } from '@cg/core/public';
 import ItemArticle from '../components/ItemArticle.astro';
 import { contextFromUrl } from '../lib/context.ts';
+import { withRememberedSearch } from '../lib/search-memory.ts';
 
 export const partial = true;
 
-const context = contextFromUrl(Astro.url);
+const remembered = await withRememberedSearch(Astro.request, contextFromUrl(Astro.url));
+if (!remembered.ok) {
+  return new Response(null, {
+    status: 429,
+    headers: { 'cache-control': 'no-store', [RULE_HEADER]: 'limit:search' },
+  });
+}
+const context = remembered.context;
 const int = (name: string, fallback: number) => {
   const n = Number.parseInt(Astro.url.searchParams.get(name) ?? '', 10);
   return Number.isFinite(n) ? n : fallback;

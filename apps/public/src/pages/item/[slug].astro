@@ -25,6 +25,7 @@ import Base from '../../layouts/Base.astro';
 import ItemArticle from '../../components/ItemArticle.astro';
 import FeedControls from '../../components/FeedControls.astro';
 import { contextFromUrl, contextQuery, itemHref, scopeQuery } from '../../lib/context.ts';
+import { withRememberedSearch } from '../../lib/search-memory.ts';
 import { mediaUrl } from '../../lib/images.ts';
 import { absolute, siteInfo } from '../../lib/site.ts';
 
@@ -39,6 +40,15 @@ if (!item) {
 }
 
 let context: ListContext = contextFromUrl(Astro.url);
+// Search words in the address (R-14): a remembered search is reused; a new
+// one counts against the visitor's search limit. Over the limit, the item
+// is shown on its own (never stored at the edge for anyone else).
+const remembered = await withRememberedSearch(Astro.request, context);
+if (remembered.ok) context = remembered.context;
+else {
+  context = { kind: 'all' };
+  Astro.response.headers.set('Cache-Control', 'no-store');
+}
 let position = await contextPosition(env.DB, context, slug);
 if (position === null) {
   context = { kind: 'all' };

@@ -11,6 +11,11 @@
  * and sets an alarm that deletes everything once the blocks are over and the
  * tries have aged out (at most a day after the last try).
  *
+ * Searches (R-14): the object also keeps the keys (hashes, never the words)
+ * of the searches this visitor ran in the last 5 minutes, so browsing one
+ * search's results counts once. Written only with a heavy visitor's state,
+ * or once a visitor has 10 different searches in 5 minutes.
+ *
  * One visitor being limited never limits anyone else.
  */
 import { DurableObject, env } from 'cloudflare:workers';
@@ -22,7 +27,10 @@ import {
   decide,
   emptyState,
   forgetAt,
+  isRecentSearch,
   limiterName,
+  noteRecentSearch,
+  RECENT_SEARCH_KEEP_FROM,
   recordLimitBlock,
   visitorFromRequest,
   worthKeeping,
@@ -63,6 +71,28 @@ export class VisitorLimiter extends DurableObject<Env> {
     const heavy = worthKeeping(d.state, now, tiers);
     if (heavy && (d.record || now - this.lastWrite >= WRITE_EVERY_MS)) await this.save(now);
     return d.record ? { ok: d.ok, record: d.record } : { ok: d.ok };
+  }
+
+  /**
+   * A search (R-14): one this visitor ran in the last few minutes (by key,
+   * a hash of the normalized search) goes ahead without counting, so paging
+   * through results and following them item by item count once. Anything
+   * else counts as a search try, and is noted when allowed.
+   */
+  async checkSearch(
+    key: string,
+  ): Promise<{ ok: boolean; record?: { tier: number; until: number } }> {
+    const now = Date.now();
+    if (isRecentSearch(this.states.search, key, now)) return { ok: true };
+    const answer = await this.check('search');
+    const state = this.states.search;
+    if (answer.ok && state) {
+      const next = noteRecentSearch(state, key, now);
+      this.states.search = next;
+      const many = Object.keys(next.recent ?? {}).length >= RECENT_SEARCH_KEEP_FROM;
+      if (many && now - this.lastWrite >= WRITE_EVERY_MS) await this.save(now);
+    }
+    return answer;
   }
 
   /** The owner lifted this visitor's limit for `action` (admin's Lift limit). */
@@ -117,7 +147,12 @@ export class VisitorLimiter extends DurableObject<Env> {
  * the request goes ahead: these actions show only public content, and a
  * hiccup shouldn't break them (logged without visitor data).
  */
-export async function visitorAllowed(request: Request, action: LimitAction): Promise<boolean> {
+export async function visitorAllowed(
+  request: Request,
+  action: LimitAction,
+  /** Search only: the search's key, so a recent one isn't counted again (R-14). */
+  searchKey?: string,
+): Promise<boolean> {
   // Something another website's page made the browser fetch (an image, a
   // script call), rather than a link the visitor followed, is refused without
   // counting: no other site can use up, or get blocked, a visitor's allowance
@@ -134,7 +169,11 @@ export async function visitorAllowed(request: Request, action: LimitAction): Pro
   const who = visitorFromRequest(request);
   let answer: { ok: boolean; record?: { tier: number; until: number } };
   try {
-    answer = await env.VISITOR_LIMITER.getByName(limiterName(who.visitor)).check(action);
+    const limiter = env.VISITOR_LIMITER.getByName(limiterName(who.visitor));
+    answer =
+      action === 'search' && searchKey !== undefined
+        ? await limiter.checkSearch(searchKey)
+        : await limiter.check(action);
   } catch (err) {
     // One visitor flooding their own limiter overloads it: refuse, don't
     // let the flood through (M6 review). Any other failure lets the visitor

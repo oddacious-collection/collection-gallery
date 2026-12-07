@@ -5,6 +5,8 @@
  * public data (admin/search-index.ts); queries are words only (toFtsQuery).
  * Limited per visitor, escalating (SEC-11, D-105): the visitor's limiter
  * keeps their recent tries; a limited visitor is told only "try again later".
+ * A search's results are remembered for a few minutes (R-14), so its other
+ * pages, views and items don't count again; only a new search does.
  */
 import { env, waitUntil } from 'cloudflare:workers';
 import {
@@ -23,7 +25,7 @@ import {
   RULE_HEADER,
 } from '@cg/core/public';
 import Base from '../layouts/Base.astro';
-import { visitorAllowed } from '../lib/visitor-limiter.ts';
+import { withRememberedSearch } from '../lib/search-memory.ts';
 import CardGrid from '../components/CardGrid.astro';
 import CardList from '../components/CardList.astro';
 import FilterPanel from '../components/FilterPanel.astro';
@@ -65,8 +67,10 @@ const context: ListContext = scope
   ? { kind: 'search', q, category: scope.slug, ...options }
   : { kind: 'search', q, ...options };
 if (q) {
-  // Limited per visitor, escalating (D-105); each results page counts.
-  if (!(await visitorAllowed(Astro.request, 'search'))) {
+  // Limited per visitor, escalating (D-105); a remembered search (R-14)
+  // doesn't count again.
+  const remembered = await withRememberedSearch(Astro.request, context);
+  if (!remembered.ok) {
     limited = true;
     // No Retry-After and no time in the text: limits are never described
     // to whoever hits them (D-103).
@@ -74,10 +78,10 @@ if (q) {
     // For the security log only; the pipeline takes it off (M7 step 2).
     Astro.response.headers.set(RULE_HEADER, 'limit:search');
   } else if (view === 'feed') {
-    feed = await listContextItems(env.DB, context, offset, size);
+    feed = await listContextItems(env.DB, remembered.context, offset, size);
     results = { cards: [], total: feed.total };
   } else {
-    results = await listContextCards(env.DB, context, offset, size);
+    results = await listContextCards(env.DB, remembered.context, offset, size);
   }
   // Searches that found nothing (D-106): the words only, counted per day,
   // when they alone found nothing (no category or filters), from a browser.
