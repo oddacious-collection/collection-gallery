@@ -734,7 +734,10 @@ test.describe('browsing lists (owner feedback 2026-11-24)', () => {
     await expect(page.getByRole('link', { name: 'Feed' })).toHaveAttribute('aria-current', 'page');
     await page.getByRole('link', { name: 'Grid' }).click();
     await expect(page).toHaveURL(/\/category\/meteorites\?view=grid$/);
-    await expect(page.locator('.card-grid .card')).toHaveCount(3);
+    // The items' grid (the subcategory tiles above are a grid of their own).
+    await expect(page.locator('section[aria-labelledby="items-h"] .card-grid .card')).toHaveCount(
+      3,
+    );
     await expect(page.locator('[data-feed]')).toHaveCount(0);
     // Subcategories are photo tiles (discovery step 3), and keep the chosen view.
     const tiles = page.locator('section[aria-labelledby="subcats-h"]');
