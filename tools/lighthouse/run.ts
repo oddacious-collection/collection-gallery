@@ -91,6 +91,10 @@ if (video) pages.push(['item with video', video.startsWith('/') ? video : `/${vi
 function safeUrl(raw: unknown): string {
   try {
     const u = new URL(String(raw));
+    // Another site's address is shown by its host: that's what needs naming
+    // (an injected script, say), and it says nothing about our content.
+    const ours = new Set([new URL(origin).host, 'media.' + new URL(origin).host]);
+    if (!ours.has(u.host) && !u.host.startsWith('localhost')) return `[${u.host}]`;
     if (/^\/(favicon\.ico|robots\.txt|sitemap\.xml|_astro\/[\w.-]+)$/.test(u.pathname)) {
       return u.pathname;
     }
@@ -138,6 +142,9 @@ function diagnose(lhr: Lhr): string[] {
   for (const e of errors.slice(0, 5)) {
     const where = safeUrl((e['sourceLocation'] as Item | undefined)?.['url']);
     const text = String(e['description'] ?? '')
+      .replace(/https?:\/\/([^/\s'"]+)\S*/g, (m, host: string) =>
+        m.includes(new URL(origin).host) ? '[address]' : `[${host}]`,
+      )
       .replace(/https?:\/\/\S+/g, '[address]')
       .slice(0, 120);
     out.push(`console (${String(e['source'])}, ${where}): ${text}`);

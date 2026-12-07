@@ -149,6 +149,10 @@ test.describe('not found (PUB-15) and redirects', () => {
       '/category/sentinel-hidden-category',
       '/category/no-such-category',
       '/item/seymchan-pallasite-slice/photo/9',
+      // Not a photo number (the M7 active scan): the same 404, not photo 1.
+      '/item/seymchan-pallasite-slice/photo/1.bak',
+      '/item/seymchan-pallasite-slice/photo/01',
+      '/item/seymchan-pallasite-slice/photo/1x',
     ]) {
       const res = await request.get(`${PUBLIC}${url}`);
       expect(res.status(), url).toBe(404);

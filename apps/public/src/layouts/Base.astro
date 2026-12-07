@@ -7,6 +7,7 @@
  */
 import '../styles/global.css';
 import { jsonLd } from '@cg/core/public';
+import { mediaOrigin } from '../lib/images.ts';
 import { absolute, siteInfo } from '../lib/site.ts';
 
 interface Props {
@@ -58,6 +59,7 @@ const robots = noindex || variant ? 'noindex, follow' : null;
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {mediaOrigin() && <link rel="preconnect" href={mediaOrigin()} />}
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
     {canonicalUrl && <link rel="canonical" href={canonicalUrl} />}

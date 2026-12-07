@@ -13,6 +13,16 @@ export function mediaUrl(key: string): string {
   return `${base}/media/${key}`;
 }
 
+/**
+ * The media host's origin when files live there (production), else ''. Pages
+ * name it in a preconnect hint, so the phone opens that second connection
+ * while the stylesheet loads instead of after (M7 step 8: on Lighthouse's slow
+ * 4G that connection was most of the main photo's delay).
+ */
+export function mediaOrigin(): string {
+  return import.meta.env.DEV ? '' : (env.MEDIA_ORIGIN ?? '');
+}
+
 export function srcset(img: PublicImage): string {
   return img.sources.map((s) => `${mediaUrl(s.key)} ${Math.max(s.width, 1)}w`).join(', ');
 }
