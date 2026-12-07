@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 /**
  * M7 step 2 (D-98, D-106 (2)): the security log's every-request tier and the
  * first detections. What is and isn't written, the per-visitor allowance, the
@@ -9,16 +10,19 @@ import { env } from 'cloudflare:workers';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DETECTION_LIMITS,
+  FINDING_WORDS,
   checkAdminPlace,
   checkLogSize,
   createAdminPipeline,
   forgetNoAccess,
   forgetSeenPlaces,
+  hourCountsQuery,
   listFindings,
   noteAdminWithoutAccess,
   purgeRequestLog,
   recentHours,
   requestLogSize,
+  requestRuleWords,
   runDetections,
   sendDigest,
   visitorRequests,
@@ -26,8 +30,14 @@ import {
 } from '../src/admin/index.ts';
 import { createPublicPipeline } from '../src/public/index.ts';
 import {
+  NOT_FOUND_ROWS_PER_MINUTE,
+  NOT_FOUND_SUMMARY_RULE,
   OVERFLOW_RULE,
+  PROBE_ANSWERED_RULE,
+  PROBE_PATTERNS,
+  PROBE_SUMMARY_RULE,
   RULE_HEADER,
+  isProbePath,
   logRequest,
   requestRow,
   resetOverflowCounts,
@@ -70,6 +80,7 @@ function visit(
     method?: string;
     country?: string;
     asn?: number;
+    bot?: string;
   } = {},
 ): Request {
   const headers = new Headers({
@@ -80,7 +91,12 @@ function visit(
   if (opts.referer) headers.set('referer', opts.referer);
   const request = new Request(`${PUBLIC_ORIGIN}${path}`, { method: opts.method ?? 'GET', headers });
   Object.defineProperty(request, 'cf', {
-    value: { country: opts.country ?? 'US', asn: opts.asn ?? 64500, asOrganization: 'Example Net' },
+    value: {
+      country: opts.country ?? 'US',
+      asn: opts.asn ?? 64500,
+      asOrganization: 'Example Net',
+      ...(opts.bot ? { verifiedBotCategory: opts.bot } : {}),
+    },
   });
   return request;
 }
@@ -387,23 +403,29 @@ describe('detection (a), directly', () => {
     await checkAdminPlace(db(), owner, alert, now);
     const r = { ...owner, host: 'admin.example.test', path: '/', rule: 'access_missing' };
     await noteAdminWithoutAccess(db(), r, alert, now);
-    await writeRows(
-      db(),
-      ['/.env', '/.git/config', '/wp-login.php'].map((path) =>
-        row('2026-12-03T11:20:00.000Z', {
-          path,
-          status: 404,
-          ip: '192.0.2.77',
-          visitor: '192.0.2.77',
-        }),
-      ),
-    );
-    await runDetections(db(), env.DB, new Date('2026-12-03T12:10:00Z'));
+    await writeRows(db(), [
+      row('2026-12-03T11:20:00.000Z', {
+        path: '/.env',
+        status: 200,
+        rule: PROBE_ANSWERED_RULE,
+        ip: '192.0.2.77',
+        visitor: '192.0.2.77',
+      }),
+      row('2026-12-03T11:20:00.000Z', {
+        ip: '192.0.2.78',
+        visitor: '192.0.2.78',
+        rule: OVERFLOW_RULE,
+        count: 900,
+      }),
+    ]);
+    await runDetections(db(), env.DB, new Date('2026-12-03T12:10:00Z'), alert);
     await sendDigest(db(), alert, new Date('2026-12-03T12:10:00Z'));
-    expect(alert).toHaveBeenCalledTimes(3);
+    // A new place, no sign-in, the attack path at once, the flood in the digest.
+    expect(alert).toHaveBeenCalledTimes(4);
     for (const [, text] of alert.mock.calls) {
       expect(text).not.toContain(owner.ip);
       expect(text).not.toContain('192.0.2.77');
+      expect(text).not.toContain('192.0.2.78');
       expect(text).not.toMatch(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/);
     }
   });
@@ -442,46 +464,65 @@ describe('detections (b)–(e)', () => {
     ]);
   });
 
-  it('finds scanning, enumeration, bulk downloading and floods, once each', async () => {
-    const scan = ['/wp-login.php', '/.env', '/.git/config'].map((path) =>
-      row(at, { path, status: 404 }),
-    );
-    const enumerate = Array.from({ length: DETECTION_LIMITS.missingItems }, (_, i) =>
-      row(at, { ip: '192.0.2.20', visitor: '192.0.2.20', path: `/item/guess-${i}`, status: 404 }),
+  it('finds answered attack paths, bulk downloading and floods, once each', async () => {
+    const answered = ['/.env', '/.git/config'].map((path, i) =>
+      row(at, { path, status: i === 0 ? 200 : 304, rule: PROBE_ANSWERED_RULE }),
     );
     const bulk = Array.from({ length: DETECTION_LIMITS.mediaFiles }, (_, i) =>
-      row(at, { ip: '192.0.2.30', visitor: '192.0.2.30', path: `/media/k${i}.webp` }),
+      row(at, { ip: '192.0.2.30', visitor: '192.0.2.30', path: `/media/k${i}` }),
     );
     const flood = [
       row(at, { ip: '192.0.2.40', visitor: '192.0.2.40', rule: OVERFLOW_RULE, count: 900 }),
     ];
+    // What used to be scanning and enumeration: summaries and 404s, no finding now.
+    const junk = [
+      row(at, {
+        ip: '192.0.2.20',
+        visitor: '192.0.2.20',
+        path: '/wp-login.php',
+        status: 404,
+        rule: PROBE_SUMMARY_RULE,
+        count: 400,
+      }),
+      ...Array.from({ length: 40 }, (_, i) =>
+        row(at, { ip: '192.0.2.21', visitor: '192.0.2.21', path: `/item/guess-${i}`, status: 404 }),
+      ),
+      row(at, {
+        ip: '192.0.2.21',
+        visitor: '192.0.2.21',
+        path: '/item/guess-x',
+        status: 404,
+        rule: NOT_FOUND_SUMMARY_RULE,
+        count: 300,
+      }),
+    ];
     const normal = Array.from({ length: 50 }, (_, i) =>
       row(at, { ip: '192.0.2.50', visitor: '192.0.2.50', path: `/item/real-${i}` }),
     );
-    // An old scan, outside the three hours: not looked at.
-    const old = ['/wp-admin', '/.env', '/.git'].map((path) =>
+    // An old answered attack path, outside the three hours: not looked at.
+    const old = [
       row('2026-12-02T01:00:00.000Z', {
         ip: '192.0.2.60',
         visitor: '192.0.2.60',
-        path,
-        status: 404,
+        path: '/.env',
+        rule: PROBE_ANSWERED_RULE,
       }),
-    );
-    for (let i = 0; i < 600; i += 100) {
+    ];
+    const all = [...answered, ...bulk, ...flood, ...junk, ...normal, ...old];
+    for (let i = 0; i < all.length; i += 100) {
       // D1 batches are capped; write in parts.
-      await writeRows(
-        db(),
-        [...scan, ...enumerate, ...bulk, ...flood, ...normal, ...old].slice(i, i + 100),
-      );
+      await writeRows(db(), all.slice(i, i + 100));
     }
-    expect(await runDetections(db(), env.DB, now)).toBe(4);
-    const kinds = (await listFindings(db())).map((f) => `${f.kind} ${f.visitor}`).sort();
-    expect(kinds).toEqual([
+    expect(await runDetections(db(), env.DB, now)).toBe(3);
+    const found = await listFindings(db());
+    expect(found.map((f) => `${f.kind} ${f.visitor}`).sort()).toEqual([
       'bulk_media 192.0.2.30',
-      'enumeration 192.0.2.20',
       'flood 192.0.2.40',
-      'scanning 198.51.100.9',
+      'probe_answered 198.51.100.9',
     ]);
+    const probe = found.find((f) => f.kind === 'probe_answered');
+    expect(probe?.count).toBe(2);
+    expect(probe?.detail).toMatch(/^(200 \/\.env|304 \/\.git\/config) and 1 other attack path/);
     // A rerun of the same hours adds nothing.
     expect(await runDetections(db(), env.DB, now)).toBe(0);
   });
@@ -516,12 +557,14 @@ describe('detections (b)–(e)', () => {
 describe('the daily digest', () => {
   it('emails new findings once, and keeps them if the email fails', async () => {
     const now = new Date('2026-12-03T12:10:00Z');
-    await writeRows(
-      db(),
-      ['/wp-login.php/http://evil.example/x', '/.env', '/.git/config'].map((path) =>
-        row('2026-12-03T11:20:00.000Z', { path, status: 404 }),
-      ),
-    );
+    await writeRows(db(), [
+      row('2026-12-03T11:20:00.000Z', {
+        path: '/wp-login.php/http://evil.example/x',
+        status: 200,
+        rule: PROBE_ANSWERED_RULE,
+      }),
+    ]);
+    // Without a sender the hourly run can't email it: it waits for the digest.
     await runDetections(db(), env.DB, now);
     const failing = vi.fn<AlertSender>(async () => false);
     expect(await sendDigest(db(), failing, now)).toBe(0);
@@ -529,7 +572,7 @@ describe('the daily digest', () => {
     expect(await sendDigest(db(), alert, now)).toBe(1);
     expect(alert.mock.calls[0]?.[0]).toBe('Security log: 1 new finding');
     const text = alert.mock.calls[0]?.[1] ?? '';
-    expect(text).toContain('Scanning: 1');
+    expect(text).toContain('Attack path answered: 1');
     // Paths a visitor chose are never clickable links in the email.
     expect(text).not.toMatch(/evil\.example/);
     expect(await sendDigest(db(), alert, now)).toBe(0);
@@ -558,5 +601,341 @@ describe('the 90-day purge', () => {
     const nets = await db().prepare('SELECT asn FROM log_networks').all<{ asn: number }>();
     expect(nets.results.map((n) => n.asn)).toEqual([2]);
     expect((await requestLogSize(db())).rows).toBe(1);
+  });
+});
+
+describe('junk summarised, not logged one by one (D-135)', () => {
+  const t0 = Date.parse('2026-12-03T11:20:00Z');
+
+  it(`a 404 burst: the first ${NOT_FOUND_ROWS_PER_MINUTE} a minute are rows, the rest one summary; no finding`, async () => {
+    const summary = limiter(1);
+    const b = { db: db(), allowance: limiter(1000), summary };
+    for (let i = 0; i < 25; i++) {
+      await logRequest(
+        b,
+        visit(`/item/gone-${i}`),
+        { worker: 'public', status: 404 },
+        new Date(t0 + i),
+      );
+    }
+    let all = await rows();
+    expect(all.filter((r) => r['rule'] === '')).toHaveLength(NOT_FOUND_ROWS_PER_MINUTE);
+    const summaries = all.filter((r) => r['rule'] === NOT_FOUND_SUMMARY_RULE);
+    expect(summaries.map((r) => r['count'])).toEqual([1]);
+    expect(summaries[0]?.['path']).toBe(`/item/gone-${NOT_FOUND_ROWS_PER_MINUTE}`);
+    // The next minute: 10 more rows, then the next summary carries the 14 counted in between.
+    summary.limit.mockResolvedValueOnce({ success: true });
+    for (let i = 0; i < 11; i++) {
+      await logRequest(
+        b,
+        visit(`/item/later-${i}`),
+        { worker: 'public', status: 404 },
+        new Date(t0 + 60_000 + i),
+      );
+    }
+    all = await rows();
+    expect(all.filter((r) => r['rule'] === '')).toHaveLength(2 * NOT_FOUND_ROWS_PER_MINUTE);
+    expect(all.filter((r) => r['rule'] === NOT_FOUND_SUMMARY_RULE).map((r) => r['count'])).toEqual([
+      1, 15,
+    ]);
+    expect(await runDetections(db(), env.DB, new Date('2026-12-03T12:10:00Z'))).toBe(0);
+  });
+
+  it('other answers and other visitors are not held back by one visitor’s 404s', async () => {
+    const b = bindings();
+    const when = new Date(t0);
+    for (let i = 0; i < 15; i++) {
+      await logRequest(b, visit(`/item/gone-${i}`), { worker: 'public', status: 404 }, when);
+    }
+    await logRequest(b, visit('/item/real'), { worker: 'public', status: 200 }, when);
+    await logRequest(
+      b,
+      visit('/item/gone', { ip: '192.0.2.9' }),
+      { worker: 'public', status: 404 },
+      when,
+    );
+    const all = await rows();
+    expect(all.filter((r) => r['rule'] === '').map((r) => r['path'])).toContain('/item/real');
+    expect(all.filter((r) => r['rule'] === '').map((r) => r['path'])).toContain('/item/gone');
+  });
+
+  it('attack-path 404s and refusals: no rows one by one, one probe_summary a minute; no finding', async () => {
+    const summary = limiter(1);
+    const b = { db: db(), allowance: limiter(1000), summary };
+    const paths = [
+      '/wp-login.php',
+      '/.env',
+      '/.git/config',
+      '/phpmyadmin/',
+      '/x/shell.php',
+      '/ADMIN',
+    ];
+    for (let i = 0; i < 30; i++) {
+      await logRequest(
+        b,
+        visit(paths[i % paths.length] ?? '/.env'),
+        { worker: 'public', status: i % 5 === 0 ? 403 : 404 },
+        new Date(t0 + i),
+      );
+    }
+    let all = await rows();
+    expect(all).toHaveLength(1);
+    expect(all[0]?.['rule']).toBe(PROBE_SUMMARY_RULE);
+    expect(all[0]?.['count']).toBe(1);
+    expect(all[0]?.['path']).toBe('/wp-login.php');
+    // The next minute's summary carries the 29 counted in between, plus its own.
+    summary.limit.mockResolvedValueOnce({ success: true });
+    await logRequest(b, visit('/.env'), { worker: 'public', status: 404 }, new Date(t0 + 60_000));
+    all = await rows();
+    expect(all.map((r) => r['count'])).toEqual([1, 30]);
+    expect(all.some((r) => r['rule'] === 'probe')).toBe(false);
+    expect(await runDetections(db(), env.DB, new Date('2026-12-03T12:10:00Z'))).toBe(0);
+  });
+
+  it('the public pipeline summarises an attack path the app answers 404', async () => {
+    const handler = createPublicPipeline(async () => new Response('no', { status: 404 }), {
+      requestLog: () => bindings(),
+    });
+    const ctx = createExecutionContext();
+    await handler(visit('/.git/HEAD'), publicEnv(), ctx);
+    await waitOnExecutionContext(ctx);
+    const all = await rows();
+    expect(all.map((r) => [r['path'], r['status'], r['rule'], r['count']])).toEqual([
+      ['/.git/HEAD', 404, PROBE_SUMMARY_RULE, 1],
+    ]);
+  });
+
+  it('a rule that already refused it is kept; the admin’s own paths are never marked', async () => {
+    const b = bindings();
+    await logRequest(b, visit('/.env'), { worker: 'public', status: 429, rule: 'limit:search' });
+    await logRequest(b, visit('/admin/backups'), { worker: 'admin', status: 200 });
+    await logRequest(b, visit('/login'), { worker: 'admin', status: 404 });
+    expect((await rows()).map((r) => r['rule'])).toEqual(['limit:search', '', '']);
+  });
+});
+
+describe('an attack path answered (D-135)', () => {
+  const at = new Date('2026-12-03T11:20:00Z');
+  const now = new Date('2026-12-03T12:10:00Z');
+
+  it('200 and 304: own rows past the allowance, one finding, emailed at once', async () => {
+    // No allowance and no summaries left: everything else would be dropped.
+    const b = { db: db(), allowance: limiter(0), summary: limiter(0) };
+    await logRequest(b, visit('/.env'), { worker: 'public', status: 200 }, at);
+    await logRequest(b, visit('/.git/config'), { worker: 'public', status: 304 }, at);
+    await logRequest(b, visit('/'), { worker: 'public', status: 200 }, at);
+    const all = await rows();
+    expect(all.map((r) => [r['path'], r['status'], r['rule']])).toEqual([
+      ['/.env', 200, PROBE_ANSWERED_RULE],
+      ['/.git/config', 304, PROBE_ANSWERED_RULE],
+    ]);
+    const alert = vi.fn<AlertSender>(async () => true);
+    expect(await runDetections(db(), env.DB, now, alert)).toBe(1);
+    expect(alert).toHaveBeenCalledOnce();
+    expect(alert.mock.calls[0]?.[0]).toBe('Attack path answered');
+    const text = alert.mock.calls[0]?.[1] ?? '';
+    expect(text).toMatch(/\/\.env|\/\.git\/config/);
+    expect(text).not.toContain('203.0.113.7');
+    const [f] = await listFindings(db());
+    expect(f?.kind).toBe('probe_answered');
+    expect(f?.count).toBe(2);
+    expect(f?.notifiedAt).not.toBeNull();
+    // Already emailed: not again in the digest, nor on a rerun.
+    expect(await sendDigest(db(), alert, now)).toBe(0);
+    expect(await runDetections(db(), env.DB, now, alert)).toBe(0);
+    expect(alert).toHaveBeenCalledOnce();
+  });
+
+  it('a failed email leaves it for the digest', async () => {
+    await logRequest(bindings(), visit('/.aws/credentials'), { worker: 'public', status: 200 }, at);
+    const failing = vi.fn<AlertSender>(async () => false);
+    await runDetections(db(), env.DB, now, failing);
+    expect(failing).toHaveBeenCalledOnce();
+    const alert = vi.fn<AlertSender>(async () => true);
+    expect(await sendDigest(db(), alert, now)).toBe(1);
+  });
+
+  it('many at once: one email', async () => {
+    const answered = Array.from({ length: 12 }, (_, i) =>
+      row(at.toISOString(), {
+        ip: `192.0.2.${100 + i}`,
+        visitor: `192.0.2.${100 + i}`,
+        path: '/.env',
+        rule: PROBE_ANSWERED_RULE,
+      }),
+    );
+    await writeRows(db(), answered);
+    const alert = vi.fn<AlertSender>(async () => true);
+    expect(await runDetections(db(), env.DB, now, alert)).toBe(12);
+    expect(alert).toHaveBeenCalledOnce();
+    expect(alert.mock.calls[0]?.[0]).toBe('Attack paths answered (12)');
+    expect(alert.mock.calls[0]?.[1]).toContain('and 2 more');
+  });
+});
+
+describe('verified crawlers (D-135)', () => {
+  const at = '2026-12-03T11:20:00.000Z';
+  const now = new Date('2026-12-03T12:10:00Z');
+  const crawler = { ip: '66.249.66.1', visitor: '66.249.66.1', bot: 'Search Engine Crawler' };
+
+  it('the bot column comes from Cloudflare’s verified-bot category only', async () => {
+    await logRequest(bindings(), visit('/', { bot: 'Search Engine Crawler' }), {
+      worker: 'public',
+      status: 200,
+    });
+    await logRequest(bindings(), visit('/', { ua: 'Googlebot/2.1', ip: '192.0.2.5' }), {
+      worker: 'public',
+      status: 200,
+    });
+    expect((await rows()).map((r) => r['bot'])).toEqual(['Search Engine Crawler', '']);
+  });
+
+  it('past the bulk and heavy-use thresholds: no finding; an answered attack path: a finding', async () => {
+    const bulk = Array.from({ length: DETECTION_LIMITS.mediaFiles + 10 }, (_, i) =>
+      row(at, { ...crawler, path: `/media/k${i}` }),
+    );
+    const heavy = [
+      row(at, { ...crawler, rule: OVERFLOW_RULE, count: 900 }),
+      row(at, { ...crawler, count: DETECTION_LIMITS.requests + 1 }),
+    ];
+    const all = [...bulk, ...heavy];
+    for (let i = 0; i < all.length; i += 100) await writeRows(db(), all.slice(i, i + 100));
+    expect(await runDetections(db(), env.DB, now)).toBe(0);
+    await writeRows(db(), [row(at, { ...crawler, path: '/.env', rule: PROBE_ANSWERED_RULE })]);
+    expect(await runDetections(db(), env.DB, now)).toBe(1);
+    const found = await listFindings(db());
+    expect(found.map((f) => `${f.kind} ${f.visitor}`)).toEqual(['probe_answered 66.249.66.1']);
+  });
+
+  it('a visitor merely claiming to be a crawler is an ordinary visitor', async () => {
+    await writeRows(db(), [
+      row(at, {
+        ip: '192.0.2.90',
+        visitor: '192.0.2.90',
+        userAgent: 'Googlebot/2.1',
+        rule: OVERFLOW_RULE,
+        count: 900,
+      }),
+    ]);
+    expect(await runDetections(db(), env.DB, now)).toBe(1);
+  });
+});
+
+describe('the attack-path list', () => {
+  it('matches case-insensitively, as a prefix or (for %) anywhere', () => {
+    for (const p of [
+      '/.ENV',
+      '/.env.local',
+      '/wp-admin/',
+      '/index.php/x',
+      '/a/b.php',
+      '/old.bak',
+      '/Admin',
+    ]) {
+      expect(isProbePath(p), p).toBe(true);
+    }
+    for (const p of [
+      '/',
+      '/item/php-books',
+      '/items',
+      '/media/abc',
+      '/category/wordpress-x',
+      '/feed',
+    ]) {
+      expect(isProbePath(p), p).toBe(false);
+    }
+  });
+
+  it('route guard: none of the public site’s real routes matches', () => {
+    // Every page file of the public site, so a new route is checked too.
+    const files = Object.keys(import.meta.glob('../../../apps/public/src/pages/**/*.{astro,ts}'));
+    expect(files.length).toBeGreaterThan(20);
+    const samples: Record<string, string> = {
+      slug: 'a-real-item-2',
+      n: '3',
+      key: '0123456789abcdefghjkmnpqrs',
+      code: 'abc123',
+    };
+    const routes = files.map((f) => {
+      const route = f
+        .replace(/^.*\/src\/pages/, '')
+        .replace(/\.(astro|ts)$/, '')
+        .replace(/\/index$/, '/')
+        .replace(/\[(\w+)\]/g, (_, name: string) => samples[name] ?? 'x');
+      return route === '' ? '/' : route;
+    });
+    expect(routes).toContain('/item/a-real-item-2');
+    const named = [
+      '/',
+      '/items',
+      '/item/a-real-item-2',
+      '/item/a-real-item-2/photo/3',
+      '/category/meteorites',
+      '/feed',
+      '/slideshow',
+      '/search',
+      '/embed/item/a-real-item-2',
+      '/embed/category/meteorites',
+      '/media/0123456789abcdefghjkmnpqrs',
+      '/contact',
+      '/about',
+      '/privacy',
+      '/using-photos',
+      '/sitemap.xml',
+      '/robots.txt',
+      '/.well-known/security.txt',
+      '/collections',
+      '/shuffle',
+      '/like',
+      '/beacon',
+      '/try-again-later',
+    ];
+    const matching = [...routes, ...named].filter((r) => isProbePath(r));
+    expect(matching).toEqual([]);
+    // /admin and /login are on the list: the public host serves neither.
+    expect(PROBE_PATTERNS).toContain('/admin');
+  });
+
+  it('R-11: the hourly query binds a handful of parameters, far under D1’s 100', () => {
+    const q = hourCountsQuery('2026-12-03T11:00:00.000Z', '2026-12-03T12:00:00.000Z');
+    expect(q.binds.length).toBeLessThanOrEqual(10);
+    expect((q.sql.match(/\?/g) ?? []).length).toBe(q.binds.length);
+  });
+});
+
+describe('findings of kinds no longer made (D-135)', () => {
+  it('old scanning and enumeration findings still show in words, on the page and in the digest', async () => {
+    await db()
+      .prepare(
+        `INSERT INTO log_findings (id, at, kind, dedupe_key, visitor, ip, country, since, until, count, detail)
+         VALUES ('01JOLDSCAN0000000000000001', '2026-12-01T10:00:00.000Z', 'scanning', 'v|1', '192.0.2.1',
+                 '192.0.2.1', 'NL', '2026-12-01T09:00:00.000Z', '2026-12-01T10:00:00.000Z', 40, '40 not-found'),
+                ('01JOLDENUM0000000000000001', '2026-12-01T10:00:00.000Z', 'enumeration', 'v|1', '192.0.2.1',
+                 '192.0.2.1', 'NL', '2026-12-01T09:00:00.000Z', '2026-12-01T10:00:00.000Z', 25, '25 missing')`,
+      )
+      .run();
+    const found = await listFindings(db());
+    expect(found.map((f) => FINDING_WORDS[f.kind as keyof typeof FINDING_WORDS]).sort()).toEqual([
+      'Scanning',
+      'Trying hidden or missing items',
+    ]);
+    const alert = vi.fn<AlertSender>(async () => true);
+    expect(await sendDigest(db(), alert, new Date('2026-12-03T12:10:00Z'))).toBe(2);
+    const text = alert.mock.calls[0]?.[1] ?? '';
+    expect(text).toContain('Scanning: 1');
+    expect(text).toContain('Trying hidden or missing items: 1');
+  });
+
+  it('summary rows read in plain words on the Security page', () => {
+    expect(requestRuleWords('', 1)).toBe('');
+    expect(requestRuleWords(PROBE_SUMMARY_RULE, 30)).toBe(
+      'summary of 30 attack-path requests, e.g. this one',
+    );
+    expect(requestRuleWords(NOT_FOUND_SUMMARY_RULE, 15)).toBe(
+      'summary of 15 more not-found, e.g. this one',
+    );
+    expect(requestRuleWords(OVERFLOW_RULE, 900)).toBe('summary of 900 past the logging allowance');
+    expect(requestRuleWords(PROBE_ANSWERED_RULE, 1)).toBe('attack path answered');
+    expect(requestRuleWords('limit:search', 1)).toBe('limit:search');
   });
 });

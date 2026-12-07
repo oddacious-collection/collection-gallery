@@ -17,6 +17,7 @@ import {
   REQUEST_LOG_DAYS,
   limitedNow,
   listFindings,
+  requestRuleWords,
   listSecurityEvents,
   requestLogSize,
   visitorRequests,
@@ -112,9 +113,10 @@ const whoHref = (v: string) => `/security?visitor=${encodeURIComponent(v)}`;
       )}
     </h2>
     <p class="hint">
-      What the request log's checks noticed: scanning, trying hidden items, bulk downloading,
-      day-long blocks, and the admin used from somewhere new. Nothing is blocked because of these.
-      New ones are emailed to you once a day (the admin ones at once).
+      What the request log's checks noticed: an attack path answered, bulk downloading, very heavy
+      use, day-long blocks, and the admin used from somewhere new. Nothing is blocked because of
+      these. New ones are emailed to you once a day (attack paths answered and the admin ones at
+      once).
     </p>
     {findings.length === 0 ? (
       <p class="muted">None yet.</p>
@@ -153,7 +155,8 @@ const whoHref = (v: string) => `/security?visitor=${encodeURIComponent(v)}`;
       </h2>
       <p class="hint">
         Newest first, at most 200. Kept {REQUEST_LOG_DAYS} days. A row marked "summary" stands for
-        requests past the logging allowance, which aren't logged one by one.
+        requests not logged one by one (past the logging allowance, attack paths the site doesn't
+        have, or not-found answers past the first 10 a minute); its address is one example.
       </p>
       {requests.length === 0 ? (
         <p class="muted">None in the last {REQUEST_LOG_DAYS} days.</p>
@@ -180,11 +183,7 @@ const whoHref = (v: string) => `/security?visitor=${encodeURIComponent(v)}`;
                   </td>
                   <td>
                     {r.status}
-                    {r.rule === 'log_overflow' ? (
-                      <> · summary of {r.count}</>
-                    ) : (
-                      r.rule && <> · {r.rule}</>
-                    )}
+                    {r.rule && <> · {requestRuleWords(r.rule, r.count)}</>}
                     {r.identity && <span class="hint"> · {r.identity}</span>}
                   </td>
                   <td>

@@ -8,10 +8,12 @@
  *       days, or any admin request reaching the Worker without a valid
  *       Access token (should be impossible: a misconfiguration). Emailed at
  *       once.
- *   (b) scanning: one visitor with many not-found answers, or probing for
- *       well-known attack paths (/wp-admin, /.env, /.git, ...).
- *   (c) enumeration: one visitor trying many item or media addresses that
- *       don't exist or are hidden (both are the same 404).
+ *   (b) attack path answered: a path only attack tools ask for (/.env,
+ *       /.git, /wp-admin, ...) got a real answer (2xx or 304), which means
+ *       something is reachable that shouldn't be. Rows are marked when
+ *       written (seclog.ts); emailed within the hour.
+ *   (c) (none since D-135: "scanning" and "trying hidden or missing items"
+ *       were dropped as noise; findings already stored still display.)
  *   (d) bulk downloading: one visitor fetching many different media files
  *       in an hour; very heavy use: past the logging allowance at all, or
  *       thousands of requests in an hour.
@@ -19,7 +21,9 @@
  *       contact form nearing its daily ceiling.
  *
  * (b)–(e) run hourly over the last few complete hours (a finding is made
- * once: rerunning a window adds nothing) and go out in one daily digest.
+ * once: rerunning a window adds nothing) and go out in one daily digest,
+ * except (b), emailed at once. A verified crawler (Cloudflare's verified-bot
+ * category) makes no (b)–(d) finding except (b).
  *
  * Holds IP addresses: only the admin Worker imports this module.
  */
@@ -27,7 +31,15 @@ import { visitorOf } from '../contact-backoff.ts';
 import { logEvent } from '../errors.ts';
 import { ulid } from '../ids.ts';
 import { DAILY_STORE, defang } from '../public/contact.ts';
-import { FINDINGS_DAYS, OVERFLOW_RULE, REQUEST_LOG_DAYS, type RequestRow } from '../seclog.ts';
+import {
+  FINDINGS_DAYS,
+  NOT_FOUND_SUMMARY_RULE,
+  OVERFLOW_RULE,
+  PROBE_ANSWERED_RULE,
+  PROBE_SUMMARY_RULE,
+  REQUEST_LOG_DAYS,
+  type RequestRow,
+} from '../seclog.ts';
 
 export { FINDINGS_DAYS, REQUEST_LOG_DAYS };
 
@@ -38,12 +50,6 @@ export { FINDINGS_DAYS, REQUEST_LOG_DAYS };
  * to be tuned with real traffic after launch (owner).
  */
 export const DETECTION_LIMITS = {
-  /** (b) Not-found answers in an hour. */
-  notFound: 30,
-  /** (b) Different well-known attack paths tried in an hour. */
-  probes: 3,
-  /** (c) Different item, media or embed addresses answered "not found" in an hour. */
-  missingItems: 20,
   /** (d) Different media files fetched in an hour. */
   mediaFiles: 500,
   /**
@@ -56,50 +62,13 @@ export const DETECTION_LIMITS = {
   contactShare: 0.8,
 } as const;
 
-/**
- * Paths no visitor of this site has a reason to ask for: other software's
- * admin pages and files that leak secrets. Matched case-insensitively as a
- * prefix of the path, except the entries starting with `%`, which match
- * anywhere (the site serves no PHP or ASP pages at all).
- */
-export const PROBE_PATTERNS = [
-  '/wp-',
-  '/wordpress',
-  '/xmlrpc',
-  '/.env',
-  '/.git',
-  '/.svn',
-  '/.aws',
-  '/.ssh',
-  '/.ds_store',
-  '/.vscode',
-  '/phpmyadmin',
-  '/pma',
-  '/cgi-bin',
-  '/vendor/',
-  '/server-status',
-  '/actuator',
-  '/admin',
-  '/login',
-  '/user/login',
-  '/boaform',
-  '/hnap1',
-  '/owa/',
-  '/autodiscover',
-  '/config.',
-  '/backup',
-  '%.php',
-  '%.asp',
-  '%.jsp',
-  '%.cgi',
-  '%.sql',
-  '%.bak',
-] as const;
-
 /** Each kind of finding, in plain words for the owner. */
 export const FINDING_WORDS = {
   admin_new_place: 'Admin used from somewhere new',
   admin_no_access: 'Admin reached without a valid sign-in',
+  probe_answered: 'Attack path answered',
+  // No longer made (D-135); kept so findings already stored still display
+  // until they age out (12 months).
   scanning: 'Scanning',
   enumeration: 'Trying hidden or missing items',
   bulk_media: 'Bulk downloading',
@@ -110,7 +79,29 @@ export const FINDING_WORDS = {
 export type FindingKind = keyof typeof FINDING_WORDS;
 
 /** The kinds emailed at once; the rest wait for the daily digest. */
-export const IMMEDIATE_KINDS: readonly FindingKind[] = ['admin_new_place', 'admin_no_access'];
+export const IMMEDIATE_KINDS: readonly FindingKind[] = [
+  'admin_new_place',
+  'admin_no_access',
+  'probe_answered',
+];
+
+/** A request row's rule in plain words for the Security page ('' for none). */
+export function requestRuleWords(rule: string, count: number): string {
+  switch (rule) {
+    case '':
+      return '';
+    case OVERFLOW_RULE:
+      return `summary of ${count} past the logging allowance`;
+    case PROBE_SUMMARY_RULE:
+      return `summary of ${count} attack-path request${count === 1 ? '' : 's'}, e.g. this one`;
+    case NOT_FOUND_SUMMARY_RULE:
+      return `summary of ${count} more not-found, e.g. this one`;
+    case PROBE_ANSWERED_RULE:
+      return 'attack path answered';
+    default:
+      return rule;
+  }
+}
 
 // ---------------------------------------------------------------------- alerts
 
@@ -433,76 +424,107 @@ interface VisitorCounts {
   ip: string;
   country: string;
   asn: number | null;
-  not_found: number;
-  probes: number;
-  missing_items: number;
+  answered: number;
+  answered_paths: number;
+  sample_answered: string | null;
   media_files: number;
   requests: number;
   overflow: number;
-  sample_probe: string | null;
-  sample_missing: string | null;
 }
 
-function probeSql(): { sql: string; binds: string[] } {
-  const binds: string[] = [];
-  const parts = PROBE_PATTERNS.map((p) => {
-    binds.push(p.startsWith('%') ? p : `${p}%`);
-    return 'lower(path) LIKE ?';
-  });
-  return { sql: `(${parts.join(' OR ')})`, binds };
-}
-
-/** One hour's counts per public visitor, only for visitors worth a look. */
-async function hourCounts(db: D1Database, since: string, until: string): Promise<VisitorCounts[]> {
-  const probe = probeSql();
-  const missing =
-    "status = 404 AND (path LIKE '/item/%' OR path LIKE '/media/%' OR path LIKE '/embed/%')";
+/**
+ * The hourly query: per public visitor, only those worth a look. Attack
+ * paths were marked when written, so it binds no patterns (R-11: it used to
+ * bind 69 of D1's 100 parameters). Rows from a verified crawler count toward
+ * an answered attack path only. Exported for the parameter-count test.
+ */
+export function hourCountsQuery(since: string, until: string): { sql: string; binds: unknown[] } {
+  const human = "bot = ''";
   const media = "status IN (200, 206, 304) AND path LIKE '/media/%'";
-  const { results } = await db
-    .prepare(
-      `SELECT visitor, max(ip) AS ip, max(country) AS country, max(asn) AS asn,
-         sum(CASE WHEN status = 404 AND rule != '${OVERFLOW_RULE}' THEN count ELSE 0 END) AS not_found,
-         count(DISTINCT CASE WHEN ${probe.sql} THEN path END) AS probes,
-         count(DISTINCT CASE WHEN ${missing} THEN path END) AS missing_items,
-         count(DISTINCT CASE WHEN ${media} THEN path END) AS media_files,
-         sum(count) AS requests,
-         sum(CASE WHEN rule = '${OVERFLOW_RULE}' THEN count ELSE 0 END) AS overflow,
-         max(CASE WHEN ${probe.sql} THEN path END) AS sample_probe,
-         max(CASE WHEN ${missing} THEN path END) AS sample_missing
+  const isAnswered = `rule = '${PROBE_ANSWERED_RULE}'`;
+  return {
+    sql: `SELECT visitor, max(ip) AS ip, max(country) AS country, max(asn) AS asn,
+         sum(CASE WHEN ${isAnswered} THEN count ELSE 0 END) AS answered,
+         count(DISTINCT CASE WHEN ${isAnswered} THEN path END) AS answered_paths,
+         max(CASE WHEN ${isAnswered} THEN status || ' ' || path END) AS sample_answered,
+         count(DISTINCT CASE WHEN ${human} AND ${media} THEN path END) AS media_files,
+         sum(CASE WHEN ${human} THEN count ELSE 0 END) AS requests,
+         sum(CASE WHEN ${human} AND rule = '${OVERFLOW_RULE}' THEN count ELSE 0 END) AS overflow
        FROM log_requests
        WHERE at >= ? AND at < ? AND worker = 'public'
        GROUP BY visitor
-       HAVING not_found >= ? OR probes >= ? OR missing_items >= ? OR media_files >= ?
-         OR requests >= ? OR overflow > 0`,
-    )
-    .bind(
-      ...probe.binds,
-      ...probe.binds,
-      since,
-      until,
-      DETECTION_LIMITS.notFound,
-      DETECTION_LIMITS.probes,
-      DETECTION_LIMITS.missingItems,
-      DETECTION_LIMITS.mediaFiles,
-      DETECTION_LIMITS.requests,
-    )
+       HAVING answered > 0 OR media_files >= ? OR requests >= ? OR overflow > 0`,
+    binds: [since, until, DETECTION_LIMITS.mediaFiles, DETECTION_LIMITS.requests],
+  };
+}
+
+async function hourCounts(db: D1Database, since: string, until: string): Promise<VisitorCounts[]> {
+  const q = hourCountsQuery(since, until);
+  const { results } = await db
+    .prepare(q.sql)
+    .bind(...q.binds)
     .all<VisitorCounts>();
   return results;
 }
 
 /**
+ * Emails the owner at once about attack paths answered (one email a run,
+ * whatever the number); marks them emailed only if it went, else the daily
+ * digest carries them.
+ */
+async function alertAnswered(
+  db: D1Database,
+  found: NewFinding[],
+  alert: AlertSender,
+  now: Date,
+): Promise<void> {
+  if (found.length === 0) return;
+  const lines = [
+    found.length === 1
+      ? 'An address only attack tools ask for got a real answer from the site:'
+      : `${found.length} addresses only attack tools ask for got a real answer from the site:`,
+    '',
+  ];
+  for (const f of found.slice(0, 10)) {
+    // No IP address in emails (INV-3): country and network only.
+    lines.push(
+      `  - ${f.since.slice(0, 16).replace('T', ' ')} UTC, a visitor in ${f.country || '??'}, AS${f.asn ?? '?'}: ${quoted(f.detail, 300)}`,
+    );
+  }
+  if (found.length > 10) lines.push(`  ... and ${found.length - 10} more`);
+  lines.push(
+    '',
+    'Paths like /.env or /.git should never exist on this site; an answer other than',
+    '"not found" usually means a file or page is reachable that should not be.',
+    'Open the path in a private browser window: if it shows anything, tell Claude.',
+    "Each visitor's requests are on the admin's Security page.",
+  );
+  const sent = await alert(
+    found.length === 1 ? 'Attack path answered' : `Attack paths answered (${found.length})`,
+    lines.join('\n'),
+  );
+  if (!sent) return;
+  for (const f of found) await markNotified(db, f.kind, f.dedupeKey, now);
+}
+
+/**
  * Detections (b)–(e) for the last few complete hours. Returns how many new
  * findings were made. `content` is the content database (security events and
- * contact messages, for (e)).
+ * contact messages, for (e)). With `alert`, an attack path answered is
+ * emailed at once; without, it waits for the digest.
  */
 export async function runDetections(
   seclog: D1Database,
   content: D1Database,
   now: Date = new Date(),
+  alert?: AlertSender,
 ): Promise<number> {
   let made = 0;
-  const add = async (f: NewFinding) => {
-    if (await addFinding(seclog, f, now)) made++;
+  const answered: NewFinding[] = [];
+  const add = async (f: NewFinding): Promise<boolean> => {
+    const isNew = await addFinding(seclog, f, now);
+    if (isNew) made++;
+    return isNew;
   };
   for (const { since, until } of recentHours(now)) {
     for (const v of await hourCounts(seclog, since, until)) {
@@ -515,27 +537,19 @@ export async function runDetections(
         until,
       };
       const key = `${v.visitor}|${since}`;
-      if (v.not_found >= DETECTION_LIMITS.notFound || v.probes >= DETECTION_LIMITS.probes) {
-        await add({
+      if (v.answered > 0) {
+        const others = v.answered_paths - 1;
+        const f: NewFinding = {
           ...who,
-          kind: 'scanning',
+          kind: 'probe_answered',
           dedupeKey: key,
-          count: v.not_found,
+          count: v.answered,
           detail:
-            `${v.not_found} not-found answers and ${v.probes} attack paths tried in an hour` +
-            (v.sample_probe ? `, e.g. ${oneLine(v.sample_probe, 120)}` : ''),
-        });
-      }
-      if (v.missing_items >= DETECTION_LIMITS.missingItems) {
-        await add({
-          ...who,
-          kind: 'enumeration',
-          dedupeKey: key,
-          count: v.missing_items,
-          detail:
-            `${v.missing_items} different item or media addresses that don't exist or are hidden, in an hour` +
-            (v.sample_missing ? `, e.g. ${oneLine(v.sample_missing, 120)}` : ''),
-        });
+            `${oneLine(v.sample_answered ?? '', 160)}` +
+            (others > 0 ? ` and ${others} other attack path${others === 1 ? '' : 's'}` : '') +
+            ` answered (${v.answered} request${v.answered === 1 ? '' : 's'} in an hour)`,
+        };
+        if (await add(f)) answered.push(f);
       }
       if (v.media_files >= DETECTION_LIMITS.mediaFiles) {
         await add({
@@ -560,7 +574,6 @@ export async function runDetections(
         });
       }
     }
-
     // (e) Blocks at an escalating limit's third tier (D-105), from the content database.
     const { results: blocks } = await content
       .prepare(
@@ -616,6 +629,7 @@ export async function runDetections(
       detail: `${stored} contact messages stored today; at ${DAILY_STORE} the form takes no more until tomorrow`,
     });
   }
+  if (alert) await alertAnswered(seclog, answered, alert, now);
   return made;
 }
 

@@ -77,9 +77,9 @@ const DAILY: Array<[string, (env: Env) => Promise<unknown>]> = [
   ['tag_trash', (env) => purgeExpiredTagTrash(env.DB)],
 ];
 
-/** Every hour: the security log's detections (b)–(e) over the last few hours. */
+/** Every hour: the security log's detections (b)–(e) over the last few hours; an attack path answered is emailed at once. */
 const HOURLY: Array<[string, (env: Env) => Promise<unknown>]> = [
-  ['detections', (env) => runDetections(env.SECLOG, env.DB)],
+  ['detections', (env) => runDetections(env.SECLOG, env.DB, new Date(), alerts(env))],
 ];
 /** Must match the hourly schedule in wrangler.jsonc. */
 const HOURLY_CRON = '47 * * * *';
