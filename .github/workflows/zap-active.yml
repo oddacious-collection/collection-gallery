@@ -171,7 +171,9 @@ jobs:
           # Vite's own dev files (never in a build), and the ISBN lookup, the
           # one admin feature that calls another site (Open Library): an active
           # scan would send it hundreds of requests.
-          zopts="$(ex 0 '^http://localhost:4322/@.*')$(ex 1 '^http://localhost:4322/node_modules/.*')$(ex 2 '^http://localhost:4322/src/.*')$(ex 3 '^http://localhost:4322/api/items/[^/]+/isbn.*')$(ex 4 '^http://localhost:4322/__.*')"
+          # Vite also serves the pages' scripts by their absolute file path
+          # on the runner (/home/runner/...): dev-only too (first scan, 2026-12-07).
+          zopts="$(ex 0 '^http://localhost:4322/@.*')$(ex 1 '^http://localhost:4322/node_modules/.*')$(ex 2 '^http://localhost:4322/src/.*')$(ex 3 '^http://localhost:4322/api/items/[^/]+/isbn.*')$(ex 4 '^http://localhost:4322/__.*')$(ex 5 '^http://localhost:4322/home/.*')"
           zopts="${zopts}-config scanner.maxScanDurationInMins=80 -config scanner.maxRuleDurationInMins=10"
           docker run --rm --network host -v "${PWD}/zap:/zap/wrk:rw" \
             ghcr.io/zaproxy/zaproxy@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af \

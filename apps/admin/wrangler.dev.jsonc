@@ -38,6 +38,14 @@
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "../../packages/core/migrations",
     },
+    // The security log, as in wrangler.jsonc (the dev Security page needs it;
+    // the M7 active scan found it missing here).
+    {
+      "binding": "SECLOG",
+      "database_name": "cg-seclog-local",
+      "database_id": "00000000-0000-0000-0000-000000000001",
+      "migrations_dir": "../../packages/core/migrations-seclog",
+    },
   ],
   "r2_buckets": [
     { "binding": "MEDIA_PUBLIC", "bucket_name": "cg-media-public-local" },

@@ -14,6 +14,18 @@ day) about an hour, most of it checks Claude runs; part C two weeks later.
 
 ## Part A: before launch day (nothing visible to visitors yet)
 
+### A0. Switch off Cloudflare's Web Analytics on the domain (you, 2 minutes)
+
+Lighthouse found Cloudflare inserting its Web Analytics beacon
+(`static.cloudflareinsights.com`) into every production page (2026-12-07).
+Our CSP blocks it, so nothing runs, but the site promises no third-party
+scripts at all (INV-3). Cloudflare dashboard → **Analytics & Logs → Web
+Analytics** (or the domain → **Speed → Web Analytics**) → the site
+`oddacioustreasures.com` → **Manage site** → turn off **automatic setup**
+(or **Disable** / remove the site; the count of visits the site needs comes
+from its own beacon, ANL-01). **Check:** Claude's next Lighthouse run shows no
+`static.cloudflareinsights.com` error. **Undo:** turn it back on (don't).
+
 ### A1. DNS hardening (SEC-14; you, about 15 minutes)
 
 1. **DNSSEC.** Cloudflare dashboard → the domain → **DNS → Settings →
