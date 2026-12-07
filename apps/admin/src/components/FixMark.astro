@@ -1,0 +1,66 @@
+---
+/**
+ * The "Needs fixing" control (Train 1, admin browsing): mark an item to come
+ * back to, with a short private note, change the note, or tick it off. Used
+ * in the item editor (through ItemFixPanel) and on each review-scroll card.
+ * Saves at once through scripts/fix-marks.ts (no page reload); the note is
+ * admin-only (item_fix_marks, INV-1).
+ */
+import { FIX_NOTE_MAX, type FixMark } from '@cg/core/admin';
+import '../styles/browse.css';
+
+interface Props {
+  itemId: string;
+  mark: FixMark | null;
+  /** The heading level: 2 in the editor, 3 under a scroll card's title. */
+  level?: 2 | 3;
+  /** In the editor: shown as its own card. */
+  card?: boolean;
+}
+const { itemId, mark, level = 3, card = false } = Astro.props;
+const Heading = level === 2 ? 'h2' : 'h3';
+const marked = mark !== null;
+const ids = { h: `fix-h-${itemId}`, note: `fix-note-${itemId}`, hint: `fix-hint-${itemId}` };
+---
+
+<section
+  class:list={['fix-mark', { card }]}
+  aria-labelledby={ids.h}
+  data-fix-mark
+  data-item-id={itemId}
+  data-marked={marked ? '1' : '0'}
+>
+  <Heading id={ids.h}>
+    Fix later{' '}
+    <span class="badge fix" data-fix-badge hidden={!marked}>
+      Needs fixing
+    </span>
+  </Heading>
+  <form data-fix-form>
+    <label for={ids.note}>What needs fixing (optional, only you see it)</label>
+    <textarea
+      id={ids.note}
+      name="note"
+      rows="2"
+      maxlength={FIX_NOTE_MAX}
+      aria-describedby={ids.hint}
+      set:text={mark?.note ?? ''}
+    ></textarea>
+    <p class="hint" id={ids.hint}>
+      Find marked items with the item list's "Needs fixing" filter.
+    </p>
+    <div class="actions">
+      <button type="submit" class={marked ? undefined : 'primary'} data-fix-save>
+        {marked ? 'Save note' : 'Mark as needing a fix'}
+      </button>
+      <button type="button" data-fix-clear hidden={!marked}>
+        Fixed
+      </button>
+    </div>
+    <p class="message" data-fix-status role="status" aria-live="polite"></p>
+  </form>
+</section>
+
+<script>
+  import '../scripts/fix-marks.ts';
+</script>

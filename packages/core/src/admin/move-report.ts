@@ -44,6 +44,7 @@ export const MOVE_TABLES: Record<string, { rule: MoveRule; why: string }> = {
   field_definitions: { rule: 'moves', why: 'fields' },
   category_fields: { rule: 'moves', why: 'fields per category' },
   category_tag_suggestions: { rule: 'moves', why: 'tag suggestions per category' },
+  item_fix_marks: { rule: 'moves', why: '"Needs fixing" marks (added after the move)' },
   item_field_values: { rule: 'moves', why: "items' field values" },
   valuations: { rule: 'moves', why: 'collector records' },
   provenance_events: { rule: 'moves', why: 'collector records' },

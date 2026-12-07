@@ -1,0 +1,181 @@
+/*
+ * Browse, the review scroll and "Needs fixing" marks (Train 1, admin
+ * browsing). Its own file so the shared admin.css isn't edited by several
+ * lanes at once. Uses admin.css's colours. No inline styles (CSP).
+ */
+
+.badge.fix {
+  color: var(--bronze);
+}
+
+/* ---------------------------------------------------------------- Browse */
+
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+}
+
+.crumbs li + li::before {
+  content: '›';
+  margin-right: 0.25rem;
+  color: var(--muted);
+}
+
+.tile-grid,
+.browse-grid {
+  display: grid;
+  gap: 0.75rem;
+  list-style: none;
+  margin: 0 0 1.5rem;
+  padding: 0;
+}
+
+.tile-grid {
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+}
+
+.browse-grid {
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+}
+
+.tile-grid a,
+.browse-grid a {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+.tile-grid li,
+.browse-grid li {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.tile-grid a:hover .tile-name,
+.tile-grid a:focus-visible .tile-name,
+.browse-grid a:hover .tile-name,
+.browse-grid a:focus-visible .tile-name {
+  text-decoration: underline;
+}
+
+.tile-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  background: var(--chip);
+}
+
+.tile-text {
+  display: block;
+  padding: 0.4rem 0.6rem 0.5rem;
+}
+
+.tile-name {
+  display: block;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.tile-badges {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0 0.6rem 0.6rem;
+}
+
+.tile-grid .uncategorized {
+  border-style: dashed;
+  border-color: var(--line-strong);
+}
+
+/* ---------------------------------------------------------------- the review scroll */
+
+.scroll-list {
+  list-style: none;
+  margin: 0 auto;
+  padding: 0;
+  max-width: 40rem;
+}
+
+.scroll-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-bottom: 1.5rem;
+  overflow: hidden;
+}
+
+.scroll-photo {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 80vh;
+  object-fit: contain;
+  background: var(--chip);
+}
+
+.scroll-nophoto {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  background: var(--chip);
+  color: var(--muted);
+}
+
+.scroll-body {
+  padding: 0.75rem 1rem 1rem;
+}
+
+.scroll-body h2 {
+  font-size: 1.15rem;
+  margin: 0 0 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.scroll-more {
+  max-width: 40rem;
+  margin: 0 auto 2rem;
+  text-align: center;
+}
+
+/* ---------------------------------------------------------------- "Needs fixing" */
+
+.fix-mark textarea {
+  min-height: 3.5rem;
+}
+
+.fix-mark .actions {
+  margin-top: 0.5rem;
+}
+
+.fix-mark h2,
+.fix-mark h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.scroll-card .fix-mark {
+  border-top: 1px solid var(--line);
+  margin-top: 0.75rem;
+  padding-top: 0.5rem;
+}
+
+.scroll-card .fix-mark h3 {
+  font-size: 1rem;
+  margin: 0 0 0.25rem;
+}
+
+.fix-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -47,6 +47,8 @@ export {
 } from '../licenses.ts';
 export { compareTagNames, sortByTagName, sortTagNames } from '../tag-order.ts';
 export * from './item-list.ts';
+export * from './browse.ts';
+export * from './fix-marks.ts';
 export * from './wishlist.ts';
 export * from './purge.ts';
 export * from './media.ts';

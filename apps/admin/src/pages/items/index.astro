@@ -8,6 +8,7 @@ import {
   adminListHref,
   countReviewQueue,
   coverThumbKeys,
+  fixMarksFor,
   getItem,
   hasAdminFilters,
   listCategoryTree,
@@ -15,9 +16,11 @@ import {
   listTags,
   tagNamesForItems,
   parseAdminListQuery,
+  scrollHref,
   searchAdminItems,
 } from '@cg/core/admin';
 import Admin from '../../layouts/Admin.astro';
+import '../../styles/browse.css';
 import { LICENSE_LABEL, STATUS_LABEL, shortDateTime, usd } from '../../lib/format.ts';
 
 // Filters, sorts and search live in the address (ADM-10, D-85).
@@ -39,8 +42,13 @@ const filtered = hasAdminFilters(query);
 const clearHref = adminListHref({ view: query.view, sort: query.sort, dir: query.dir, page: 1 });
 const indent = (depth: number) => '– '.repeat(depth);
 const bulk = view !== 'trash';
-const [thumbs, rowTags] = await Promise.all([
+const [thumbs, marks, rowTags] = await Promise.all([
   coverThumbKeys(
+    env.DB,
+    rows.map((r) => r.id),
+  ),
+  // "Needs fixing" marks and their notes (admin browsing).
+  fixMarksFor(
     env.DB,
     rows.map((r) => r.id),
   ),
@@ -137,12 +145,23 @@ const labels: Record<View, string> = {
             <option value="category" selected={query.missing === 'category'}>
               A category
             </option>
+            <option value="tags" selected={query.missing === 'tags'}>
+              Tags
+            </option>
           </select>
         </div>
         <div>
           <label class="inline">
             <input type="checkbox" name="parting" value="1" checked={query.parting === '1'} />
             Open to parting with
+          </label>
+          <label class="inline">
+            <input type="checkbox" name="fix" value="1" checked={query.fix === '1'} />
+            Needs fixing (marked to fix later)
+          </label>
+          <label class="inline">
+            <input type="checkbox" name="direct" value="1" checked={query.direct === '1'} />
+            Only items filed directly in the category (not its subcategories)
           </label>
         </div>
       </div>
@@ -256,6 +275,9 @@ const labels: Record<View, string> = {
             <option value="updated" selected={query.sort === 'updated'}>
               Last changed
             </option>
+            <option value="newest" selected={query.sort === 'newest'}>
+              Posted, or added if never posted
+            </option>
             <option value="created" selected={query.sort === 'created'}>
               Created
             </option>
@@ -300,6 +322,12 @@ const labels: Record<View, string> = {
     <p class="message ok-banner">
       {toReview} imported draft{toReview === 1 ? '' : 's'} to review.{' '}
       <a href="/review">Review them one at a time</a>.
+    </p>
+  )}
+  {view !== 'trash' && rows.length > 0 && (
+    <p class="hint">
+      <a href={scrollHref(query, { view, page: 1 })}>Review these in the scroll</a> (big photos, to
+      mark what needs fixing), or <a href="/browse">browse by category</a>.
     </p>
   )}
   {view !== 'trash' && (
@@ -435,6 +463,10 @@ const labels: Record<View, string> = {
               <span class={`badge ${item.status}`}>{STATUS_LABEL[item.status]}</span>
             )}
             {item.openToParting && <span class="badge">Parting</span>}
+            {marks.has(item.id) && <span class="badge fix">Needs fixing</span>}
+            {marks.get(item.id)?.note && (
+              <span class="hint fix-note">{marks.get(item.id)?.note}</span>
+            )}
             {item.estimateCents !== null && (
               <span class="hint" title="Current estimate (latest valuation)">
                 ≈ {usd(item.estimateCents)}

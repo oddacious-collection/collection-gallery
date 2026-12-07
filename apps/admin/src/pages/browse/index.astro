@@ -1,0 +1,51 @@
+---
+/**
+ * Browse (Train 1, admin browsing): the top of the category tree as cover
+ * tiles with counts, plus an Uncategorized door for items in no category.
+ * Counts include subcategories and every status (drafts, private, wishlist,
+ * public), never the trash.
+ */
+import { env } from 'cloudflare:workers';
+import { browseTiles, uncategorizedTile } from '@cg/core/admin';
+import Admin from '../../layouts/Admin.astro';
+import { itemCount } from '../../lib/browse.ts';
+import '../../styles/browse.css';
+
+const [tiles, none] = await Promise.all([browseTiles(env.DB, null), uncategorizedTile(env.DB)]);
+const all = [...(none.items > 0 ? [none] : []), ...tiles];
+---
+
+<Admin title="Browse · Admin">
+  <h1>Browse</h1>
+  <p class="hint">
+    Every item by category, drafts included. <a href="/review/scroll">Scroll through the drafts</a>{' '}
+    with big photos, or <a href="/help/browsing">read how this works</a>.
+  </p>
+  {all.length === 0 ? (
+    <p class="muted">
+      Nothing to browse yet. <a href="/items/new">Create an item</a>.
+    </p>
+  ) : (
+    <ul class="tile-grid">
+      {all.map((t) => (
+        <li class:list={{ uncategorized: t.id === null }}>
+          <a href={t.id === null ? '/browse/uncategorized' : `/browse/${t.id}`}>
+            {t.thumbKey ? (
+              <img class="tile-photo" src={`/media/${t.thumbKey}`} alt="" loading="lazy" />
+            ) : (
+              <span class="tile-photo" aria-hidden="true" />
+            )}
+            <span class="tile-text">
+              <span class="tile-name">{t.name}</span>
+              <span class="hint">
+                {itemCount(t.items)}
+                {t.needsFixing > 0 &&
+                  ` · ${t.needsFixing} need${t.needsFixing === 1 ? 's' : ''} fixing`}
+              </span>
+            </span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  )}
+</Admin>

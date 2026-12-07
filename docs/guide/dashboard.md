@@ -7,6 +7,7 @@
 - **Items**: everything you own that isn't in the trash, split into public, private and draft, plus how many are on the wishlist.
 - **Paid**: the purchase prices you've entered, added up (items without a price aren't counted).
 - **Estimated value**: each item's latest valuation, added up. See _Collector records_ in [Items](items.md).
+- **Needs fixing**: how many items you've marked to fix later (items in the trash aren't counted). The number opens the list of them. See [Browsing and marking things to fix](browsing.md).
 - **Estimated value at the end of each month**: what the collection was valued at month by month, from your valuations (up to three years back). Hover over a column for the figure, or open **Show the numbers**.
 - **By category**: items, paid and estimated value for each category, counting its subcategories too. An item in several categories counts once in each, and once in a parent category even if it's in two of its subcategories.
 - **Recently added**: the last ten items you created.

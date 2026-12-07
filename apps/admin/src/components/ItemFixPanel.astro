@@ -1,0 +1,28 @@
+---
+/**
+ * The item editor's part of admin browsing (Train 1): a "Back to …" link to
+ * the Browse page, review scroll or list the owner came from (only those
+ * admin pages are accepted: safeReturnPath), and the "Needs fixing" mark.
+ * The editor includes it with one line, so other features' editor parts
+ * don't collide with it.
+ */
+import { env } from 'cloudflare:workers';
+import { getFixMark, safeReturnPath } from '@cg/core/admin';
+import FixMark from './FixMark.astro';
+
+interface Props {
+  itemId: string;
+}
+const { itemId } = Astro.props;
+const back = safeReturnPath(Astro.url.searchParams.get('back'));
+const mark = await getFixMark(env.DB, itemId);
+---
+
+{back && (
+  <p>
+    <a href={back.href} data-back-link>
+      ← {back.label}
+    </a>
+  </p>
+)}
+<FixMark itemId={itemId} mark={mark} level={2} card />

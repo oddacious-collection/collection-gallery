@@ -87,6 +87,16 @@ const referredVisits = traffic.searchShare.referred;
         <dd>{usd(collection.estimateCents)}</dd>
         <dd class="hint">latest valuation of {items(collection.valuedItems)}</dd>
       </div>
+      <div>
+        <dt>Needs fixing</dt>
+        <dd>
+          <a href="/items?fix=1">{items(collection.needsFixing)}</a>
+        </dd>
+        <dd class="hint">
+          marked to fix later; <a href="/browse">browse</a> or{' '}
+          <a href="/review/scroll">scroll the drafts</a>
+        </dd>
+      </div>
     </dl>
     {collection.valueOverTime.length > 1 && (
       <ColumnChart
