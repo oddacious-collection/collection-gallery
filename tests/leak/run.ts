@@ -130,6 +130,7 @@ export async function runPhase(
   const checks = phaseChecks(phase);
   const newMust404 = facts.must404.filter((m) => !alreadyChecked.has(m.path));
 
+  const started = Date.now();
   const result = await crawl({
     base,
     ...(mediaBase ? { mediaBase } : {}),
@@ -150,7 +151,9 @@ export async function runPhase(
       ': ' +
       (result.failures.length === 0 ? 'no leaks.' : `${result.failures.length} FAILURES.`),
   );
-  console.log(`  So far: ${pacingReport()}.`);
+  console.log(
+    `  So far: ${pacingReport()}; this phase took ${((Date.now() - started) / 60_000).toFixed(1)} min.`,
+  );
   return result;
 }
 

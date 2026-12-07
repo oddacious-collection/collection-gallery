@@ -57,6 +57,7 @@ jobs:
           codeql.yml 8
           osv-scan.yml 8
           zap-staging.yml 8
+          leak-production.yml 8
           restore-drill.yml 95
           heartbeat.yml 8
           LIST

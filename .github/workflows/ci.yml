@@ -15,8 +15,14 @@ on:
 
 permissions: {}
 
+# A pull request's newer push cancels its older run. Pushes to main (and
+# manual runs) each get their own group, so a run whose production deploy
+# waits for the owner's approval never holds up the next merge's checks and
+# staging deploy (D-136). The deploy jobs serialize on their own job-level
+# groups, and each first checks that its commit is still the newest
+# deployable one on main, so an older run never deploys over a newer one.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}${{ github.event_name != 'pull_request' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -173,6 +179,7 @@ jobs:
       actions: read # the scope step looks up main's last successful run
     outputs:
       public: ${{ steps.scope.outputs.public }}
+      deployed: ${{ steps.newest.outputs.go }}
     # The Cloudflare API token is NOT set job-wide: only the two steps that
     # talk to Cloudflare get it, so `npm ci` and the build (third-party code)
     # never see it.
@@ -199,13 +206,26 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      # D-136: main's runs no longer queue behind each other, so deploy only
+      # if nothing that ships landed on main after this commit (an older run
+      # never deploys over a newer one). Every later step depends on it.
+      - name: Is this still the newest deployable commit on main?
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          TARGET: staging
+        run: bash .github/scripts/newest-deployable.sh
       # D-111/D-112: the staging leak crawl and the ZAP baseline run only when
       # something changed what the public site reads or shows since the last
       # commit whose CI run on main succeeded (so a failed run's changes, or
       # several commits in one push, are never skipped; M7 review). They
       # also run weekly (ZAP) and at each milestone's end. If that commit
-      # can't be found, they run.
+      # can't be found, they run. The production job has the same path check
+      # (D-136): keep the two in step.
       - name: Does this change touch the public site?
+        if: steps.newest.outputs.go == 'true'
         id: scope
         env:
           GH_TOKEN: ${{ github.token }}
@@ -213,12 +233,14 @@ jobs:
         run: |
           set -uo pipefail
           # The newest push to main whose staging deploy succeeded (docs-only
-          # runs succeed without deploying, D-127, so a run's success isn't enough).
+          # runs succeed without deploying, D-127, and a superseded run's job
+          # succeeds without deploying, D-136: so the deploy step must have run).
           base=""
           for id in $(gh run list -R "${REPO}" --workflow ci.yml --branch main --event push \
             --limit 30 --json databaseId --jq '.[].databaseId' 2>/dev/null); do
             deployed="$(gh run view "${id}" -R "${REPO}" --json jobs,headSha \
-              --jq 'if any(.jobs[]; .name == "Deploy to staging" and .conclusion == "success")
+              --jq 'if any(.jobs[]; .name == "Deploy to staging" and .conclusion == "success"
+                      and any(.steps[]?; .name == "Deploy the four Workers" and .conclusion == "success"))
                     then .headSha else "" end' 2>/dev/null || true)"
             if [ -n "${deployed}" ]; then base="${deployed}"; break; fi
           done
@@ -237,21 +259,27 @@ jobs:
             echo "public=false" >> "${GITHUB_OUTPUT}"
           fi
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.newest.outputs.go == 'true'
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - if: steps.newest.outputs.go == 'true'
+        run: npm ci
       - name: Build for staging
+        if: steps.newest.outputs.go == 'true'
         run: npm run build
       # The exact output about to be deployed (deploy.ts checks again).
       - name: Bundle check on the staging build
+        if: steps.newest.outputs.go == 'true'
         run: npm run check:bundle
       - name: Apply D1 migrations (forward-only, OPS-03)
+        if: steps.newest.outputs.go == 'true'
         run: npm run db:migrate:staging
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Deploy the four Workers
+        if: steps.newest.outputs.go == 'true'
         run: npm run deploy:staging
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -263,8 +291,10 @@ jobs:
           ACCESS_AUD_ADMIN: ${{ secrets.ACCESS_AUD_ADMIN }}
       # D-67: what this deploy is built from (npm packages, Actions, images).
       - name: Software bill of materials (CycloneDX)
+        if: steps.newest.outputs.go == 'true'
         run: npm run sbom -- sbom.cdx.json
       - name: Keep the SBOM with this run
+        if: steps.newest.outputs.go == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-${{ github.sha }}
@@ -272,6 +302,7 @@ jobs:
           if-no-files-found: error
           retention-days: 90
       - name: Smoke test staging
+        if: steps.newest.outputs.go == 'true'
         run: npm run smoke:staging
         env:
           STAGING_PUBLIC_URL: ${{ secrets.STAGING_PUBLIC_URL }}
@@ -279,7 +310,7 @@ jobs:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
       - name: Privacy-leak suite on staging (TST-02)
-        if: steps.scope.outputs.public == 'true'
+        if: steps.newest.outputs.go == 'true' && steps.scope.outputs.public == 'true'
         run: npm run leak:staging
         env:
           STAGING_PUBLIC_URL: ${{ secrets.STAGING_PUBLIC_URL }}
@@ -291,13 +322,19 @@ jobs:
   # Production (M7 step 3, D-115, D-126): the same commit, only after staging
   # took it (deploy, smoke test and, when the public site changed, the staging
   # leak crawl) and after the e2e job's local leak suite (D-116). The
-  # `production` environment makes it wait for the owner's approval; a newer
-  # main push replaces a waiting one. Off until the owner sets the repository
-  # variable PRODUCTION_ENABLED=true (docs/runbooks/production-setup.md).
+  # `production` environment makes it wait for the owner's approval. One
+  # production job at a time (the job-level group below); a newer one waiting
+  # its turn replaces an older one that hasn't started. After approval, the
+  # first check refuses to deploy a commit that main has moved past (D-136),
+  # so approving an older run ends in seconds and the newest asks next. Off
+  # until the owner sets the repository variable PRODUCTION_ENABLED=true
+  # (docs/runbooks/production-setup.md).
   deploy-production:
     name: Deploy to production
     needs: [deploy-staging]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_ENABLED == 'true'
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_ENABLED == 'true'
+      && needs.deploy-staging.outputs.deployed == 'true'
     runs-on: ubuntu-24.04
     environment: production
     concurrency:
@@ -305,6 +342,7 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
+      actions: read # the scope step looks up the last production deploy
     # As for staging, the Cloudflare token reaches only the steps that need it.
     env:
       CLOUDFLARE_ENV: production
@@ -320,18 +358,75 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      # D-136: main's runs no longer queue behind each other, so deploy only
+      # if nothing that ships landed on main after this commit (an older run
+      # never deploys over a newer one). Every later step depends on it.
+      - name: Is this still the newest deployable commit on main?
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          TARGET: production
+        run: bash .github/scripts/newest-deployable.sh
+      # D-136: the production leak crawl runs only when something changed what
+      # the public site reads or shows since the last commit deployed to
+      # production (same paths as staging's check above; keep the two in
+      # step). Several merges waiting behind one approval, or a failed deploy,
+      # are compared as one change, so none is skipped. If that commit can't
+      # be found, the crawl runs. leak-production.yml also crawls weekly.
+      - name: Does this deploy touch the public site?
+        if: steps.newest.outputs.go == 'true'
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          # The newest push to main whose production deploy succeeded, with its
+          # deploy step run (a superseded run's job succeeds without it).
+          base=""
+          for id in $(gh run list -R "${REPO}" --workflow ci.yml --branch main --event push \
+            --limit 100 --json databaseId --jq '.[].databaseId' 2>/dev/null); do
+            deployed="$(gh run view "${id}" -R "${REPO}" --json jobs,headSha \
+              --jq 'if any(.jobs[]; .name == "Deploy to production" and .conclusion == "success"
+                      and any(.steps[]?; .name == "Deploy the four Workers" and .conclusion == "success"))
+                    then .headSha else "" end' 2>/dev/null || true)"
+            if [ -n "${deployed}" ]; then base="${deployed}"; break; fi
+          done
+          if [ -z "${base}" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            echo "No earlier production deploy found: the leak crawl runs (D-136)."
+            echo "public=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          # Admin-only and mail code in core can't change what the public sees.
+          if git diff --name-only "${base}" HEAD \
+            | grep -Ev '^packages/core/src/(admin|mail)/' \
+            | grep -Eq '^(apps/public/|packages/core/|tests/leak/|scripts/leak-)'; then
+            echo "The public site changed since ${base} (the last production deploy): the leak crawl runs (D-136)."
+            echo "public=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "Nothing the public site reads or shows changed since ${base} (the last production deploy): the leak crawl is skipped; the weekly crawl still covers production (D-136)."
+            echo "public=false" >> "${GITHUB_OUTPUT}"
+          fi
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.newest.outputs.go == 'true'
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - if: steps.newest.outputs.go == 'true'
+        run: npm ci
       - name: Build for production
+        if: steps.newest.outputs.go == 'true'
         run: npm run build
       - name: Bundle check on the production build
+        if: steps.newest.outputs.go == 'true'
         run: npm run check:bundle
       # OPS-03: pending migrations on a database with data need a verified
       # backup and a Time Travel bookmark first (scripts/pre-migrate-production.ts).
       - name: Apply D1 migrations (forward-only, after a fresh backup, OPS-03)
+        if: steps.newest.outputs.go == 'true'
         run: npm run db:migrate:production
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -339,6 +434,7 @@ jobs:
           B2_VERIFY_KEY_ID: ${{ secrets.B2_VERIFY_KEY_ID }}
           B2_VERIFY_APP_KEY: ${{ secrets.B2_VERIFY_APP_KEY }}
       - name: Deploy the four Workers
+        if: steps.newest.outputs.go == 'true'
         run: npm run deploy:production
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -346,6 +442,7 @@ jobs:
           ACCESS_TEAM_DOMAIN: ${{ secrets.ACCESS_TEAM_DOMAIN }}
           ACCESS_AUD_ADMIN: ${{ secrets.ACCESS_AUD_ADMIN }}
       - name: Smoke test production (every host, TST-04)
+        if: steps.newest.outputs.go == 'true'
         run: npm run smoke:production
         env:
           PRODUCTION_LAUNCHED: ${{ vars.PRODUCTION_LAUNCHED }}
@@ -355,8 +452,10 @@ jobs:
       # production's own private values from D1 (single SELECTs only) and
       # looks for them on every public page and file. Logs print labels and
       # counts, never values. A failure means a leak may be live: follow
-      # docs/runbooks/production-leak-crawl.md.
+      # docs/runbooks/production-leak-crawl.md. Only when this deploy changes
+      # the public site (D-136, the scope step above says why in the log).
       - name: Privacy-leak crawl of production (TST-02, D-116)
+        if: steps.newest.outputs.go == 'true' && steps.scope.outputs.public == 'true'
         run: npm run leak:production
         env:
           PRODUCTION_LAUNCHED: ${{ vars.PRODUCTION_LAUNCHED }}
