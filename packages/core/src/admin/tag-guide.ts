@@ -1,7 +1,8 @@
 /**
- * The tag guide (Suggest tags, Train 1 lane E): the tags the AI may suggest,
- * each with a group and a one-line meaning that tells the model (and the
- * owner) what the tag is for. Edited on the Tags page.
+ * The tag guide (Suggest tags, Train 1 lane E): tags with a group and a
+ * one-line meaning that tells the model (and the owner) what the tag is for
+ * and how it's spelled. Since D-NEW-S-1 it steers the suggestions but no
+ * longer limits them. Edited on the Tags page.
  *
  * Stored by name, like category suggestions (D-91) and hashtag rules (D-62):
  * an entry needs no tag until an item first uses it. Saving one that matches
@@ -31,7 +32,7 @@ export const TAG_GUIDE_GROUP_LABEL: Record<TagGuideGroup, string> = {
   kind: 'Kind of object',
   flavour: 'Flavour',
   theme: 'Theme',
-  class: 'Class name (only when the text names it)',
+  class: 'Class name',
 };
 
 /** At most this many entries: the whole guide goes to the model each time. */
