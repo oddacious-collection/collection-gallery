@@ -3,15 +3,21 @@
 `npm run leak:production` is the last check of INV-1 ("private never leaks"),
 done on the real site with the real collection.
 
-## When it runs (D-136)
+## When it runs (D-136, D-139)
 
 - **After a production deploy that changes what the public site reads or
   shows.** CI's `deploy-production` job compares the deploy with the last
   commit deployed to production. If anything changed under `apps/public/`,
   `packages/core/` (except its admin and mail code), `tests/leak/` or
   `scripts/leak-`, the crawl runs right after the smoke test. If not, it is
-  skipped. The step "Does this deploy touch the public site?" says which, in
-  one line. If no earlier production deploy can be found, it runs.
+  skipped. **Images and fonts alone don't count (D-139):** if every such file
+  is an `.ico`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.avif`, `.gif`, `.woff` or
+  `.woff2` under `apps/public/public/` (a new site icon, say), it is skipped.
+  One template, `_headers`, script, style or SVG among them and it runs. The
+  step "Does this deploy touch the public site?" says which, in one line. If
+  no earlier production deploy can be found, or the comparison fails, it
+  runs. Staging's crawl follows the same rule (the same script,
+  `.github/scripts/public-scope.sh`).
 - **Every Monday at 08:13 UTC**, from the workflow `Production leak crawl`
   (`.github/workflows/leak-production.yml`). This covers the deploys that
   skipped it and your own edits in production (publishing a draft, renaming

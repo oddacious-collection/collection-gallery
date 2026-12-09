@@ -86,6 +86,8 @@ jobs:
         run: npm run check:licenses
       - run: npm run lint
       - run: npm run typecheck
+      - name: Crawl-scope rule tests (D-139)
+        run: bash .github/scripts/public-scope.test.sh
       - name: Unit tests (Workers runtime)
         run: npm test
       - run: npm run build
@@ -219,45 +221,20 @@ jobs:
         run: bash .github/scripts/newest-deployable.sh
       # D-111/D-112: the staging leak crawl and the ZAP baseline run only when
       # something changed what the public site reads or shows since the last
-      # commit whose CI run on main succeeded (so a failed run's changes, or
-      # several commits in one push, are never skipped; M7 review). They
-      # also run weekly (ZAP) and at each milestone's end. If that commit
-      # can't be found, they run. The production job has the same path check
-      # (D-136): keep the two in step.
+      # commit staging actually deployed (so a failed run's changes, or
+      # several commits in one push, are never skipped; M7 review). A change
+      # made only of images and fonts under apps/public/public/ doesn't count
+      # (D-139). They also run weekly (ZAP) and at each milestone's end. The
+      # rule is shared with the production job (.github/scripts/public-scope.sh);
+      # if it can't decide, or fails, they run.
       - name: Does this change touch the public site?
         if: steps.newest.outputs.go == 'true'
         id: scope
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-        run: |
-          set -uo pipefail
-          # The newest push to main whose staging deploy succeeded (docs-only
-          # runs succeed without deploying, D-127, and a superseded run's job
-          # succeeds without deploying, D-136: so the deploy step must have run).
-          base=""
-          for id in $(gh run list -R "${REPO}" --workflow ci.yml --branch main --event push \
-            --limit 30 --json databaseId --jq '.[].databaseId' 2>/dev/null); do
-            deployed="$(gh run view "${id}" -R "${REPO}" --json jobs,headSha \
-              --jq 'if any(.jobs[]; .name == "Deploy to staging" and .conclusion == "success"
-                      and any(.steps[]?; .name == "Deploy the four Workers" and .conclusion == "success"))
-                    then .headSha else "" end' 2>/dev/null || true)"
-            if [ -n "${deployed}" ]; then base="${deployed}"; break; fi
-          done
-          if [ -z "${base}" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-            echo "No earlier successful run found: treating this as a public change."
-            echo "public=true" >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-          echo "Changes since ${base}:"
-          # Admin-only and mail code in core can't change what the public sees.
-          if git diff --name-only "${base}" HEAD \
-            | grep -Ev '^packages/core/src/(admin|mail)/' \
-            | grep -Eq '^(apps/public/|packages/core/|tests/leak/|scripts/leak-)'; then
-            echo "public=true" >> "${GITHUB_OUTPUT}"
-          else
-            echo "public=false" >> "${GITHUB_OUTPUT}"
-          fi
+          TARGET: staging
+        run: bash .github/scripts/public-scope.sh || echo "public=true" >> "${GITHUB_OUTPUT}"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: steps.newest.outputs.go == 'true'
         with:
@@ -372,44 +349,19 @@ jobs:
         run: bash .github/scripts/newest-deployable.sh
       # D-136: the production leak crawl runs only when something changed what
       # the public site reads or shows since the last commit deployed to
-      # production (same paths as staging's check above; keep the two in
-      # step). Several merges waiting behind one approval, or a failed deploy,
-      # are compared as one change, so none is skipped. If that commit can't
-      # be found, the crawl runs. leak-production.yml also crawls weekly.
+      # production (the same rule as staging's, .github/scripts/public-scope.sh;
+      # images and fonts alone don't count, D-139). Several merges waiting
+      # behind one approval, or a failed deploy, are compared as one change,
+      # so none is skipped. If it can't decide, or fails, the crawl runs.
+      # leak-production.yml also crawls weekly.
       - name: Does this deploy touch the public site?
         if: steps.newest.outputs.go == 'true'
         id: scope
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-        run: |
-          set -uo pipefail
-          # The newest push to main whose production deploy succeeded, with its
-          # deploy step run (a superseded run's job succeeds without it).
-          base=""
-          for id in $(gh run list -R "${REPO}" --workflow ci.yml --branch main --event push \
-            --limit 100 --json databaseId --jq '.[].databaseId' 2>/dev/null); do
-            deployed="$(gh run view "${id}" -R "${REPO}" --json jobs,headSha \
-              --jq 'if any(.jobs[]; .name == "Deploy to production" and .conclusion == "success"
-                      and any(.steps[]?; .name == "Deploy the four Workers" and .conclusion == "success"))
-                    then .headSha else "" end' 2>/dev/null || true)"
-            if [ -n "${deployed}" ]; then base="${deployed}"; break; fi
-          done
-          if [ -z "${base}" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-            echo "No earlier production deploy found: the leak crawl runs (D-136)."
-            echo "public=true" >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-          # Admin-only and mail code in core can't change what the public sees.
-          if git diff --name-only "${base}" HEAD \
-            | grep -Ev '^packages/core/src/(admin|mail)/' \
-            | grep -Eq '^(apps/public/|packages/core/|tests/leak/|scripts/leak-)'; then
-            echo "The public site changed since ${base} (the last production deploy): the leak crawl runs (D-136)."
-            echo "public=true" >> "${GITHUB_OUTPUT}"
-          else
-            echo "Nothing the public site reads or shows changed since ${base} (the last production deploy): the leak crawl is skipped; the weekly crawl still covers production (D-136)."
-            echo "public=false" >> "${GITHUB_OUTPUT}"
-          fi
+          TARGET: production
+        run: bash .github/scripts/public-scope.sh || echo "public=true" >> "${GITHUB_OUTPUT}"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: steps.newest.outputs.go == 'true'
         with:
