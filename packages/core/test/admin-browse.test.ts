@@ -302,9 +302,9 @@ describe('Browse', () => {
     });
 
     expect(await categoryTrail(env.DB, deep)).toEqual([
-      { id: top, name: expect.stringContaining('Browse top') },
-      { id: a, name: expect.stringContaining('Browse A') },
-      { id: deep, name: expect.stringContaining('Browse deep') },
+      { id: top, name: expect.stringMatching(/^Browse top/i) },
+      { id: a, name: expect.stringMatching(/^Browse A/i) },
+      { id: deep, name: expect.stringMatching(/^Browse deep/i) },
     ]);
     expect(await categoryTrail(env.DB, '01ZZZZZZZZZZZZZZZZZZZZZZZZ')).toBeNull();
     const names = await categoryNamesForItems(env.DB, [both.id]);
