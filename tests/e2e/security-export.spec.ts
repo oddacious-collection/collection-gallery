@@ -74,17 +74,9 @@ async function harness(p: Page, body: string, downloads: URL[]): Promise<void> {
     }
     if (url.pathname === '/api/security/export') {
       downloads.push(url);
-      return route.fulfill({
-        status: 200,
-        headers: {
-          ...headers,
-          'content-type': 'text/csv; charset=utf-8',
-          'cache-control': 'no-store',
-          'content-disposition':
-            'attachment; filename="security-log-test-contains-IP-addresses.csv"',
-        },
-        body: 'Security log: test\r\nEnd of file: 0 rows, complete.\r\n',
-      });
+      // 204: the browser stays on the page (the real answer, an attachment,
+      // does too; the server side is tested in core).
+      return route.fulfill({ status: 204, headers, body: '' });
     }
     return route.fulfill({ status: 404, body: '' });
   });
@@ -110,10 +102,11 @@ test('a range too long says why next to the first day, focuses it and downloads 
 
   // Findings may cover 41 days: after switching, the next try goes, and the old message goes.
   await p.getByLabel('Findings').check();
-  const download = p.waitForEvent('download');
   await p.getByRole('button', { name: 'Download CSV' }).click();
-  expect((await download).suggestedFilename()).toBe('security-log-test-contains-IP-addresses.csv');
-  expect(downloads).toHaveLength(1);
+  // The script lets the plain GET go (the browser saves the attachment; how
+  // is the browser's business, and Playwright's WebKit reports no download
+  // event for a routed one, so the request itself is checked).
+  await expect.poll(() => downloads.length).toBe(1);
   const sent = downloads[0]?.searchParams;
   expect(sent?.get('kind')).toBe('findings');
   expect(sent?.get('from')).toBe(day(-40));
