@@ -48,7 +48,7 @@ const pacers = new Map<LimitAction, { times: number[]; turn: Promise<void>; wait
  * search again, so the Worker's memory is newer than the crawler assumes and
  * the crawler only paces more, never less.
  */
-const searchRuns = new Map<string, number>();
+const searchRuns = new Map<string, SearchRun>();
 
 /** Address parameters that page through a list or show it differently: never part of a search. */
 const PAGING_PARAMS = new Set(['page', 'view', 'offset', 'limit', 'i', 'shuffle', 'n']);
@@ -98,7 +98,7 @@ export const TRUST_SEARCH_MS = RECENT_SEARCH_MS - 60_000;
 export function limitedActionOf(
   path: string,
   base: string | URL,
-  runs?: { at: ReadonlyMap<string, number>; now: number },
+  runs?: { at: ReadonlyMap<string, SearchRun>; now: number },
 ): LimitAction | null {
   const u = new URL(path, base);
   if (u.pathname.startsWith('/shuffle')) return 'shuffle';
@@ -107,21 +107,48 @@ export function limitedActionOf(
   if (u.pathname === '/search') return 'search';
   const ran = runs?.at.get(key);
   const remembered =
-    ran !== undefined && runs !== undefined && runs.now >= ran && runs.now - ran < TRUST_SEARCH_MS;
+    ran !== undefined &&
+    ran.sure &&
+    runs !== undefined &&
+    runs.now >= ran.at &&
+    runs.now - ran.at < TRUST_SEARCH_MS;
   return remembered ? null : 'search';
 }
 
 /**
- * Notes that the Worker went through with a search the crawler sent at
- * `sentAt` (answered, not refused). The Worker runs and remembers a search
- * at the first request after its memory has lapsed; later requests in those
- * 5 minutes neither run it nor extend the memory. So a new run is noted only
- * once the last one has surely lapsed (with a 30 s margin); in between, the
- * crawler paces as if it counted.
+ * When the Worker ran a search, as far as the crawler can tell. `sure`: it
+ * ran then, and not since. Not sure: `at` is the latest time it may have
+ * run (it may also have run earlier), so nothing of it is trusted.
  */
-export function noteSearchRun(runs: Map<string, number>, key: string, sentAt: number): void {
+export interface SearchRun {
+  at: number;
+  sure: boolean;
+}
+
+/** Room for the requests' own time and the clocks around the Worker's 5 minutes. */
+const SEARCH_RUN_MARGIN_MS = 30_000;
+
+/**
+ * Notes a paced request for a search that the Worker went through with, sent
+ * at `sentAt` (answered, not refused). The Worker runs and remembers a search
+ * at the first request after its memory has lapsed; later requests in those
+ * 5 minutes neither run it nor extend the memory. So:
+ * - well inside the memory of a sure run: nothing changes (not run again);
+ * - surely after any memory has lapsed (5 minutes and a margin after the
+ *   latest possible run): it ran now, sure;
+ * - anywhere near the end of a memory, or while unsure: it may have run now,
+ *   so `at` moves here and the search stays unsure (paced) until a request
+ *   comes surely after that. Before (2026-12-09, staging), such a run went
+ *   unnoted and a later "sure" one could be trusted past the Worker's memory.
+ * The crawler can only pace more than needed, never less.
+ */
+export function noteSearchRun(runs: Map<string, SearchRun>, key: string, sentAt: number): void {
   const last = runs.get(key);
-  if (last === undefined || sentAt - last >= RECENT_SEARCH_MS + 30_000) runs.set(key, sentAt);
+  if (last === undefined || sentAt - last.at >= RECENT_SEARCH_MS + SEARCH_RUN_MARGIN_MS) {
+    runs.set(key, { at: sentAt, sure: true });
+  } else if (!last.sure || sentAt - last.at >= RECENT_SEARCH_MS - SEARCH_RUN_MARGIN_MS) {
+    runs.set(key, { at: Math.max(last.at, sentAt), sure: false });
+  }
 }
 
 /** How many searches and shuffles this process made so far, and how long it waited for its turn (for the run's summary). */
