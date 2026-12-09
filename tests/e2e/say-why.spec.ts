@@ -44,8 +44,8 @@ const EDITOR = `
   <label for="title">Title</label>
   <input id="title" name="title" type="text" required maxlength="200" value="Seymchan" />
   <label for="slug">URL name</label>
-  <input id="slug" name="slug" type="text" pattern="[a-z0-9-]+"
-    title="Use only lower-case letters, numbers and hyphens." value="seymchan" />
+  <input id="slug" name="slug" type="text" pattern="[a-z0-9]+(-[a-z0-9]+)*"
+    title="Use lower-case letters and numbers, with single hyphens between words (like seymchan-pallasite)." value="seymchan" />
   <label for="acquired">Date acquired</label>
   <input id="acquired" name="acquired" type="date" min="1900-01-01" />
   <p data-api-message role="status"></p>
@@ -187,11 +187,13 @@ test('the form’s own checks: each bad field is marked with the fix, the first 
   await expect(title).toBeFocused();
   await expect(title).toHaveAttribute('aria-invalid', 'true');
   await expect(title).toHaveAccessibleDescription('Fill this in.');
+  // Marked, not just described by its title attribute.
+  await expect(slug).toHaveAttribute('aria-invalid', 'true');
   await expect(slug).toHaveAccessibleDescription(
-    'Use only lower-case letters, numbers and hyphens.',
+    'Use lower-case letters and numbers, with single hyphens between words (like seymchan-pallasite).',
   );
   await expect(p.locator('form[data-label="Details"] [data-api-message]')).toHaveText(
-    'Not sent: Title: Fill this in. URL name: Use only lower-case letters, numbers and hyphens.',
+    'Not sent: Title: Fill this in. URL name: Use lower-case letters and numbers, with single hyphens between words (like seymchan-pallasite).',
   );
   expect(sent).toEqual([]);
 
