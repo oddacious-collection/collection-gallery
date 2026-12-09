@@ -396,10 +396,6 @@ jobs:
       - name: Smoke test production (every host, TST-04)
         if: steps.newest.outputs.go == 'true'
         run: npm run smoke:production
-        env:
-          PRODUCTION_LAUNCHED: ${{ vars.PRODUCTION_LAUNCHED }}
-          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
       # D-116/D-128: production holds no sentinel rows, so the crawl reads
       # production's own private values from D1 (single SELECTs only) and
       # looks for them on every public page and file. Logs print labels and
@@ -410,9 +406,6 @@ jobs:
         if: steps.newest.outputs.go == 'true' && steps.scope.outputs.public == 'true'
         run: npm run leak:production
         env:
-          PRODUCTION_LAUNCHED: ${{ vars.PRODUCTION_LAUNCHED }}
-          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 

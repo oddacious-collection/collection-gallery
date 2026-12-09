@@ -1,9 +1,8 @@
 /**
  * Lighthouse lab audit of the public site (NFR-01, NFR-03; M7 step 8).
  *
- *   node tools/lighthouse/run.ts                      production, behind
- *        cg-prelaunch with the Access service token (CF_ACCESS_CLIENT_ID,
- *        CF_ACCESS_CLIENT_SECRET), or anonymously once PRODUCTION_LAUNCHED=true
+ *   node tools/lighthouse/run.ts                      production, as an
+ *        anonymous visitor (D-140: the pre-launch service token is retired)
  *   node tools/lighthouse/run.ts --origin http://localhost:4321   a local build
  *
  * Mobile, Lighthouse's default lab setup (a mid-range phone on a slow 4G
@@ -15,9 +14,8 @@
  * reported with the ids of failing audits; they don't fail the run (axe in CI
  * is the accessibility gate).
  *
- * Output names page types, never addresses (item names aren't public until
- * launch; CI logs are). Lighthouse's own report is never written: it would
- * contain the service token (its settings record the extra headers).
+ * Output names page types, never addresses (CI logs are public; a page's
+ * address can name an item). Lighthouse's own report is never written.
  */
 import * as chromeLauncher from 'chrome-launcher';
 import lighthouse from 'lighthouse';
@@ -45,20 +43,9 @@ if (!/^https?:\/\//.test(origin)) {
 }
 const local = new URL(origin).hostname === 'localhost';
 
-let headers: Record<string, string> = {};
-if (!local && process.env['PRODUCTION_LAUNCHED'] !== 'true') {
-  const id = process.env['CF_ACCESS_CLIENT_ID'];
-  const secret = process.env['CF_ACCESS_CLIENT_SECRET'];
-  if (!id || !secret) {
-    console.error('lighthouse: CF_ACCESS_CLIENT_ID and _SECRET are needed before launch');
-    process.exit(2);
-  }
-  headers = { 'CF-Access-Client-Id': id, 'CF-Access-Client-Secret': secret };
-}
-
 /** A page's HTML; errors name the page type (`label`), never the address. */
 async function html(path: string, label: string): Promise<string> {
-  const res = await fetch(`${origin}${path}`, { headers, redirect: 'manual' });
+  const res = await fetch(`${origin}${path}`, { redirect: 'manual' });
   if (res.status !== 200) throw new Error(`${label} answered ${res.status}`);
   return res.text();
 }
@@ -173,7 +160,7 @@ async function audit(url: string): Promise<Lhr | string> {
     try {
       const result = await lighthouse(
         url,
-        { port: chrome.port, logLevel: 'silent', output: 'json', extraHeaders: headers },
+        { port: chrome.port, logLevel: 'silent', output: 'json' },
         {
           extends: 'lighthouse:default',
           settings: {

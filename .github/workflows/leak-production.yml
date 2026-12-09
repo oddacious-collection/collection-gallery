@@ -72,8 +72,5 @@ jobs:
       - name: Privacy-leak crawl of production
         run: npm run leak:production
         env:
-          PRODUCTION_LAUNCHED: ${{ vars.PRODUCTION_LAUNCHED }}
-          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

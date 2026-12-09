@@ -1,10 +1,8 @@
 # Lighthouse lab audit of production (NFR-01/03; M7 step 8). Run by hand:
-# Actions → Lighthouse → Run workflow. It uses the `production` environment
-# only for the Access service token that gets past cg-prelaunch (the one
-# smoke:production uses), so it waits for your approval like a deploy, but it
-# only reads public pages: nothing is deployed or changed. After launch it
-# runs anonymously (vars.PRODUCTION_LAUNCHED). Results go to the job summary;
-# Lighthouse's own report is never saved (it would hold the token).
+# Actions → Lighthouse → Run workflow. It visits the public site anonymously,
+# like any visitor, so it needs no secrets and no approval (D-140 retired the
+# pre-launch service token). Nothing is deployed or changed. Results go to the
+# job summary; Lighthouse's own report is never saved.
 name: Lighthouse
 
 on:
@@ -26,7 +24,6 @@ jobs:
     name: Lighthouse (production, mobile)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    environment: production
     permissions:
       contents: read
     steps:
@@ -42,9 +39,6 @@ jobs:
         working-directory: tools/lighthouse
       - name: Run Lighthouse
         env:
-          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-          PRODUCTION_LAUNCHED: ${{ vars.PRODUCTION_LAUNCHED }}
           VIDEO_ITEM: ${{ inputs.video_item }}
         run: |
           set -uo pipefail
