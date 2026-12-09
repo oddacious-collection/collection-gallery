@@ -299,7 +299,7 @@ button[aria-busy='true'] {
   cursor: progress;
 }
 
-/* A control that can't act yet (D-NEW-F-1): it looks faded but still
+/* A control that can't act yet (D-161): it looks faded but still
    answers a press, by saying why next to it (why.ts). */
 [aria-disabled='true'] {
   opacity: 0.55;

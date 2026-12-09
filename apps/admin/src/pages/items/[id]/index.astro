@@ -89,7 +89,7 @@ const REASON: Record<string, string> = {
   wishlist: 'Wishlist items can never be public.',
   in_trash: 'Restore it from the trash first.',
 };
-// Never silently greyed out (D-NEW-F-1): pressing a blocked control says why.
+// Never silently greyed out (D-161): pressing a blocked control says why.
 const publishWhy = blockers.length
   ? `Can't publish yet: ${blockers.map((b) => REASON[b] ?? b).join(' ')}`
   : undefined;

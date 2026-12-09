@@ -1,5 +1,5 @@
 /**
- * Suggest tags (Train 1 lane E; reworked 2026-12-10, D-NEW-S-1): a first
+ * Suggest tags (Train 1 lane E; reworked 2026-12-10, D-160): a first
  * guess at an item's tags and categories from Workers AI, for the owner to
  * accept chip by chip. The model first works out what the object is, then
  * proposes descriptive tags. Nothing is ever applied or created here; the

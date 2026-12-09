@@ -81,7 +81,7 @@ describe('readJson', () => {
   });
 });
 
-describe('plainIssue (D-NEW-F-1)', () => {
+describe('plainIssue (D-161)', () => {
   const words = (schema: z.ZodType, value: unknown) => {
     const r = schema.safeParse(value);
     if (r.success) throw new Error('expected a refusal');
