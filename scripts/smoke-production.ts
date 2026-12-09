@@ -253,6 +253,21 @@ if (!accessOnly) {
     }
     check((await get(`${publicOrigin}/_headers`, auth)).status === 404, 'apex /_headers → 404');
 
+    // The site icon (2026-12-08): linked from every page, served as a static file.
+    check(
+      homeHtml.includes('<link rel="icon" href="/favicon.ico"') &&
+        homeHtml.includes('<link rel="apple-touch-icon" href="/apple-touch-icon.png"'),
+      'apex / links the site icon',
+    );
+    for (const file of ['/favicon.ico', '/apple-touch-icon.png']) {
+      const icon = await get(`${publicOrigin}${file}`, auth);
+      check(icon.status === 200, `apex ${file} → 200 (got ${icon.status})`);
+      check(
+        /^image\/(x-icon|vnd\.microsoft\.icon|png)$/.test(icon.headers.get('content-type') ?? ''),
+        `apex ${file} is an image (got ${icon.headers.get('content-type')})`,
+      );
+    }
+
     for (const path of ['/items', '/search?q=test', '/feed?offset=0&limit=1']) {
       const res = await get(`${publicOrigin}${path}`, auth);
       check(res.status === 200, `apex ${path} → 200 (got ${res.status})`);
@@ -288,6 +303,16 @@ if (!accessOnly) {
     check(
       wwwPost.status === 308 && wwwPost.headers.get('location') === `${publicOrigin}/contact`,
       `www POST → 308 to the apex (got ${wwwPost.status})`,
+    );
+    // Static files are served before the Worker runs, so on www the icon may
+    // come straight back; otherwise it's the usual redirect to the apex's.
+    const wwwIcon = await get(`${wwwOrigin}/favicon.ico`, auth);
+    check(
+      (wwwIcon.status === 200 &&
+        /^image\/(x-icon|vnd\.microsoft\.icon)$/.test(wwwIcon.headers.get('content-type') ?? '')) ||
+        (wwwIcon.status === 301 &&
+          wwwIcon.headers.get('location') === `${publicOrigin}/favicon.ico`),
+      `www /favicon.ico gives the icon or a 301 to the apex's (got ${wwwIcon.status})`,
     );
   }
 

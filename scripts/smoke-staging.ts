@@ -98,6 +98,28 @@ if (css !== undefined) {
   );
 }
 
+// The site icon (2026-12-08): a static file with the same policy, cached a day.
+const icon = await get(`${publicUrl}/favicon.ico`, serviceToken);
+check(icon.status === 200, `public /favicon.ico → 200 (got ${icon.status})`);
+check(
+  /^image\/(x-icon|vnd\.microsoft\.icon)$/.test(icon.headers.get('content-type') ?? ''),
+  `public /favicon.ico is an icon (got ${icon.headers.get('content-type')})`,
+);
+check(
+  icon.headers.get('content-security-policy') ===
+    securityHeaders({ host: 'public', environment: 'staging' })['Content-Security-Policy'],
+  'public /favicon.ico carries the static CSP',
+);
+check(
+  icon.headers.get('cache-control') === 'public, max-age=86400',
+  `public /favicon.ico is cached for a day (got ${icon.headers.get('cache-control')})`,
+);
+check(
+  homeHtml.includes('<link rel="icon" href="/favicon.ico"') &&
+    homeHtml.includes('<link rel="apple-touch-icon" href="/apple-touch-icon.png"'),
+  'public / links the site icon',
+);
+
 // The headers file configures the platform; it must not be served as a file.
 const headersFile = await get(`${publicUrl}/_headers`, serviceToken);
 check(headersFile.status === 404, `public /_headers is not served (got ${headersFile.status})`);
