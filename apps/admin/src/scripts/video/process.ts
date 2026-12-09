@@ -3,7 +3,8 @@
  * browser before anything is uploaded:
  *
  *   open the file (MP4/MOV, H.264 or HEVC) → convert to the private master
- *   and the public file: H.264 + AAC MP4, ≤1080p, rotation baked into the
+ *   and the public file: H.264 + AAC MP4, ≤1080p (≤720p for a clip over
+ *   2½ minutes, D-NEW-C-1), rotation baked into the
  *   pixels, `moov` first, no tags and no timestamps → check each result
  *   exactly as the server will (media/mp4.ts).
  *
@@ -28,11 +29,9 @@ import {
 import { drawWatermarkOn, loadWatermarkFont } from '../photos/watermark.ts';
 import {
   Mp4Error,
-  VIDEO_MAX_DURATION_S,
-  VIDEO_MAX_LONG_EDGE,
-  VIDEO_MAX_SHORT_EDGE,
   encoderTuning,
   verifyMp4Header,
+  videoOutputSize,
   type Mp4Info,
 } from '@cg/core/media';
 
@@ -119,16 +118,6 @@ function even(n: number): number {
   return Math.max(2, Math.round(n / 2) * 2);
 }
 
-/** The output size: long side ≤1920, short side ≤1080, never upscaled, even. */
-export function outputSize(width: number, height: number): { width: number; height: number } {
-  const scale = Math.min(
-    1,
-    VIDEO_MAX_LONG_EDGE / Math.max(width, height),
-    VIDEO_MAX_SHORT_EDGE / Math.min(width, height),
-  );
-  return { width: even(width * scale), height: even(height * scale) };
-}
-
 /** Small frames for choosing the poster, at the given times (seconds). */
 export async function thumbnails(
   src: VideoSource,
@@ -152,9 +141,17 @@ export async function thumbnails(
   return out;
 }
 
-/** The poster frame at full output size. */
-export async function posterFrame(src: VideoSource, time: number): Promise<HTMLCanvasElement> {
-  const size = outputSize(src.width, src.height);
+/**
+ * The poster frame at the video's output size. `lengthS` is the length of
+ * the clip being made (after trimming): it decides the size, as in
+ * `convertVideo`. It defaults to the whole file.
+ */
+export async function posterFrame(
+  src: VideoSource,
+  time: number,
+  lengthS: number = src.durationS,
+): Promise<HTMLCanvasElement> {
+  const size = videoOutputSize(src.width, src.height, lengthS);
   const sink = new CanvasSink(src.track, { ...size, fit: 'fill', poolSize: 0 });
   const wrapped = await sink.getCanvas(time);
   if (!wrapped) throw new VideoError('unreadable', 'no frame');
@@ -190,7 +187,9 @@ export async function convertVideo(
   register: (cancel: () => Promise<void>) => void = () => {},
   opts: ConvertOptions = {},
 ): Promise<ConvertedVideo> {
-  const size = outputSize(src.width, src.height);
+  const length = choices.end - choices.start;
+  // Over 2½ minutes, both copies are made at 720p (D-NEW-C-1).
+  const size = videoOutputSize(src.width, src.height, length);
   // The watermark (D-100): drawn on each frame of the public file only; the
   // master stays clean. One canvas is reused: Mediabunny copies each returned
   // frame before asking for the next one.
@@ -210,7 +209,6 @@ export async function convertVideo(
       return canvas;
     };
   }
-  const length = choices.end - choices.start;
   const ratio = (size.width * size.height) / (1920 * 1080);
   const sourceBps = (src.file.size * 8) / src.durationS;
   const capBps = (MAX_FILE_BYTES * 8) / length - AUDIO_BPS;
@@ -269,7 +267,7 @@ export async function convertVideo(
   const bytes = new Uint8Array(buffer);
   let info: Mp4Info;
   try {
-    info = verifyMp4Header(bytes, bytes.length, VIDEO_MAX_DURATION_S + 0.5);
+    info = verifyMp4Header(bytes, bytes.length); // the server's own limit
   } catch (err) {
     if (err instanceof Mp4Error) throw new VideoError('self_check', err.message);
     throw err;

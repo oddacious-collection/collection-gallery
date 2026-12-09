@@ -4,7 +4,14 @@
  * pictures), then tampered with to prove each rule.
  */
 import { describe, expect, it } from 'vitest';
-import { Mp4Error, verifyMp4Header } from '../src/media/mp4.ts';
+import {
+  Mp4Error,
+  VIDEO_LONG_CLIP_S,
+  VIDEO_MAX_DURATION_S,
+  isLongClip,
+  verifyMp4Header,
+  videoOutputSize,
+} from '../src/media/mp4.ts';
 import { makeMp4 } from './video-fixtures.ts';
 
 function reason(fn: () => unknown): string {
@@ -248,7 +255,7 @@ describe('video header check (D-60)', () => {
   });
 
   it('refuses too long, too large and non-fast-start files', async () => {
-    const long = await makeMp4({ seconds: 121, audio: false });
+    const long = await makeMp4({ seconds: 301, audio: false });
     expect(reason(() => verifyMp4Header(long, long.length))).toBe('too_long');
     const big = await makeMp4({ width: 3840, height: 2160 });
     expect(reason(() => verifyMp4Header(big, big.length))).toBe('too_large_picture');
@@ -341,5 +348,73 @@ describe('video header check (D-60)', () => {
     }
     // A clean file passes the same helper untouched (the test isn't refusing everything).
     expect(reason(() => verifyMp4Header(file, file.length))).toBe('ok');
+  });
+});
+
+describe('longer videos: 5 minutes, 720p over 2½ minutes (D-NEW-C-1)', () => {
+  it('sets the limit to 5 minutes and the 720p rule at 2½ minutes', () => {
+    expect(VIDEO_MAX_DURATION_S).toBe(300);
+    expect(VIDEO_LONG_CLIP_S).toBe(150);
+  });
+
+  it('accepts a 4:59 720p clip with sound and refuses 5:01, from a synthetic header', async () => {
+    // Fake packets: a real 5-minute container structure, only a few hundred KB.
+    const ok = await makeMp4({ seconds: 299, width: 1280, height: 720 });
+    const info = verifyMp4Header(ok, ok.length);
+    expect(info).toMatchObject({ width: 1280, height: 720, hasAudio: true });
+    expect(info.durationS).toBeCloseTo(299, 0);
+    // The server checks the header alone (the first chunk), as on upload.
+    expect(verifyMp4Header(ok.subarray(0, info.headerBytes + 16), ok.length).durationS).toBe(
+      info.durationS,
+    );
+    const over = await makeMp4({ seconds: 301, width: 1280, height: 720 });
+    expect(detailOf(() => verifyMp4Header(over, over.length))).toBe('301.0');
+    // A clip trimmed to exactly 5:00 may end a little later (sound frames):
+    // the uploader and the server both allow half a second for it.
+    const rounded = await makeMp4({ seconds: 300.3, width: 1280, height: 720 });
+    expect(verifyMp4Header(rounded, rounded.length).durationS).toBeGreaterThan(300);
+  });
+
+  it('makes clips over 2½ minutes at 720p, keeping the shape and never enlarging', () => {
+    // Up to 2½ minutes: up to 1080p, as before.
+    expect(videoOutputSize(1920, 1080, 60)).toEqual({ width: 1920, height: 1080 });
+    expect(videoOutputSize(1920, 1080, 150)).toEqual({ width: 1920, height: 1080 });
+    expect(videoOutputSize(3840, 2160, 120)).toEqual({ width: 1920, height: 1080 });
+    expect(videoOutputSize(1080, 1920, 90)).toEqual({ width: 1080, height: 1920 });
+    // Longer: 720p, landscape and portrait (iPhone), 4K included.
+    expect(videoOutputSize(1920, 1080, 150.1)).toEqual({ width: 1280, height: 720 });
+    // Trims are in tenths; the encoded file may run a few hundredths over its
+    // trim. A 2:30.0 trim and its master (150.03 s) get the same size.
+    expect(isLongClip(150)).toBe(false);
+    expect(isLongClip(150.034)).toBe(false);
+    expect(isLongClip(150.3 - 0.3)).toBe(false);
+    expect(isLongClip(150.1)).toBe(true);
+    expect(isLongClip(150.3 - 0.2)).toBe(true);
+    expect(videoOutputSize(1920, 1080, 150.034)).toEqual({ width: 1920, height: 1080 });
+    expect(videoOutputSize(1920, 1080, 300)).toEqual({ width: 1280, height: 720 });
+    expect(videoOutputSize(1080, 1920, 240)).toEqual({ width: 720, height: 1280 });
+    expect(videoOutputSize(3840, 2160, 300)).toEqual({ width: 1280, height: 720 });
+    // Other shapes keep their aspect ratio: 4:3 and square.
+    expect(videoOutputSize(1440, 1080, 200)).toEqual({ width: 960, height: 720 });
+    expect(videoOutputSize(1080, 1080, 200)).toEqual({ width: 720, height: 720 });
+    // A wide panorama is held by its long side.
+    expect(videoOutputSize(2560, 1080, 200)).toEqual({ width: 1280, height: 540 });
+    // Never enlarged: a small or 720p clip stays as it is.
+    expect(videoOutputSize(1280, 720, 300)).toEqual({ width: 1280, height: 720 });
+    expect(videoOutputSize(640, 360, 300)).toEqual({ width: 640, height: 360 });
+    expect(videoOutputSize(480, 360, 60)).toEqual({ width: 480, height: 360 });
+    // Always even (H.264), and the server accepts every result.
+    for (const [w, h, s] of [
+      [1918, 1078, 200],
+      [1366, 768, 280],
+      [1081, 1921, 160],
+    ] as const) {
+      const out = videoOutputSize(w, h, s);
+      expect(out.width % 2).toBe(0);
+      expect(out.height % 2).toBe(0);
+      expect(Math.max(out.width, out.height)).toBeLessThanOrEqual(1280);
+      expect(Math.min(out.width, out.height)).toBeLessThanOrEqual(720);
+      expect(Math.abs(out.width / out.height - w / h)).toBeLessThan(0.01);
+    }
   });
 });

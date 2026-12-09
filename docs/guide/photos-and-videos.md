@@ -28,7 +28,9 @@ The first photo is the **cover**: it's shown in lists and in link previews. Use 
 
 ## Videos
 
-- Up to **2 minutes** long. A longer clip can be trimmed when you add it (choose the start and end).
+- Up to **5 minutes** long. A longer clip can be trimmed when you add it (choose the start and end).
+- A clip longer than **2½ minutes** (after trimming) is made at **720p** instead of 1080p. Each file must stay under 100 MB, so a long clip gets less detail per second, and that looks sharper at 720p than at 1080p.
+- A long clip takes a while to process on a phone (a 5-minute clip can take several minutes): keep the page open until it says the video was added.
 - Pick the **poster** (the still shown before it plays) with the slider.
 - **Remove sound** if the clip shouldn't have any.
 - Videos are converted on your device too; the screen is kept awake while that happens. On an iPhone, in the photo picker's **Options**, choose **Format → Current**, or the phone may shrink the video first.

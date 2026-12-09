@@ -155,6 +155,40 @@ describe('video uploads (D-60)', () => {
     expect((await part?.arrayBuffer())?.byteLength).toBe(100);
   });
 
+  it('accepts a 4:50 clip at 720p end to end, and refuses one declared over 5 minutes (D-NEW-C-1)', async () => {
+    // A synthetic 290 s file (fake packets: small, made here, nothing committed).
+    const v = await begin({ seconds: 290, width: 1280, height: 720 });
+    await sendChunks(v, 'original');
+    await sendChunks(v, 'video');
+    await sendPosters(v);
+    const { mediaId } = await finalizeUpload(env.DB, env, v.uploadId, 'A long clip', ACTOR);
+    const row = await env.DB.prepare('SELECT width, height, duration_s FROM media WHERE id = ?')
+      .bind(mediaId)
+      .first<Record<string, unknown>>();
+    expect(row).toMatchObject({ width: 1280, height: 720 });
+    expect(Number(row?.['duration_s'])).toBeCloseTo(290, 0);
+    // Declared longer than the limit: refused before anything is planned.
+    await expect(begin({}, { durationS: 300.6 })).rejects.toThrow();
+    // A clip trimmed to exactly 5:00 can end a few milliseconds later: allowed.
+    const edge = await begin({ seconds: 2 }, { durationS: 300.02 });
+    expect(edge.uploadId).toBeTruthy();
+    // A file longer than declared and the limit: refused at its first chunk.
+    const file = await makeMp4({ seconds: 302, width: 1280, height: 720 });
+    const item = await createItem(env.DB, { title: 'Too long' }, ACTOR);
+    const over = await beginVideoUpload(env.DB, env, item.id, {
+      width: 1280,
+      height: 720,
+      durationS: 299.5,
+      hasAudio: true,
+      masterBytes: file.length,
+      videoBytes: file.length,
+    });
+    expect(
+      await failure(storeVideoChunk(env.DB, env, over.uploadId, 'video', 0, file)),
+    ).toMatchObject({ code: 'invalid', reason: 'video_too_long' });
+    expect(await count('media_upload_chunks', 'upload_id = ?', over.uploadId)).toBe(0);
+  });
+
   it('refuses a header with metadata before storing anything', async () => {
     const v = await begin({ title: 'SENTINEL-TITLE' });
     expect(
@@ -195,7 +229,7 @@ describe('video uploads (D-60)', () => {
     });
     // Over the limits at the start.
     // (Rejected by the request schema; the API answers 400.)
-    await expect(begin({}, { durationS: 121 })).rejects.toThrow();
+    await expect(begin({}, { durationS: 301 })).rejects.toThrow();
     await expect(begin({}, { width: 3840, height: 2160 })).rejects.toThrow();
     await expect(begin({}, { width: 1920, height: 1440 })).rejects.toThrow(DomainError);
   });

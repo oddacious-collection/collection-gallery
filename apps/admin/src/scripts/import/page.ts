@@ -369,7 +369,7 @@ function init(root: HTMLElement): void {
             (c) => (cancel = c),
           );
           cancel = null;
-          if (video.trimmed) notes.push(`${label}: longer than 2 minutes, first 2 minutes kept`);
+          if (video.trimmed) notes.push(`${label}: longer than 5 minutes, first 5 minutes kept`);
           const srt = post.source === 'reel' ? subtitleFor(l.entries, e.name) : undefined;
           if (srt && video.mediaId) {
             try {
@@ -398,7 +398,7 @@ function init(root: HTMLElement): void {
       );
     }
     const failedFiles = notes.filter(
-      (n) => !/captions added|captions not added|first 2 minutes|planned caption edit/.test(n),
+      (n) => !/captions added|captions not added|first 5 minutes|planned caption edit/.test(n),
     ).length;
     const outcome: Outcome =
       failedFiles > 0
