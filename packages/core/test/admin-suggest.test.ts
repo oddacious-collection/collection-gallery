@@ -121,7 +121,7 @@ describe('Suggest tags: the answer is checked, never trusted', () => {
         'Взрыв', // another script
         '   ', // empty
         '---', // no letter or digit
-        'Line\nbreak'.replace('\n', ' '), // a line separator squeezes to a space
+        'Line\u2028break', // a line separator squeezes to a space
       ]),
     );
     const out = await suggestForItem(deps(ai), item.id, TEXT, freshDay());
