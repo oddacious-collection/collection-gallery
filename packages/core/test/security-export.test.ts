@@ -5,13 +5,15 @@
  * and the IP addresses, RFC 4180 quoting and formula protection, paging and
  * the row ceiling, and a last line that says how the file ended.
  */
+import { createExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   EXPORT_MAX_DAYS,
   FINDING_COLUMNS,
   REQUEST_COLUMNS,
   addFinding,
+  createAdminPipeline,
   csvLines,
   exportFileName,
   listFindings,
@@ -21,7 +23,7 @@ import {
 } from '../src/admin/index.ts';
 import { readCsv } from '../src/import/csv.ts';
 import { writeRows, type RequestRow } from '../src/seclog.ts';
-import { ADMIN_ORIGIN } from './helpers.ts';
+import { ADMIN_ORIGIN, adminEnv, createIssuer, type TestIssuer } from './helpers.ts';
 
 const db = () => env.SECLOG;
 const NOW = new Date('2026-12-09T15:30:00.000Z');
@@ -70,7 +72,9 @@ const week = { kind: 'requests', from: '2026-12-03', to: '2026-12-09' };
 /** The file as rows (formula protection removed by the reader, so check raw text separately). */
 async function download(res: Response): Promise<{ text: string; rows: string[][] }> {
   // `res.text()` would drop the byte-order mark; keep it to check it.
-  const text = new TextDecoder('utf-8', { fatal: false, ignoreBOM: true }).decode(await res.arrayBuffer());
+  const text = new TextDecoder('utf-8', { fatal: false, ignoreBOM: true }).decode(
+    await res.arrayBuffer(),
+  );
   return { text, rows: readCsv(text) };
 }
 
@@ -420,5 +424,36 @@ describe('csvLines', () => {
   it('is writeCsv without the byte-order mark, and nothing for no rows', () => {
     expect(csvLines([])).toBe('');
     expect(csvLines([['a', 'b,c'], ['=x']])).toBe('a,"b,c"\r\n\'=x\r\n');
+  });
+});
+
+describe('behind the admin pipeline (as the admin Worker serves it)', () => {
+  let issuer: TestIssuer;
+  beforeAll(async () => {
+    issuer = await createIssuer();
+  });
+  const handler = () =>
+    createAdminPipeline((req: Request) => securityLogExport(db(), req, { now: NOW }), {
+      keys: issuer.keys,
+    });
+
+  it('refuses anyone without a valid Access sign-in, before anything is recorded', async () => {
+    const res = await handler()(exportRequest(week), adminEnv(), createExecutionContext());
+    expect(res.status).toBe(403);
+    expect(res.headers.get('content-disposition')).toBeNull();
+    expect(await res.text()).not.toContain('Security log');
+    expect(await listFindings(db())).toEqual([]);
+  });
+
+  it('signed in: the file keeps no-store, gets the security headers, and its CSP is sandboxed', async () => {
+    const request = exportRequest(week);
+    request.headers.set('Cf-Access-Jwt-Assertion', await issuer.sign());
+    const res = await handler()(request, adminEnv(), createExecutionContext());
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('content-disposition')).toMatch(/^attachment; filename="security-log-/);
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('content-security-policy')).toMatch(/; sandbox$/);
+    expect(await res.text()).toContain('CONTAINS IP ADDRESSES');
   });
 });

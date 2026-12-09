@@ -91,7 +91,7 @@ The **Download CSV** box near the top of the page saves the request log or the f
 - **What:** requests or findings. One file has one of them; download twice for both.
 - **Which days:** whole days in UTC, from the first day to the last, both included. Up to 31 days of requests per file (they're kept 90 days), or up to 366 days of findings (kept 12 months). Asking for more says so next to the box; download a long stretch in parts.
 - **One visitor:** when you've opened a visitor's address, the box offers "Only" that address, ticked; untick it for everyone.
-- **What's in it:** everything the log keeps, **including IP addresses**. The file's name and its first line say the days and that it contains IP addresses. The rows are oldest first. The last line says how it ended: "complete", or stopped at the limit of 500,000 rows (download again from the day of the last row for the rest), or "INCOMPLETE" if the database stopped answering.
+- **What's in it:** everything the log keeps, **including IP addresses**. The file's name and its first line say the days and that it contains IP addresses. The rows are oldest first. The last line says how it ended: "complete", or stopped at the limit of 500,000 rows (download again from the day of the last row for the rest), or "INCOMPLETE" if the database stopped answering. If the last line is none of these, the download was cut off: download it again.
 - **Formulas:** visitors choose the addresses they ask for and their browser's name, so a cell that starts with = + - or @ (or a tab) gets a ' in front, so a spreadsheet shows it as text and never runs it.
 - **Recorded:** each download is a finding, "Security log downloaded", made before the file is, so no file is made without a record.
 
