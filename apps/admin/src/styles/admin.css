@@ -299,6 +299,36 @@ button[aria-busy='true'] {
   cursor: progress;
 }
 
+/* A control that can't act yet (D-NEW-F-1): it looks faded but still
+   answers a press, by saying why next to it (why.ts). */
+[aria-disabled='true'] {
+  opacity: 0.55;
+}
+button[aria-disabled='true'] {
+  cursor: help;
+}
+button[aria-disabled='true']:active {
+  transform: none;
+}
+.message.why {
+  margin: 0.5rem 0 0;
+}
+
+/* The fix for one field, right under it (why.ts). */
+.field-error {
+  color: var(--danger);
+  font-size: 0.875rem;
+  font-weight: 500;
+  margin: 0.25rem 0 0.5rem;
+}
+input[aria-invalid='true'],
+select[aria-invalid='true'],
+textarea[aria-invalid='true'] {
+  border-color: var(--danger);
+  outline: 2px solid var(--danger);
+  outline-offset: 1px;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

@@ -22,6 +22,17 @@ const status = await watermarkStatus(env.DB, watermarkDefaults());
 const rebuild = await rebuildStatus(env.DB, env.ENVIRONMENT);
 const left = rebuild.photos.length + rebuild.videos.length;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// Never silently greyed out (D-NEW-F-1): a button with nothing to do says so.
+const startWhy =
+  status.photos.length + status.videos.length === 0
+    ? 'Nothing to re-make: every photo and video already matches the watermark settings.'
+    : undefined;
+const rebuildWhy =
+  rebuild.total === 0
+    ? 'There are no photos or videos to rebuild yet.'
+    : rebuild.since !== null && left === 0
+      ? 'Already done: every public file was made again. To do it all again, use Start again from the beginning.'
+      : undefined;
 ---
 
 <Admin title="Watermark · Admin">
@@ -51,7 +62,8 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
           type="button"
           class="primary"
           data-wm-start
-          disabled={status.photos.length + status.videos.length === 0}
+          aria-disabled={startWhy ? 'true' : undefined}
+          data-why={startWhy}
           data-photos={JSON.stringify(status.photos)}
           data-videos={JSON.stringify(status.videos)}
         >
@@ -86,7 +98,8 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
           type="button"
           class="primary"
           data-rb-start
-          disabled={rebuild.total === 0 || (rebuild.since !== null && left === 0)}
+          aria-disabled={rebuildWhy ? 'true' : undefined}
+          data-why={rebuildWhy}
         >
           {rebuild.since !== null && left > 0 ? 'Carry on' : 'Rebuild every public file'}
         </button>

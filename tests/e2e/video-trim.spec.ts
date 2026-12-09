@@ -304,6 +304,11 @@ test('video limits: 5 minutes at most, 720p over 2½ minutes (D-155)', async ({ 
   );
   await expect(length).toHaveClass(/error/);
   await expect(go).toBeDisabled();
+  // Pressed anyway, it says why right next to it (D-NEW-F-1); nothing is sent.
+  await go.click({ force: true });
+  await expect(page.getByRole('alert')).toHaveText(
+    'Length: 5:01. Videos can be at most 5:00: move the start or the end.',
+  );
   await start.fill('1');
   await expect(length).toHaveText(/^Length: 5:00\. Longer than 2:30/);
   await expect(go).toBeEnabled();

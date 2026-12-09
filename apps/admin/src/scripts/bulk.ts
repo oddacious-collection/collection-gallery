@@ -3,8 +3,11 @@
  * action (and, for some, a category, tag, watermark or licence), Apply. Sent
  * in groups of up to 50; each item succeeds or fails on its own and the
  * result says which and why. Ticked items only: there is no "all matching".
- * Messages use textContent only (Trusted Types).
+ * Messages use textContent only (Trusted Types). Apply is never silently
+ * greyed out: pressed too soon, it says what to do first (D-NEW-F-1).
  */
+import { block, reveal } from './why.ts';
+
 const CSRF = { 'x-cg-request': '1' };
 const REASON: Record<string, string> = {
   needs_category: 'no category',
@@ -56,11 +59,17 @@ if (bar) {
   const refresh = () => {
     const n = chosen().length;
     if (count) count.textContent = n === 0 ? 'None selected' : `${n} selected`;
-    if (action) action.disabled = n === 0;
     const need = NEEDS[action?.value ?? ''];
     for (const v of values) v.hidden = v.dataset['bulkValue'] !== need;
     if (later) later.hidden = need !== 'watermark' && need !== 'license';
-    if (apply) apply.disabled = n === 0 || !action?.value;
+    block(
+      apply,
+      n === 0
+        ? 'Tick at least one item in the list first.'
+        : !action?.value
+          ? 'Choose an action first (the box next to Apply).'
+          : null,
+    );
     if (all) all.checked = n > 0 && n === picks().length;
     fillTagList();
   };
@@ -118,6 +127,8 @@ if (bar) {
     const value = need ? (valueFor(need)?.value.trim() ?? '') : '';
     if ((need === 'category' || need === 'tag') && !value) {
       say(need === 'category' ? 'Choose the category first.' : 'Type the tag first.', false);
+      const box = valueFor(need);
+      if (box) reveal(box);
       return;
     }
     const ask = CONFIRM[act];

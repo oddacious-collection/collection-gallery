@@ -31,7 +31,7 @@ const PAGE = (script: string) => `<!doctype html>
 <body><main>
 <pre id="caps">Checking…</pre>
 <input id="clip" type="file"><input id="trim" type="checkbox">
-<button id="run" disabled>Process</button><button id="stop" hidden>Stop</button>
+<button id="run" aria-disabled="true" data-why="Choose a video file first.">Process</button><button id="stop" hidden>Stop</button>
 <progress id="progress" hidden></progress><pre id="result"></pre>
 <p id="download-row" hidden><a id="download">Download</a></p>
 </main></body></html>`;

@@ -165,15 +165,33 @@ const watermark = (await watermarkFor(env.DB, null, watermarkDefaults())) ?? '';
       </p>
       <div class="actions">
         {forItem ? (
-          <button type="button" class="primary" data-inbox-add disabled>
+          <button
+            type="button"
+            class="primary"
+            data-inbox-add
+            aria-disabled="true"
+            data-why="Pick at least one photo first: tap the photos above."
+          >
             Add to “{forItem.title}”
           </button>
         ) : (
-          <button type="button" class="primary" data-inbox-open disabled>
+          <button
+            type="button"
+            class="primary"
+            data-inbox-open
+            aria-disabled="true"
+            data-why="Pick at least one photo first: tap the photos above."
+          >
             Create draft…
           </button>
         )}
-        <button type="button" class="danger small" data-inbox-remove disabled>
+        <button
+          type="button"
+          class="danger small"
+          data-inbox-remove
+          aria-disabled="true"
+          data-why="Pick at least one photo first: tap the photos above."
+        >
           Remove
         </button>
       </div>

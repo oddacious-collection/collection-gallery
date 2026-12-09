@@ -361,7 +361,7 @@ const labels: Record<View, string> = {
             <label class="visually-hidden" for="bulk-action">
               Action for the ticked items
             </label>
-            <select id="bulk-action" data-bulk-action disabled>
+            <select id="bulk-action" data-bulk-action>
               <option value="">Choose an action…</option>
               <option value="publish">Publish</option>
               <option value="private">Make private</option>
@@ -420,7 +420,13 @@ const labels: Record<View, string> = {
                 <option value={value}>{label}</option>
               ))}
             </select>
-            <button type="button" class="small primary" data-bulk-apply disabled>
+            <button
+              type="button"
+              class="small primary"
+              data-bulk-apply
+              aria-disabled="true"
+              data-why="Tick at least one item in the list first."
+            >
               Apply
             </button>
           </div>

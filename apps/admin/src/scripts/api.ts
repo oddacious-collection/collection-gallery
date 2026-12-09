@@ -22,7 +22,13 @@
  *
  * data-then: "reload", "redirect:/path/{id}" ({id} and {slug} come from the
  * response) or "none". Messages are set with textContent only (Trusted Types).
+ *
+ * Every refusal says why where it was pressed (D-NEW-F-1, why.ts): in the
+ * form's own `[data-api-message]`, else right next to the pressed control,
+ * and the server's field issues under the fields themselves.
  */
+
+import { block, clearFieldErrors, reveal, sayNextTo, showFieldIssues, type Issue } from './why.ts';
 
 const CSRF_HEADER = 'x-cg-request';
 
@@ -125,7 +131,11 @@ const REASONS: Record<string, string> = {
   limiter_unreachable: "the visitor's limit couldn't be reached; try again in a moment",
 };
 
-function describeError(status: number, data: Record<string, unknown>): string {
+function describeError(
+  status: number,
+  data: Record<string, unknown>,
+  form: HTMLFormElement | null = null,
+): string {
   const code = typeof data['error'] === 'string' ? data['error'] : '';
   const reasons = Array.isArray(data['reasons']) ? (data['reasons'] as string[]) : [];
   const reason = typeof data['reason'] === 'string' ? [data['reason']] : [];
@@ -140,24 +150,34 @@ function describeError(status: number, data: Record<string, unknown>): string {
   }
   if (code === 'not_found') return 'Not found. It may have been deleted.';
   if (code === 'invalid') {
-    const issues = Array.isArray(data['issues'])
-      ? (data['issues'] as Array<{ path: string; message: string }>)
-          .map((i) => `${i.path || 'input'}: ${i.message}`)
-          .join('; ')
-      : words.join('; ');
-    return `Please check the form: ${issues || 'invalid input'}.`;
+    // Each issue under its own field (and all of them in the message).
+    if (Array.isArray(data['issues']) && data['issues'].length > 0) {
+      return showFieldIssues(form, data['issues'] as Issue[]);
+    }
+    return `Not saved: ${words.join('; ') || 'the server refused what was sent'}. Check the form and try again.`;
   }
   return status === 403
     ? 'Your session has expired. Reload the page to sign in again.'
     : 'Something went wrong. Nothing was changed.';
 }
 
-function showMessage(scope: Element, text: string, ok: boolean): void {
-  const target =
-    scope.querySelector('[data-api-message]') ?? document.querySelector('#api-message');
-  if (!target) return;
+/**
+ * Shows a result in the form's (or scope's) own message box, else right next
+ * to the pressed control. A refusal is moved to (scrolled to and focused),
+ * unless a field it marked already has the focus.
+ */
+function showMessage(scope: Element | null, text: string, ok: boolean, pressed?: Element): void {
+  const target = scope?.querySelector<HTMLElement>('[data-api-message]');
+  if (!target) {
+    const at = pressed ?? scope;
+    if (at instanceof HTMLElement) sayNextTo(at, text, ok);
+    return;
+  }
   target.textContent = text;
   target.classList.toggle('error', !ok);
+  if (!ok && !scope?.contains(document.activeElement?.closest('[aria-invalid]') ?? null)) {
+    reveal(target);
+  }
 }
 
 function fill(template: string, data: Record<string, unknown>): string {
@@ -221,7 +241,14 @@ function updateSaveBar(): void {
       ? `Unsaved changes: ${labels.join(', ')}.`
       : 'All changes saved.';
   }
-  if (save) save.disabled = labels.length === 0;
+  // Never silently greyed out: with nothing to save, pressing Save says so
+  // (and, on a public item, where to hide it: the owner's case, 2026-12-08).
+  block(
+    save,
+    labels.length
+      ? null
+      : (bar.dataset['nothingWhy'] ?? 'Nothing to save: every section is already saved.'),
+  );
 }
 
 /** Saves one form without reloading. Returns false (and shows why) on failure. */
@@ -233,9 +260,10 @@ async function saveForm(form: HTMLFormElement): Promise<boolean> {
       formBody(form),
     );
     if (!r.ok) {
-      showMessage(form, describeError(r.status, r.data), false);
+      showMessage(form, describeError(r.status, r.data, form), false);
       return false;
     }
+    clearFieldErrors(form);
     delete form.dataset['dirty'];
     showMessage(form, savedText(r.data), true);
     return true;
@@ -255,7 +283,7 @@ async function saveDirtyForms(except: Element | null = null): Promise<boolean> {
       // Its message may be inside a folded panel: open it so the reason shows.
       const panel = form.closest('details');
       if (panel) panel.open = true;
-      form.scrollIntoView({ block: 'center' });
+      if (!form.contains(document.activeElement)) form.scrollIntoView({ block: 'center' });
       return false;
     }
   }
@@ -270,7 +298,10 @@ async function send(
 ): Promise<void> {
   const confirmText = el.dataset['confirm'];
   if (confirmText && !window.confirm(confirmText)) return;
-  const scope = el.closest('form') ?? el.closest('[data-api-scope]') ?? document.body;
+  const form = el instanceof HTMLFormElement ? el : el.closest('form');
+  const scope = form ?? el.closest('[data-api-scope]');
+  // A form's message is its own; a lone button's goes next to it.
+  const say = (text: string, ok: boolean) => showMessage(scope, text, ok, el);
   const then = el.dataset['then'] ?? 'reload';
   el.setAttribute('aria-busy', 'true');
   try {
@@ -284,11 +315,16 @@ async function send(
       then !== 'none' &&
       !(await saveDirtyForms(el instanceof HTMLFormElement ? el : null))
     ) {
-      showMessage(
-        scope,
-        "Another section couldn't be saved (its message, now open, says why), so nothing else was done.",
-        false,
-      );
+      // The other section's own message (now open, with the focus) says why.
+      const elsewhere =
+        "Another section couldn't be saved (its message, now open, says why), so nothing else was done.";
+      const target = scope?.querySelector<HTMLElement>('[data-api-message]');
+      if (target) {
+        target.textContent = elsewhere;
+        target.classList.add('error');
+      } else {
+        sayNextTo(el, elsewhere, false, false);
+      }
       return;
     }
     // Elsewhere, ask before a reload would throw away typing in another form.
@@ -306,6 +342,7 @@ async function send(
           const panel = first.closest('details');
           if (panel) panel.open = true;
           first.scrollIntoView({ block: 'center' });
+          // Moves to the other form's message (showMessage focuses it).
           showMessage(first, 'Not saved yet: save or clear this first.', false);
           return;
         }
@@ -313,16 +350,19 @@ async function send(
     }
     const res = await request(url, method, body);
     if (!res.ok) {
-      showMessage(scope, describeError(res.status, res.data), false);
+      say(describeError(res.status, res.data, form), false);
       return;
     }
-    // A saved form has no unsaved changes any more.
-    if (el instanceof HTMLFormElement) delete el.dataset['dirty'];
+    // A saved form has no unsaved changes (or field messages) any more.
+    if (el instanceof HTMLFormElement) {
+      delete el.dataset['dirty'];
+      clearFieldErrors(el);
+    }
     updateSaveBar();
     // A note from the server (a tag restored from the trash): show it and
     // stay, rather than reload it away. The next reload shows the change.
     if (typeof res.data['note'] === 'string') {
-      showMessage(scope, savedText(res.data), true);
+      say(savedText(res.data), true);
     } else if (then.startsWith('redirect:')) {
       leavingAfterSave = true;
       window.location.assign(fill(then.slice('redirect:'.length), res.data));
@@ -330,10 +370,10 @@ async function send(
       leavingAfterSave = true;
       window.location.reload();
     } else {
-      showMessage(scope, 'Saved.', true);
+      say('Saved.', true);
     }
   } catch {
-    showMessage(scope, 'Network error. Nothing was changed; try again.', false);
+    say('Network error. Nothing was changed; try again.', false);
   } finally {
     el.removeAttribute('aria-busy');
   }

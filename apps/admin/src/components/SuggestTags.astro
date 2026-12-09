@@ -24,7 +24,13 @@ const { itemId, hasPhoto } = Astro.props;
       Suggest tags
     </button>
     <label class="inline">
-      <input type="checkbox" data-suggest-photo checked={hasPhoto} disabled={!hasPhoto} />
+      <input
+        type="checkbox"
+        data-suggest-photo
+        checked={hasPhoto}
+        aria-disabled={hasPhoto ? undefined : 'true'}
+        data-why={hasPhoto ? undefined : 'There is no photo yet: add one in Photos first.'}
+      />
       Include photo{!hasPhoto && ' (no photo yet)'}
     </label>
   </div>

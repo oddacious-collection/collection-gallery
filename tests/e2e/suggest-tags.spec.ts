@@ -43,7 +43,7 @@ const body = (photoDisabled: boolean) => `
   <div class="suggest-tags" data-suggest="ITEM1">
     <div class="actions">
       <button type="button" class="small" data-suggest-run>Suggest tags</button>
-      <label class="inline"><input type="checkbox" data-suggest-photo ${photoDisabled ? 'disabled' : 'checked'} /> Include photo</label>
+      <label class="inline"><input type="checkbox" data-suggest-photo ${photoDisabled ? 'aria-disabled="true" data-why="There is no photo yet: add one in Photos first."' : 'checked'} /> Include photo</label>
     </div>
     <p class="hint" data-suggest-message role="status"></p>
     <div data-suggest-chips></div>
@@ -172,7 +172,9 @@ test('Include photo is on by default, and unticking it sends no photo', async ({
   expect(sent[1]?.includePhoto).toBe(false);
 });
 
-test('with no photo, the box is disabled and nothing asks for one', async ({ page: p }) => {
+test('with no photo, the box is blocked (it says why) and nothing asks for one', async ({
+  page: p,
+}) => {
   const { sent } = await harness(p, ANSWER, true);
   await expect(p.getByLabel('Include photo')).toBeDisabled();
   await expect(p.getByLabel('Include photo')).not.toBeChecked();

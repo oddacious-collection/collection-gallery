@@ -61,3 +61,10 @@ if (button && message) {
     })();
   });
 }
+
+// "Only hashtags with a rule" applies as soon as it's ticked or unticked.
+document
+  .querySelector<HTMLInputElement>('form.filters-form input[name="ruled"]')
+  ?.addEventListener('change', (event) => {
+    (event.target as HTMLInputElement).form?.requestSubmit();
+  });

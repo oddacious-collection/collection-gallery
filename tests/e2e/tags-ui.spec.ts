@@ -202,7 +202,7 @@ const BULK_PAGE = `
   <label><input type="checkbox" data-bulk-all /> Select all</label>
   <span data-bulk-count></span>
   <label for="bulk-action">Action</label>
-  <select id="bulk-action" data-bulk-action disabled>
+  <select id="bulk-action" data-bulk-action>
     <option value="">Choose an action…</option>
     <option value="add-tag">Add a tag…</option>
     <option value="remove-tag">Remove a tag…</option>
@@ -210,7 +210,7 @@ const BULK_PAGE = `
   <input id="bulk-tag" data-bulk-value="tag" type="text" list="bulk-tags"
     data-all-tags='["Iron","achondrite","Pallasite"]' hidden />
   <datalist id="bulk-tags"></datalist>
-  <button type="button" data-bulk-apply disabled>Apply</button>
+  <button type="button" data-bulk-apply aria-disabled="true" data-why="Tick at least one item in the list first.">Apply</button>
   <p data-bulk-message role="status"></p>
 </div>
 <ul>
