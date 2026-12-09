@@ -3,14 +3,14 @@
 `npm run leak:production` is the last check of INV-1 ("private never leaks"),
 done on the real site with the real collection.
 
-## When it runs (D-136, D-139)
+## When it runs (D-136, D-140)
 
 - **After a production deploy that changes what the public site reads or
   shows.** CI's `deploy-production` job compares the deploy with the last
   commit deployed to production. If anything changed under `apps/public/`,
   `packages/core/` (except its admin and mail code), `tests/leak/` or
   `scripts/leak-`, the crawl runs right after the smoke test. If not, it is
-  skipped. **Images and fonts alone don't count (D-139):** if every such file
+  skipped. **Images and fonts alone don't count (D-140):** if every such file
   is an `.ico`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.avif`, `.gif`, `.woff` or
   `.woff2` under `apps/public/public/` (a new site icon, say), it is skipped.
   One template, `_headers`, script, style or SVG among them and it runs. The
@@ -139,7 +139,7 @@ A failure means private data **may be visible to anyone right now**.
      "Closing the public site in an emergency" in
      [`security-scans.md`](security-scans.md). Everyone but you is then
      turned away. While it's closed, CI's production checks fail; that's
-     expected until it reopens (D-140).
+     expected until it reopens (D-141).
    - **Or roll the public Worker back** to the version before the deploy:
      `npx.cmd wrangler rollback --config apps/public/wrangler.jsonc --env production`
      (check `npx.cmd wrangler rollback --help` first; it asks which version).
@@ -198,4 +198,4 @@ only **read** the database, like `production-backups` (D-126 (7)).
 
 Before launch this environment also held an Access service token
 (`ci-production-crawl`) to get past `cg-prelaunch`; it was removed from
-GitHub on launch day (B10), and the crawl has been anonymous since (D-140).
+GitHub on launch day (B10), and the crawl has been anonymous since (D-141).

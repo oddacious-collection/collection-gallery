@@ -102,7 +102,7 @@ can only be tried for real once the site is public (B5).
 
 ### B2. Open the site: delete `cg-prelaunch` (you, 2 minutes)
 
-1. _(Done on launch day, 2026-12-09, and retired since: D-140 removed the
+1. _(Done on launch day, 2026-12-09, and retired since: D-141 removed the
    `PRODUCTION_LAUNCHED` switch. CI's production checks now always expect
    the public hosts to answer anyone, and the admin to still refuse.)_
 2. Cloudflare → Zero Trust → **Access controls → Applications** →
@@ -184,7 +184,7 @@ Settings → Bot traffic → AI Crawler and Agent access policies; found on
 launch day). Leave it on (owner, 2026-12-09). It also makes Cloudflare answer
 `/robots.txt` on the **admin** host with its own managed file, before Access.
 That file holds no site data, and the smoke tests accept it there and nothing
-else: every other admin address must still be refused (D-141).
+else: every other admin address must still be refused (D-142).
 
 ### B9. Search engines and Safe Browsing (O-07; you, 20 minutes)
 

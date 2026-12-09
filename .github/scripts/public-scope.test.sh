@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for public-scope.sh (D-139). Run in CI's checks job:
+# Tests for public-scope.sh (D-140). Run in CI's checks job:
 #   bash .github/scripts/public-scope.test.sh
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

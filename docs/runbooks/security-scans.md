@@ -72,5 +72,5 @@ This puts Cloudflare's sign-in page in front of the public site and the media ho
   4. Policies: remove any default policy; add the reusable **`owner-only`** policy.
   5. **Advanced settings → Cookie settings:** HTTP Only on, SameSite **Lax**. **Save**.
   6. Check in a private window that each of the three addresses shows Cloudflare's sign-in page.
-- **While it's closed, CI's production checks fail, and that's expected:** the smoke test, the leak crawl (after a deploy and the weekly one) and Lighthouse all expect the public site to answer anyone (D-140). There's nothing to switch in GitHub; they pass again once the site reopens.
+- **While it's closed, CI's production checks fail, and that's expected:** the smoke test, the leak crawl (after a deploy and the weekly one) and Lighthouse all expect the public site to answer anyone (D-141). There's nothing to switch in GitHub; they pass again once the site reopens.
 - **Reopening:** once the fix is deployed (and the leak suite has passed, INV-1), delete `cg-closed` (Applications → `cg-closed` → **Delete**), then check in a private window that the gallery loads again.

@@ -2,7 +2,7 @@
  * Lighthouse lab audit of the public site (NFR-01, NFR-03; M7 step 8).
  *
  *   node tools/lighthouse/run.ts                      production, as an
- *        anonymous visitor (D-140: the pre-launch service token is retired)
+ *        anonymous visitor (D-141: the pre-launch service token is retired)
  *   node tools/lighthouse/run.ts --origin http://localhost:4321   a local build
  *
  * Mobile, Lighthouse's default lab setup (a mid-range phone on a slow 4G

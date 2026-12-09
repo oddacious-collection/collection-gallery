@@ -47,7 +47,7 @@ function isBlockedByAccess(res: Response): boolean {
 }
 
 // 1. Nothing on staging is reachable anonymously (OPS-01: staging entirely behind Access).
-// One exception, as on production (D-141): if Cloudflare's managed robots.txt
+// One exception, as on production (D-142): if Cloudflare's managed robots.txt
 // ever answers the admin's /robots.txt before Access, that file alone is fine.
 for (const [label, url] of [
   ['public /', `${publicUrl}/`],

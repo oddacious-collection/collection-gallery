@@ -11,7 +11,7 @@
  *                                          redirect on every host.
  *
  * The site is launched: the apex, www and media hosts must answer an
- * anonymous visitor, and the admin must refuse one (D-140 retired the
+ * anonymous visitor, and the admin must refuse one (D-141 retired the
  * pre-launch mode, when the public hosts were behind the Access application
  * `cg-prelaunch` and this needed a service token). If the site is closed
  * again (Access in front of the public hosts), these checks fail; that's
@@ -109,10 +109,10 @@ async function probe(url: string, headers: Record<string, string> = {}) {
 
 // ---------------------------------------------------------------- 1. Access
 // D-22: the admin answers with Access before (and after) anything is
-// deployed to it; the public hosts answer anonymously (launched, D-140).
+// deployed to it; the public hosts answer anonymously (launched, D-141).
 // One exception on the admin: Cloudflare's managed robots.txt (Bot Preference
 // Sync, launch step B8) answers /robots.txt before Access. It's accepted only
-// if it is that file and nothing else (D-141, scripts/lib/managed-robots.ts).
+// if it is that file and nothing else (D-142, scripts/lib/managed-robots.ts).
 // A host that doesn't resolve isn't attached yet.
 const publicHosts = [
   ['apex', publicOrigin],

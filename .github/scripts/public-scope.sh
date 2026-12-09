@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Does this deploy change what the public site reads or shows? (D-111, D-136, D-139)
+# Does this deploy change what the public site reads or shows? (D-111, D-136, D-140)
 #
 # The staging and production deploy jobs both run this, so the rule lives in
 # one place. It compares this commit with the newest push to main whose
@@ -14,7 +14,7 @@
 #     apps/public/public/ (STATIC_EXTENSIONS), the change doesn't count.
 #     They're files we commit, not data from the database, and the headers
 #     they're served with come from _headers, which still counts. SVG is left
-#     off on purpose: it's a document that can hold script and links (D-139).
+#     off on purpose: it's a document that can hold script and links (D-140).
 #   - Anything else in that list (a template, _headers, a script, a style,
 #     core code, the leak suite) makes the whole change public.
 #
@@ -107,7 +107,7 @@ main() {
       echo "public=true" >> "${GITHUB_OUTPUT}"
       ;;
     static)
-      echo "Static assets only (${files}) since ${base:0:7} (the last ${TARGET} deploy): no crawl. The weekly production crawl is the backstop (D-139)."
+      echo "Static assets only (${files}) since ${base:0:7} (the last ${TARGET} deploy): no crawl. The weekly production crawl is the backstop (D-140)."
       echo "public=false" >> "${GITHUB_OUTPUT}"
       ;;
     *)

@@ -1,6 +1,6 @@
 # Lighthouse lab audit of production (NFR-01/03; M7 step 8). Run by hand:
 # Actions → Lighthouse → Run workflow. It visits the public site anonymously,
-# like any visitor, so it needs no secrets and no approval (D-140 retired the
+# like any visitor, so it needs no secrets and no approval (D-141 retired the
 # pre-launch service token). Nothing is deployed or changed. Results go to the
 # job summary; Lighthouse's own report is never saved.
 name: Lighthouse

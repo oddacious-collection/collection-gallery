@@ -86,7 +86,7 @@ jobs:
         run: npm run check:licenses
       - run: npm run lint
       - run: npm run typecheck
-      - name: Crawl-scope rule tests (D-139)
+      - name: Crawl-scope rule tests (D-140)
         run: bash .github/scripts/public-scope.test.sh
       - name: Unit tests (Workers runtime)
         run: npm test
@@ -224,7 +224,7 @@ jobs:
       # commit staging actually deployed (so a failed run's changes, or
       # several commits in one push, are never skipped; M7 review). A change
       # made only of images and fonts under apps/public/public/ doesn't count
-      # (D-139). They also run weekly (ZAP) and at each milestone's end. The
+      # (D-140). They also run weekly (ZAP) and at each milestone's end. The
       # rule is shared with the production job (.github/scripts/public-scope.sh);
       # if it can't decide, or fails, they run.
       - name: Does this change touch the public site?
@@ -350,7 +350,7 @@ jobs:
       # D-136: the production leak crawl runs only when something changed what
       # the public site reads or shows since the last commit deployed to
       # production (the same rule as staging's, .github/scripts/public-scope.sh;
-      # images and fonts alone don't count, D-139). Several merges waiting
+      # images and fonts alone don't count, D-140). Several merges waiting
       # behind one approval, or a failed deploy, are compared as one change,
       # so none is skipped. If it can't decide, or fails, the crawl runs.
       # leak-production.yml also crawls weekly.

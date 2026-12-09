@@ -52,7 +52,7 @@ if (!base.startsWith('https://') || !mediaBase.startsWith('https://')) {
   process.exit(2);
 }
 
-// An ordinary visitor: the site is launched (D-140 retired the pre-launch
+// An ordinary visitor: the site is launched (D-141 retired the pre-launch
 // mode, which went through cg-prelaunch with a service token).
 // Says what it is (D-128): it shows on the Security page next to the
 // findings this crawl causes, and analytics skip it (it names itself a crawler).
