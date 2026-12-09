@@ -6,12 +6,14 @@
  * security event, newest first, or one visitor's (?visitor=). Since M7
  * step 2 also the request log's findings (detections, alert only) and, for
  * one visitor, their requests (kept 90 days). Holds IP addresses:
- * admin-only, never exported. Visitors' text (names, paths, browsers) is
- * plain text.
+ * admin-only. Since 2026-12-09 (owner) the requests or findings can be
+ * downloaded as CSV, with IP addresses (`securityLogExport`). Visitors' text
+ * (names, paths, browsers) is plain text.
  */
 import { env } from 'cloudflare:workers';
 import {
   EVENT_WORDS,
+  EXPORT_MAX_DAYS,
   FINDING_WORDS,
   LIMIT_WORDS,
   REQUEST_LOG_DAYS,
@@ -38,6 +40,9 @@ const findingWords = (k: string) => FINDING_WORDS[k as FindingKind] ?? k;
 const words = (r: string) => EVENT_WORDS[r] ?? r;
 const resultWord = { sent: 'Sent', refused: 'Refused', lifted: 'Lifted' } as const;
 const whoHref = (v: string) => `/security?visitor=${encodeURIComponent(v)}`;
+// The download's default range: the last 7 days, today included (UTC).
+const today = new Date().toISOString().slice(0, 10);
+const weekAgo = new Date(Date.now() - 6 * 86_400_000).toISOString().slice(0, 10);
 ---
 
 <Admin title="Security · Admin">
@@ -45,14 +50,81 @@ const whoHref = (v: string) => `/security?visitor=${encodeURIComponent(v)}`;
   <p class="hint">
     Who is limited on the contact form, search, Surprise me and likes, and what happened. Shows
     connection addresses (IP), so it stays here: never on the public site, never in backups, and
-    deleted after 12 months. Visitors are never told any of this: every limit just says "try again
-    later".
+    deleted after 12 months (a file you download below is the one exception, and yours to look
+    after). Visitors are never told any of this: every limit just says "try again later".
   </p>
   <p class="hint">
     The request log holds about {logSize.rows.toLocaleString('en')} requests
     {logSize.oldest && <> since {shortDateTime(logSize.oldest)}</>} (each is kept {REQUEST_LOG_DAYS}
     days). Open an address below to see its requests.
   </p>
+
+  <section class="card" aria-labelledby="export-h">
+    <h2 id="export-h">Download CSV</h2>
+    <p class="hint">
+      The requests or the findings for whole days (UTC), as a spreadsheet file,{' '}
+      <strong>with IP addresses</strong>. Each download is recorded as a finding ("Security log
+      downloaded") and is in the next daily email. The file is personal data that the automatic
+      deletion can't reach: keep it out of synced folders (OneDrive, iCloud, Dropbox), don't email
+      it around, and delete it when you're done.
+    </p>
+    <form
+      method="get"
+      action="/api/security/export"
+      novalidate
+      data-security-export
+      data-max-requests={EXPORT_MAX_DAYS.requests}
+      data-max-findings={EXPORT_MAX_DAYS.findings}
+      class="security-export"
+    >
+      <fieldset aria-describedby="export-kind-error">
+        <legend>What</legend>
+        <label>
+          <input type="radio" name="kind" value="requests" checked /> Requests (kept{' '}
+          {REQUEST_LOG_DAYS} days; at most {EXPORT_MAX_DAYS.requests} days per download)
+        </label>
+        <label>
+          <input type="radio" name="kind" value="findings" /> Findings (kept 12 months; at most{' '}
+          {EXPORT_MAX_DAYS.findings} days per download)
+        </label>
+        <p id="export-kind-error" class="message error" data-error-for="kind" role="alert"></p>
+      </fieldset>
+      <label for="export-from">First day</label>
+      <input
+        id="export-from"
+        name="from"
+        type="date"
+        value={weekAgo}
+        max={today}
+        aria-describedby="export-from-error"
+      />
+      <p id="export-from-error" class="message error" data-error-for="from" role="alert"></p>
+      <label for="export-to">Last day (included)</label>
+      <input
+        id="export-to"
+        name="to"
+        type="date"
+        value={today}
+        max={today}
+        aria-describedby="export-to-error"
+      />
+      <p id="export-to-error" class="message error" data-error-for="to" role="alert"></p>
+      {visitor && (
+        <label>
+          <input type="checkbox" name="visitor" value={visitor} checked /> Only{' '}
+          <span class="mono">{visitor}</span>
+        </label>
+      )}
+      <div class="actions">
+        <button type="submit">Download CSV</button>
+      </div>
+      <p class="hint">
+        Cells that start with = + - or @ get a ' in front, so a spreadsheet never runs them as a
+        formula. The file's last line says whether it is complete.
+      </p>
+      <p class="message" data-export-status role="status"></p>
+    </form>
+  </section>
 
   <section class="card" aria-labelledby="limited-h">
     <h2 id="limited-h">Limited right now</h2>
@@ -253,3 +325,7 @@ const whoHref = (v: string) => `/security?visitor=${encodeURIComponent(v)}`;
     )}
   </section>
 </Admin>
+
+<script>
+  import '../scripts/security-export.ts';
+</script>

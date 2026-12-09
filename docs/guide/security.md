@@ -2,6 +2,8 @@
 
 **Security** in the menu shows who the site's limits are slowing down, what happened on the contact form, what the request log's checks found, and any visitor's requests. It's for spotting and stopping abuse.
 
+You can also download the log as a spreadsheet file, with IP addresses, for an investigation or an abuse report (see **Download CSV** below).
+
 The site limits four things, each one per visitor: the **contact form**, **search**, **Surprise me** and **likes**. A visitor is one connection address (for newer IPv6 addresses, the whole household's network). One visitor being limited never slows anyone else, and being limited on one thing never stops the others: someone blocked from Surprise me can still search, like and browse.
 
 Visitors are never told how long they're limited for or why: every limit just says "Please try again later". The details are only here.
@@ -70,6 +72,7 @@ Every hour the log is checked for things worth your attention. **Nothing is bloc
 - **Contact form near its daily ceiling**: 800 or more messages stored today (the form takes no more after 1,000).
 - **Admin used from somewhere new**: you (or someone signed in as you) used the admin from a country or network not seen in the last 90 days. Emailed **at once**. Expect one the first time you use the admin, and when you travel or use a new network.
 - **Admin reached without a valid sign-in**: a request reached the admin's code without Cloudflare Access letting it through. This should never happen; it would mean a setting is wrong. Emailed **at once** (at most once an hour; the rest are counted).
+- **Security log downloaded**: not a check, a record. Every time someone signed in uses **Download CSV** (below), with the days and whether it was one visitor's, and where it was downloaded from. Its address on this page is the one it was downloaded from; it's in the daily email. If you see one you didn't make, treat your sign-in as compromised.
 
 New findings are emailed to you in **one email a day** (if there are any), except "attack path answered" and the two admin ones, which are emailed straight away. The emails go to your admin sign-in address unless a separate alert address has been set.
 
@@ -81,6 +84,21 @@ New findings are emailed to you in **one email a day** (if there are any), excep
 
 The numbers are first guesses for a quiet site and will be tuned once real visitors arrive.
 
+## Download CSV
+
+The **Download CSV** box near the top of the page saves the request log or the findings as a CSV file that opens in Excel, Numbers or Google Sheets. Use it when you need to look at more than this page shows, or to send evidence with an abuse report to a network's owner.
+
+- **What:** requests or findings. One file has one of them; download twice for both.
+- **Which days:** whole days in UTC, from the first day to the last, both included. Up to 31 days of requests per file (they're kept 90 days), or up to 366 days of findings (kept 12 months). Asking for more says so next to the box; download a long stretch in parts.
+- **One visitor:** when you've opened a visitor's address, the box offers "Only" that address, ticked; untick it for everyone.
+- **What's in it:** everything the log keeps, **including IP addresses**. The file's name and its first line say the days and that it contains IP addresses. The rows are oldest first. The last line says how it ended: "complete", or stopped at the limit of 500,000 rows (download again from the day of the last row for the rest), or "INCOMPLETE" if the database stopped answering. If the last line is none of these, the download was cut off: download it again.
+- **Formulas:** visitors choose the addresses they ask for and their browser's name, so a cell that starts with = + - or @ (or a tab) gets a ' in front, so a spreadsheet shows it as text and never runs it.
+- **Recorded:** each download is a finding, "Security log downloaded", made before the file is, so no file is made without a record.
+
+**The file is yours to look after.** Once it's on your computer, the automatic deletion (90 days, 12 months) can't reach it. Keep it out of folders that sync to the cloud (OneDrive, iCloud Drive, Dropbox, Google Drive), don't email it around, and delete it when the investigation is over. If you send part of it to someone (an abuse desk), send only the rows they need.
+
+The download only works from this page: a link to it on any other website, or typed into the address bar, is refused with a short note saying so.
+
 ## Privacy
 
-This page holds visitors' IP addresses, so it stays in the admin: it never appears on the public site, and it's left out of backups and the archive download. The events above and the findings are deleted after 12 months; the request log's lines after 90 days. The limits themselves remember a visitor's recent tries for at most a day (usually only in memory). The site's Privacy page tells visitors that their address, browser and the pages they ask for are recorded for security, without the numbers.
+This page holds visitors' IP addresses, so it stays in the admin: it never appears on the public site, and it's left out of backups and the archive download. The one way out is a file you choose to download (above). The events above and the findings are deleted after 12 months; the request log's lines after 90 days. The limits themselves remember a visitor's recent tries for at most a day (usually only in memory). The site's Privacy page tells visitors that their address, browser and the pages they ask for are recorded for security, without the numbers.
