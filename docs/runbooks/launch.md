@@ -179,6 +179,13 @@ Cloudflare → the domain → **Security → Settings** (or **AI Crawl Control**
 `https://oddacioustreasures.com/robots.txt` from outside: Cloudflare's lines
 are added and ours (with its sitemap line) is still there. **Undo:** set the policies back; robots.txt follows within minutes.
 
+The policies only show up once **Bot Preference Sync** is on (Security →
+Settings → Bot traffic → AI Crawler and Agent access policies; found on
+launch day). Leave it on (owner, 2026-12-09). It also makes Cloudflare answer
+`/robots.txt` on the **admin** host with its own managed file, before Access.
+That file holds no site data, and the smoke tests accept it there and nothing
+else: every other admin address must still be refused (D-141).
+
 ### B9. Search engines and Safe Browsing (O-07; you, 20 minutes)
 
 1. **Google Search Console** → Add property → **Domain**:

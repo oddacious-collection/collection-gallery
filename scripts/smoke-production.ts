@@ -23,6 +23,7 @@
 import { connect, type ConnectionOptions } from 'node:tls';
 import { securityHeaders } from '../packages/core/src/headers.ts';
 import { readJsonc } from './lib/jsonc.ts';
+import { isCloudflareManagedRobots } from './lib/managed-robots.ts';
 
 interface Vars {
   vars?: Record<string, string>;
@@ -109,6 +110,9 @@ async function probe(url: string, headers: Record<string, string> = {}) {
 // ---------------------------------------------------------------- 1. Access
 // D-22: the admin answers with Access before (and after) anything is
 // deployed to it; the public hosts answer anonymously (launched, D-140).
+// One exception on the admin: Cloudflare's managed robots.txt (Bot Preference
+// Sync, launch step B8) answers /robots.txt before Access. It's accepted only
+// if it is that file and nothing else (D-141, scripts/lib/managed-robots.ts).
 // A host that doesn't resolve isn't attached yet.
 const publicHosts = [
   ['apex', publicOrigin],
@@ -127,6 +131,11 @@ for (const [label, origin] of allHosts) {
     }
     if (label !== 'admin') {
       check(!isBlockedByAccess(res), `${label} ${path} answers anonymously (got ${res.status})`);
+    } else if (path === '/robots.txt' && !isBlockedByAccess(res)) {
+      check(
+        isCloudflareManagedRobots(res.status, res.headers.get('content-type'), await res.text()),
+        `anonymous admin /robots.txt is refused by Access or is only Cloudflare's managed file (got ${res.status})`,
+      );
     } else {
       check(
         isBlockedByAccess(res),
