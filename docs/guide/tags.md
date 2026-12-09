@@ -27,21 +27,22 @@ On **Categories**, a category's **Fields & tags** page has a **Suggested tags** 
 
 ## Suggest tags (AI)
 
-Under the Tags box, in the item editor and in the review queue, **Suggest tags** asks an AI for a first guess at the item's tags and category. After a few seconds you see buttons: click a tag to add it to the Tags box, or a category to tick it. Nothing is saved until you save, and nothing is ever added without your click.
+Under the Tags box, in the item editor and in the review queue, **Suggest tags** asks an AI for a first guess at the item's tags and category. The AI first works out what the object is, from the photo, the title and the description, then suggests the words a collector or visitor would search for: what it is, its class, what it's made of, where it's from. After a few seconds you see buttons: click a tag to add it to the Tags box, or a category to tick it. Nothing is saved until you save, and nothing is ever added without your click.
 
-- **What it suggests:** only tags in the **Tag guide** (below) and only categories you already have. It never makes a new tag or category, and it leaves out what the item already has. For categories it picks the most specific one, since the parents are implied.
-- **What it sends:** the title and description as they are in the form (unsaved edits count), plus your tag guide and category names, to Cloudflare's AI service (Workers AI). **Your notes and private records are never sent.** Cloudflare doesn't train on it or keep it after answering.
-- **Include photo:** tick it to also send a small copy of the item's cover photo, which helps when the text says little. It's off each time you open a page.
+- **Tags:** up to 8. It reuses your existing tags' and the **Tag guide**'s spelling whenever one fits. It may also suggest a tag you don't have yet: that button says **new tag**, and the tag is only made when you save. New names get the same checks and capitals as a tag you type, so odd characters or over-long names are never offered. A tag in the trash says **restores from trash**: adding it brings the tag back onto its old items too, as when you type its name (see Deleting, below). It leaves out what the item already has, and names that only repeat a category.
+- **Categories:** only categories you already have, at most 2. It picks the most specific one, since the parents are implied. It never makes a category.
+- **What it sends:** the title and description as they are in the form (unsaved edits count), your tag guide, your tag and category names, and the photo (below), to Cloudflare's AI service (Workers AI). **Your notes and private records are never sent.** Cloudflare doesn't train on it or keep it after answering.
+- **Include photo:** ticked whenever the item has a photo. It sends a small copy of the cover photo (the smallest one the site stores), which is how the AI can tell what the object is. Untick it to use the text alone.
 - **When it can't answer** (the service is down, or the limits below are reached), it says _Suggestions aren't available right now_ and everything else works as usual.
-- **Limits:** at most 20 suggestions a minute and 300 a day, so a stuck button can't run up a bill. The Tags page shows how many were used today. Cloudflare's free daily allowance covers about 200 suggestions; past that they cost about 5 cents per hundred.
+- **Limits:** at most 20 suggestions a minute and 300 a day, so a stuck button can't run up a bill. The Tags page shows how many were used today. Cloudflare's free daily allowance covers about 120 suggestions a day; past that they cost about 9 cents per hundred.
 
 ## The tag guide
 
-On the **Tags** page, the **Tag guide** lists the tags Suggest tags may offer. Each has a **group** (kind of object, flavour, theme, or class name) and a one-line **meaning**, such as _Fluorescent: glows under ultraviolet light._ The AI follows the meanings, so a clear meaning gives better suggestions; it helps you remember what each tag is for, too.
+On the **Tags** page, the **Tag guide** lists the tags you want Suggest tags to use with care. Each has a **group** (kind of object, flavour, theme, or class name) and a one-line **meaning**, such as _Fluorescent: glows under ultraviolet light._ The AI follows the meanings and uses the guide's spelling, so a clear meaning gives better suggestions; it helps you remember what each tag is for, too. The guide steers the suggestions but doesn't limit them: the AI may also suggest your other tags, or new ones.
 
 - **Add** an entry with the form at the bottom of the section. An entry doesn't need the tag to exist yet: the tag is made when you first add it to an item.
 - **Change** an entry's group or meaning, or **Remove from guide** (the tag itself and its items are unchanged).
-- Class names (such as meteorite classes) are only suggested when the title or description names that class.
+- Class names (such as meteorite classes) may be suggested whenever the AI can tell the class, from the photo or what it knows, even if the text doesn't name it.
 - Renaming or combining a tag updates its entry. A tag in the trash isn't suggested until you restore it. Deleting a tag for good removes its entry.
 
 ## Order

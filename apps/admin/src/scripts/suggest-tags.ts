@@ -1,10 +1,13 @@
 /**
  * The Suggest tags button (components/SuggestTags.astro), in the item editor
  * and the review queue. Sends the form's current title and description (so
- * unsaved edits count) and the "Include photo" choice; shows the answer as
- * chips. A tag chip adds the tag to the Tags box, a category chip ticks the
- * category; both mark the form unsaved like typing does, and nothing is saved
- * until the owner saves. Chips the form already has are left out. Built with
+ * unsaved edits count) and the "Include photo" choice (ticked by default when
+ * the item has a photo); shows the answer as chips. A tag chip adds the tag
+ * to the Tags box, a category chip ticks the category; both mark the form
+ * unsaved like typing does, and nothing is saved until the owner saves. A tag
+ * that doesn't exist yet says "new tag" on its chip, one in the trash
+ * "restores from trash", in text a screen reader reads as part of the button.
+ * Chips the form already has are left out. Built with
  * textContent only (Trusted Types, no inline styles).
  */
 const CSRF = { 'x-cg-request': '1' };
@@ -20,8 +23,26 @@ interface Answer {
   photo?: unknown;
 }
 
-const strings = (v: unknown): string[] =>
-  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+type TagState = 'existing' | 'new' | 'restore';
+/** The words on a chip after the tag's name. */
+const MARK: Record<TagState, string> = {
+  existing: '',
+  new: 'new tag',
+  restore: 'restores from trash',
+};
+
+const tagsOf = (v: unknown): Array<{ name: string; state: TagState }> =>
+  Array.isArray(v)
+    ? v.flatMap((t: unknown) => {
+        const o = t as { name?: unknown; state?: unknown } | null;
+        return o &&
+          typeof o.name === 'string' &&
+          typeof o.state === 'string' &&
+          Object.hasOwn(MARK, o.state)
+          ? [{ name: o.name, state: o.state as TagState }]
+          : [];
+      })
+    : [];
 
 const categoriesOf = (v: unknown): Array<{ id: string; path: string }> =>
   Array.isArray(v)
@@ -61,11 +82,19 @@ function attach(box: HTMLElement): void {
     message.classList.toggle('error', !ok);
   };
 
-  const chip = (label: string, onClick: () => void) => {
+  const chip = (label: string, onClick: () => void, mark = '') => {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'small';
     b.textContent = `+ ${label}`;
+    if (mark) {
+      // Visible, and part of the button's name for a screen reader.
+      b.append(' ');
+      const badge = document.createElement('span');
+      badge.className = 'badge';
+      badge.textContent = mark;
+      b.appendChild(badge);
+    }
     b.addEventListener('click', () => {
       onClick();
       b.hidden = true;
@@ -88,23 +117,27 @@ function attach(box: HTMLElement): void {
     chips.replaceChildren();
     const input = tagsInput();
     const have = new Set((input ? tagList(input) : []).map((t) => t.toLowerCase()));
-    const tags = strings(answer.tags).filter((t) => !have.has(t.toLowerCase()));
+    const tags = tagsOf(answer.tags).filter((t) => !have.has(t.name.toLowerCase()));
     const cats = categoriesOf(answer.categories).filter((c) => {
       const b = categoryBox(c.id);
       return b !== null && !b.checked;
     });
     row(
       'Tags:',
-      tags.map((tag) =>
-        chip(tag, () => {
-          const target = tagsInput();
-          if (!target) return;
-          const list = tagList(target);
-          if (!list.some((t) => t.toLowerCase() === tag.toLowerCase())) list.push(tag);
-          target.value = list.join(', ');
-          // Marks the form unsaved and redraws the other tag hints, like typing.
-          target.dispatchEvent(new Event('input', { bubbles: true }));
-        }),
+      tags.map(({ name, state }) =>
+        chip(
+          name,
+          () => {
+            const target = tagsInput();
+            if (!target) return;
+            const list = tagList(target);
+            if (!list.some((t) => t.toLowerCase() === name.toLowerCase())) list.push(name);
+            target.value = list.join(', ');
+            // Marks the form unsaved and redraws the other tag hints, like typing.
+            target.dispatchEvent(new Event('input', { bubbles: true }));
+          },
+          MARK[state],
+        ),
       ),
     );
     row(

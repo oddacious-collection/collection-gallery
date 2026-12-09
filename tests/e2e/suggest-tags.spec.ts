@@ -5,7 +5,8 @@
  * Types), and answers the API itself with canned JSON: the built admin needs
  * Cloudflare Access, and tests never call the real AI. The server side (the
  * answer checked against the guide and tree, caps, Notes never sent, photo
- * from R2) is covered by the core unit tests with a fake model.
+ * from R2, new names checked like typed ones) is covered by the core unit
+ * tests with a fake model.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -42,7 +43,7 @@ const body = (photoDisabled: boolean) => `
   <div class="suggest-tags" data-suggest="ITEM1">
     <div class="actions">
       <button type="button" class="small" data-suggest-run>Suggest tags</button>
-      <label class="inline"><input type="checkbox" data-suggest-photo ${photoDisabled ? 'disabled' : ''} /> Include photo</label>
+      <label class="inline"><input type="checkbox" data-suggest-photo ${photoDisabled ? 'disabled' : 'checked'} /> Include photo</label>
     </div>
     <p class="hint" data-suggest-message role="status"></p>
     <div data-suggest-chips></div>
@@ -98,7 +99,16 @@ const ANSWER = {
   status: 200,
   json: {
     available: true,
-    tags: ['Iron', 'Weird', '<img src=x onerror=alert(1)>'],
+    tags: [
+      { name: 'Iron', state: 'existing' },
+      { name: 'Pallasite', state: 'existing' },
+      { name: 'Seymchan', state: 'new' },
+      { name: 'olivine', state: 'restore' },
+      { name: '<img src=x onerror=alert(1)>', state: 'new' },
+      'A bare string', // not the answer's shape: ignored
+      { name: 'Odd', state: 'made-up' },
+      { name: 'Odder', state: 'toString' },
+    ],
     categories: [
       { id: 'C1', path: 'Rocks › Meteorites' },
       { id: 'C2', path: 'Rocks › Meteorites › Stony-Irons' },
@@ -114,41 +124,58 @@ test('sends the form’s title and description (never the notes) and shows new c
   const { sent, other } = await harness(p, ANSWER);
   await p.getByRole('button', { name: 'Suggest tags' }).click();
   await expect(p.getByRole('status')).toContainText('Click a suggestion to add it');
+  // The photo is ticked by default when the item has one.
   expect(sent).toEqual([
-    { title: 'Pallasite slice', description: 'Olivine crystals in iron.', includePhoto: false },
+    { title: 'Pallasite slice', description: 'Olivine crystals in iron.', includePhoto: true },
   ]);
   expect(JSON.stringify(sent)).not.toContain('PRIVATE');
 
   const chips = p.locator('[data-suggest-chips] button:visible');
-  // "Iron" is in the box and Meteorites is ticked; an unknown category is left out.
-  // The odd tag is shown as text, never as HTML.
+  // "Iron" is in the box and Meteorites is ticked; an unknown category and
+  // malformed tags are left out. A tag that doesn't exist yet says so, and one
+  // in the trash says adding it restores it. The odd tag is text, never HTML.
   await expect(chips).toHaveText([
-    '+ Weird',
-    '+ <img src=x onerror=alert(1)>',
+    '+ Pallasite',
+    '+ Seymchan new tag',
+    '+ olivine restores from trash',
+    '+ <img src=x onerror=alert(1)> new tag',
     '+ Rocks › Meteorites › Stony-Irons',
   ]);
   await expect(p.locator('[data-suggest-chips] img')).toHaveCount(0);
+  // The marker is visible text, and part of the button's name for a screen reader.
+  const fresh = p.getByRole('button', { name: '+ Seymchan new tag' });
+  await expect(fresh.getByText('new tag')).toBeVisible();
 
-  await p.getByRole('button', { name: '+ Weird' }).click();
-  await expect(p.getByLabel('Tags, separated by commas')).toHaveValue('Iron, Weird');
+  await fresh.click();
+  await expect(p.getByLabel('Tags, separated by commas')).toHaveValue('Iron, Seymchan');
+  await p.getByRole('button', { name: '+ Pallasite' }).click();
+  await expect(p.getByLabel('Tags, separated by commas')).toHaveValue('Iron, Seymchan, Pallasite');
   await p.getByRole('button', { name: '+ Rocks › Meteorites › Stony-Irons' }).click();
   await expect(p.getByLabel('Stony-Irons')).toBeChecked();
-  await expect(chips).toHaveText(['+ <img src=x onerror=alert(1)>']);
+  await expect(chips).toHaveText([
+    '+ olivine restores from trash',
+    '+ <img src=x onerror=alert(1)> new tag',
+  ]);
   // Nothing was saved: no other request at all.
   expect(other).toEqual([]);
 });
 
-test('Include photo is sent only when ticked', async ({ page: p }) => {
+test('Include photo is on by default, and unticking it sends no photo', async ({ page: p }) => {
   const { sent } = await harness(p, { status: 200, json: { ...ANSWER.json, photo: true } });
-  await p.getByLabel('Include photo').check();
+  await expect(p.getByLabel('Include photo')).toBeChecked();
   await p.getByRole('button', { name: 'Suggest tags' }).click();
   await expect(p.getByRole('status')).toContainText('The photo was included');
   expect(sent[0]?.includePhoto).toBe(true);
+  await p.getByLabel('Include photo').uncheck();
+  await p.getByRole('button', { name: 'Suggest tags' }).click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]?.includePhoto).toBe(false);
 });
 
 test('with no photo, the box is disabled and nothing asks for one', async ({ page: p }) => {
   const { sent } = await harness(p, ANSWER, true);
   await expect(p.getByLabel('Include photo')).toBeDisabled();
+  await expect(p.getByLabel('Include photo')).not.toBeChecked();
   await p.getByRole('button', { name: 'Suggest tags' }).click();
   await expect(p.getByRole('status')).toContainText('Click a suggestion');
   expect(sent[0]?.includePhoto).toBe(false);

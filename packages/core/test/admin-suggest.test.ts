@@ -1,8 +1,10 @@
 /**
- * Suggest tags (Train 1 lane E): the model's answer is untrusted and only
- * guide tags and existing categories survive; nothing is created; the item's
- * Notes are never sent; the photo comes from R2, never from the request; the
- * caps hold; any failure is just "unavailable". The AI is a fake.
+ * Suggest tags (Train 1 lane E; D-NEW-S-1): the model's answer is untrusted.
+ * Tags are checked like typed ones (new names allowed, marked; existing and
+ * guide spellings reused; trashed ones offered as a restore); only existing
+ * categories survive; nothing is created; the item's Notes are never sent;
+ * the photo comes from R2, never from the request; the caps hold; any failure
+ * is just "unavailable". The AI is a fake.
  */
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
@@ -21,6 +23,7 @@ import {
 } from '../src/admin/suggest.ts';
 import { setTagGuideEntry } from '../src/admin/tag-guide.ts';
 import { listTags, restoreTag, trashTag } from '../src/admin/tags.ts';
+import { TAG_NAME_MAX } from '../src/admin/validation.ts';
 import { randomKey } from '../src/ids.ts';
 import { ACTOR, count, insertMedia } from './db-helpers.ts';
 import { answer, fakeAi, fakeLimiter, type FakeAi } from './fake-ai.ts';
@@ -32,6 +35,7 @@ let day = 0;
 const freshDay = () => new Date(Date.UTC(2031, 0, 1 + 3 * ++day, 12));
 
 const TEXT = { title: 'A thing', description: 'Some words.', includePhoto: false };
+const NO_TAGS = { guide: [], live: [], trashed: [] };
 
 function deps(ai: FakeAi | undefined, extra: Partial<SuggestDeps> = {}): SuggestDeps {
   return { db: env.DB, ai, limiter: fakeLimiter(), media: env.MEDIA_PUBLIC, ...extra };
@@ -62,27 +66,112 @@ async function setup() {
   return { top, mid, leaf, item };
 }
 
+/** A live tag named `name` (on a holder item, so it exists). */
+async function liveTag(name: string) {
+  const holder = await createItem(env.DB, { title: uniq('Sg holder ') }, ACTOR);
+  await setItemTags(env.DB, holder.id, [name], ACTOR);
+  const tag = (await listTags(env.DB)).find((t) => t.name.toLowerCase() === name.toLowerCase());
+  if (!tag) throw new Error(`no tag ${name}`);
+  return tag;
+}
+
 describe('Suggest tags: the answer is checked, never trusted', () => {
-  it('keeps only guide tags (in the guide’s spelling) and creates nothing', async () => {
+  it('reuses guide and existing spellings by address, and creates nothing', async () => {
     const { item } = await setup();
     const g1 = await guide(uniq('Sg Fluorescent '));
     const g2 = await guide(uniq('Sg Cold War '), 'theme');
+    const live = (await liveTag(uniq('Sg Widmanstätten '))).name;
     const tagsBefore = await count('tags');
-    const ai = fakeAi(answer([g1.toUpperCase(), 'Not In Guide', g2, g2, '<b>x</b>']));
+    // Other capitals, no accent, a hyphen for a space: the same tag addresses.
+    const ai = fakeAi(
+      answer([g1.toUpperCase(), g2.replace(' ', '-'), live.replace('ä', 'a').toLowerCase(), g2]),
+    );
     const out = await suggestForItem(deps(ai), item.id, TEXT, freshDay());
-    expect(out).toEqual({ available: true, tags: [g1, g2], categories: [], photo: false });
+    expect(out).toEqual({
+      available: true,
+      tags: [
+        { name: g1, state: 'new' }, // a guide entry with no tag yet: saving makes it
+        { name: g2, state: 'new' },
+        { name: live, state: 'existing' },
+      ],
+      categories: [],
+      photo: false,
+    });
     expect(await count('tags')).toBe(tagsBefore);
     expect(await count('item_tags', 'item_id = ?', item.id)).toBe(0);
     expect(ai.calls[0]?.model).toBe(SUGGEST_MODEL);
-    // The guide went to the model, with its meanings.
+    // The guide went to the model with its meanings, and the live tags by name.
     expect(sent(ai)).toContain(`${g1}: means ${g1}`);
+    expect(sent(ai)).toContain(live);
   });
 
-  it('caps the tags at six', async () => {
+  it('offers new names, checked like typed tags and capitalized', async () => {
     const { item } = await setup();
-    const names = await Promise.all(Array.from({ length: 8 }, () => guide(uniq('Sg Many '))));
+    const tagsBefore = await count('tags');
+    const ai = fakeAi(
+      answer([
+        '  seymchan  ',
+        'iron   meteorite of the north',
+        'NASA',
+        'IIIAB',
+        'Pallasite',
+        'x'.repeat(TAG_NAME_MAX + 1), // too long
+        '<b>x</b>', // characters a tag can't have
+        'Olivine 🌟', // emoji
+        'Взрыв', // another script
+        '   ', // empty
+        '---', // no letter or digit
+        'Line\nbreak'.replace('\n', ' '), // a line separator squeezes to a space
+      ]),
+    );
+    const out = await suggestForItem(deps(ai), item.id, TEXT, freshDay());
+    expect(out.available && out.tags).toEqual([
+      { name: 'Seymchan', state: 'new' },
+      { name: 'Iron Meteorite of the North', state: 'new' },
+      { name: 'NASA', state: 'new' },
+      { name: 'IIIAB', state: 'new' },
+      { name: 'Pallasite', state: 'new' },
+      { name: 'Line Break', state: 'new' },
+    ]);
+    expect(await count('tags')).toBe(tagsBefore);
+  });
+
+  it('one odd name doesn’t spoil the rest of the answer', async () => {
+    const { item } = await setup();
+    const ai = fakeAi(answer(['y'.repeat(300), 'Peridot']));
+    const out = await suggestForItem(deps(ai), item.id, TEXT, freshDay());
+    expect(out.available && out.tags).toEqual([{ name: 'Peridot', state: 'new' }]);
+  });
+
+  it('drops a tag that only repeats a category, unless the guide lists it', async () => {
+    const { mid, item } = await setup();
+    const listed = await createCategory(env.DB, { name: uniq('Sg Books ') }, ACTOR);
+    await guide(listed.name);
+    const ai = fakeAi(answer([mid.name, mid.name.toLowerCase(), listed.name, 'Olivine']));
+    const out = await suggestForItem(deps(ai), item.id, TEXT, freshDay());
+    expect(out.available && out.tags.map((t) => t.name)).toEqual([listed.name, 'Olivine']);
+  });
+
+  it('allows class names with no mention in the text', async () => {
+    const { item } = await setup();
+    const cls = await guide(uniq('Sg Pallasite '), 'class');
+    const ai = fakeAi(answer([cls]));
+    const out = await suggestForItem(
+      deps(ai),
+      item.id,
+      { title: 'A slice', description: 'Green crystals in metal.', includePhoto: false },
+      freshDay(),
+    );
+    expect(out.available && out.tags).toEqual([{ name: cls, state: 'new' }]);
+    expect(sent(ai)).not.toMatch(/only when the (title|text)/i);
+  });
+
+  it('caps the tags at eight', async () => {
+    const { item } = await setup();
+    expect(SUGGEST_MAX_TAGS).toBe(8);
+    const names = Array.from({ length: 12 }, () => uniq('Sg Many '));
     const out = await suggestForItem(deps(fakeAi(answer(names))), item.id, TEXT, freshDay());
-    expect(out.available && out.tags).toHaveLength(SUGGEST_MAX_TAGS);
+    expect(out.available && out.tags.map((t) => t.name)).toEqual(names.slice(0, 8));
   });
 
   it('maps categories to existing paths, the most specific only', async () => {
@@ -116,23 +205,26 @@ describe('Suggest tags: the answer is checked, never trusted', () => {
     await setItemCategories(env.DB, item.id, [mid.id], ACTOR);
     const ai = fakeAi(answer([g, other], [top.name, mid.name, leaf.name]));
     const out = await suggestForItem(deps(ai), item.id, TEXT, freshDay());
-    expect(out).toMatchObject({ tags: [other], categories: [{ id: leaf.id }] });
+    expect(out).toMatchObject({
+      tags: [{ name: other, state: 'new' }],
+      categories: [{ id: leaf.id }],
+    });
   });
 
-  it('never offers a tag in the trash, and offers it again once restored', async () => {
+  it('a tag in the trash isn’t sent, but if proposed it’s offered marked as a restore', async () => {
     const { item } = await setup();
-    const g = await guide(uniq('Sg Trashy '));
-    const holder = await createItem(env.DB, { title: uniq('Sg holder ') }, ACTOR);
-    await setItemTags(env.DB, holder.id, [g], ACTOR);
-    const id = (await listTags(env.DB)).find((t) => t.name === g)?.id ?? '';
+    const { id, name: g } = await liveTag(await guide(uniq('Sg Trashy ')));
     await trashTag(env.DB, id, ACTOR);
-    const ai = fakeAi(answer([g]));
+    // In other capitals: the trashed tag's own spelling is offered (D-146 restores it).
+    const ai = fakeAi(answer([g.toUpperCase()]));
     const out = await suggestForItem(deps(ai), item.id, TEXT, freshDay());
-    expect(out).toMatchObject({ available: true, tags: [] });
+    expect(out).toMatchObject({ available: true, tags: [{ name: g, state: 'restore' }] });
     expect(sent(ai)).not.toContain(g);
     await restoreTag(env.DB, id, ACTOR);
-    const again = await suggestForItem(deps(fakeAi(answer([g]))), item.id, TEXT, freshDay());
-    expect(again).toMatchObject({ tags: [g] });
+    const ai2 = fakeAi(answer([g]));
+    const again = await suggestForItem(deps(ai2), item.id, TEXT, freshDay());
+    expect(again).toMatchObject({ tags: [{ name: g, state: 'existing' }] });
+    expect(sent(ai2)).toContain(g);
   });
 
   it('a malformed, oversized, throwing or slow answer is just "unavailable"', async () => {
@@ -169,14 +261,17 @@ describe('Suggest tags: the answer is checked, never trusted', () => {
     const spaces = ' '.repeat(200_000);
     const started = Date.now();
     // No separator at all: the slow case for the old pattern.
-    const none = checkAnswer({ tags: [], categories: [`x${spaces}y`] }, [], tree, {
+    const none = checkAnswer({ tags: [], categories: [`x${spaces}y`] }, NO_TAGS, tree, {
       tags: [],
       categoryIds: [],
     });
     // Spaces around the separators still match.
     const found = checkAnswer(
-      { tags: [], categories: [`${spaces}Top${spaces}›${spaces}Mid${spaces}`] },
-      [],
+      {
+        tags: [`${spaces}a${spaces}b${spaces}`],
+        categories: [`${spaces}Top${spaces}›${spaces}Mid${spaces}`],
+      },
+      NO_TAGS,
       tree,
       { tags: [], categoryIds: [] },
     );
@@ -186,6 +281,8 @@ describe('Suggest tags: the answer is checked, never trusted', () => {
     expect(Date.now() - started).toBeLessThan(1000);
     expect(none.categories).toEqual([]);
     expect(found.categories).toEqual([{ id: 'M', path: 'Top › Mid' }]);
+    // A tag's runs of spaces are squeezed, as in a typed tag.
+    expect(found.tags).toEqual([{ name: 'A B', state: 'new' }]);
     expect(fenced).toEqual({ tags: ['A'], categories: [] });
   });
 
@@ -297,7 +394,12 @@ describe('Suggest tags: what is sent', () => {
       { ...TEXT, includePhoto: true },
       freshDay(),
     );
-    expect(out).toEqual({ available: true, tags: [g], categories: [], photo: false });
+    expect(out).toEqual({
+      available: true,
+      tags: [{ name: g, state: 'new' }],
+      categories: [],
+      photo: false,
+    });
   });
 });
 

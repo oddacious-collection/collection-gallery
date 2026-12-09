@@ -108,17 +108,18 @@ const done = (Astro.url.searchParams.get('done') ?? '').slice(0, 300);
   <section class="card" aria-labelledby="guide-h">
     <h2 id="guide-h">Tag guide ({guide.length})</h2>
     <p class="hint">
-      The tags <strong>Suggest tags</strong> may offer, each with a one-line meaning that tells the
-      AI (and you) what the tag is for. Only these are ever suggested. An entry needs no tag yet:
-      the tag is made when you first add it to an item. Renaming or combining a tag updates its
-      entry; a tag in the trash isn't suggested.
+      Tags with a one-line meaning that tells the AI behind <strong>Suggest tags</strong> (and you)
+      what each is for and how it's spelled. The guide steers the suggestions but doesn't limit
+      them: other tags, and new ones (marked “new tag”), may be suggested too. An entry needs no tag
+      yet: the tag is made when you first add it to an item. Renaming or combining a tag updates its
+      entry; a tag in the trash isn't sent to the AI.
     </p>
     <p class="hint">
       Suggestions used today: {usedToday} of {SUGGEST_DAILY_CAP} (the daily limit resets at midnight
       UTC).
     </p>
     {guide.length === 0 ? (
-      <p class="muted">No entries yet, so Suggest tags can only suggest categories.</p>
+      <p class="muted">No entries yet. Suggest tags still works, from your other tags.</p>
     ) : (
       TAG_GUIDE_GROUPS.filter((g) => guide.some((e) => e.group === g)).map((g) => (
         <>
