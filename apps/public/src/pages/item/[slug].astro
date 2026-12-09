@@ -140,7 +140,7 @@ const structuredData = {
           url: mediaUrl(og.key),
           width: og.width,
           height: og.height,
-          alt: item.media[0]?.alt ?? item.title,
+          alt: item.media[0]?.alt || item.title,
         }
       : null
   }

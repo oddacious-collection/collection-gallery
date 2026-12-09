@@ -20,7 +20,7 @@ import { listContextItems } from '@cg/core/public';
 import Base from '../layouts/Base.astro';
 import { contextFromUrl, contextQuery, itemHref } from '../lib/context.ts';
 import { withRememberedSearch } from '../lib/search-memory.ts';
-import { largest, mediaUrl, sourceFor, srcset } from '../lib/images.ts';
+import { largest, mediaUrl, photoAlt, sourceFor, srcset } from '../lib/images.ts';
 import { siteInfo } from '../lib/site.ts';
 
 const remembered = await withRememberedSearch(Astro.request, contextFromUrl(Astro.url));
@@ -73,7 +73,7 @@ const exit = itemHref(item.slug, context);
                 poster={sourceFor(m, 1200)}
                 width={m.video.width}
                 height={m.video.height}
-                aria-label={m.alt}
+                aria-label={photoAlt(m, item.title)}
               >
                 <source src={mediaUrl(m.video.key)} type="video/mp4" />
               </video>
@@ -84,7 +84,7 @@ const exit = itemHref(item.slug, context);
                 sizes="100vw"
                 width={m.width}
                 height={m.height}
-                alt={m.alt}
+                alt={photoAlt(m, item.title)}
                 loading={n === 0 ? 'eager' : 'lazy'}
                 decoding="async"
               />

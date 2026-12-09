@@ -31,7 +31,7 @@ import {
   RULE_HEADER,
 } from '@cg/core/public';
 import Base from '../layouts/Base.astro';
-import { sourceFor } from '../lib/images.ts';
+import { photoAlt, sourceFor } from '../lib/images.ts';
 import { contactConfigured, siteInfo } from '../lib/site.ts';
 
 const site = await siteInfo();
@@ -228,7 +228,7 @@ Astro.response.headers.set('Cache-Control', 'no-store');
                         <label>
                           <img
                             src={sourceFor(img, 400)}
-                            alt={img.alt}
+                            alt={photoAlt(img, item.title)}
                             width={img.width}
                             height={img.height}
                             loading="lazy"

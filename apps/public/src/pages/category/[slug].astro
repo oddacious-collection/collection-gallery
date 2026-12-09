@@ -80,7 +80,13 @@ const shown = grid?.cards.length ?? feed?.items.length ?? 0;
 if (shown === 0 && page > 1) return new Response(null, { status: 404 });
 
 const og = grid?.cards[0]?.cover?.og ?? feed?.items[0]?.media[0]?.og ?? null;
-const ogAlt = grid?.cards[0]?.cover?.alt ?? feed?.items[0]?.media[0]?.alt ?? category.name;
+// The preview photo's alt text, else its item's title (photoAlt), else the category.
+const ogAlt =
+  grid?.cards[0]?.cover?.alt ||
+  grid?.cards[0]?.title ||
+  feed?.items[0]?.media[0]?.alt ||
+  feed?.items[0]?.title ||
+  category.name;
 const trail = categoryTrail(all, slug);
 const self = `/category/${encodeURIComponent(slug)}`;
 const keep = view === 'feed' ? '' : `?view=${view}`;

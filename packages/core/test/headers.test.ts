@@ -33,7 +33,9 @@ describe.each(cases)('security headers for $host/$environment', (opts) => {
   it('has a strict CSP', () => {
     expect(csp.get('default-src')).toBe("'none'");
     expect(csp.get('script-src')).toBe(
-      opts.host === 'admin' ? "'self' 'wasm-unsafe-eval'" : "'self'",
+      opts.host === 'admin'
+        ? "'self' 'wasm-unsafe-eval'"
+        : "'self' https://static.cloudflareinsights.com", // D-NEW-G-1
     );
     expect(csp.get('style-src')).toBe("'self'");
     expect(csp.get('object-src')).toBe("'none'");
@@ -182,5 +184,54 @@ describe('static _headers file', () => {
     }
     // Only the hashed build files are immutable.
     expect(file.match(/immutable/g)).toHaveLength(1);
+  });
+});
+
+describe('Cloudflare Web Analytics on public pages only (D-NEW-G-1, amends INV-3)', () => {
+  const BEACON = 'https://static.cloudflareinsights.com';
+  const tokens = (csp: string) => csp.split(/[\s;]+/);
+
+  it('adds exactly the beacon origin to script-src, on every public page', () => {
+    const pages: HeaderOptions[] = [
+      { host: 'public', environment: 'production', mediaOrigin: 'https://media.example' },
+      { host: 'public', environment: 'staging' },
+      { host: 'public', environment: 'local' },
+      { host: 'public', environment: 'production', embeddable: true },
+    ];
+    for (const opts of pages) {
+      const csp = directives(contentSecurityPolicy(opts));
+      expect(csp.get('script-src')).toBe(`'self' ${BEACON}`);
+      // It reports to the page's own /cdn-cgi/rum: connect-src is unchanged.
+      expect(csp.get('connect-src')).toBe("'self'");
+      // Nowhere else: one mention in the whole policy, no wildcard, no other host.
+      expect(contentSecurityPolicy(opts).split(BEACON)).toHaveLength(2);
+      expect(tokens(contentSecurityPolicy(opts)).filter((t) => /insights/.test(t))).toEqual([
+        BEACON,
+      ]);
+    }
+  });
+
+  it('the contact page keeps Turnstile and the beacon, nothing more', () => {
+    const csp = directives(
+      contentSecurityPolicy({ host: 'public', environment: 'production', turnstile: true }),
+    );
+    expect(csp.get('script-src')).toBe(`'self' https://challenges.cloudflare.com ${BEACON}`);
+    expect(csp.get('connect-src')).toBe("'self'");
+    expect(csp.get('frame-src')).toBe('https://challenges.cloudflare.com');
+  });
+
+  it('never on the admin, nor on the media host (no pages there)', () => {
+    for (const environment of ['production', 'staging', 'local'] as const) {
+      expect(contentSecurityPolicy({ host: 'admin', environment })).not.toContain('insights');
+      expect(
+        contentSecurityPolicy({ host: 'public', environment, corsOrigin: 'https://site.example' }),
+      ).not.toContain('insights');
+      expect(staticHeadersFile({ host: 'admin', environment })).not.toContain('insights');
+    }
+  });
+
+  it('static files on the public host carry the same policy', () => {
+    const file = staticHeadersFile({ host: 'public', environment: 'production' });
+    expect(file).toContain(`script-src 'self' ${BEACON};`);
   });
 });

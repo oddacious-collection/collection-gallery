@@ -9,7 +9,7 @@
 import { env } from 'cloudflare:workers';
 import { getPublicItemDetail } from '@cg/core/public';
 import Base from '../../../../layouts/Base.astro';
-import { largest, mediaUrl, sourceFor, srcset } from '../../../../lib/images.ts';
+import { largest, mediaUrl, photoAlt, sourceFor, srcset } from '../../../../lib/images.ts';
 import { siteInfo } from '../../../../lib/site.ts';
 
 const slug = String(Astro.params['slug']);
@@ -28,6 +28,7 @@ const video = image.video;
 const { contactOpen } = await siteInfo();
 const askHref = `/contact?item=${encodeURIComponent(item.slug)}&photo=${n}`;
 const kind = video ? 'video' : 'photo';
+const alt = photoAlt(image, item.title);
 ---
 
 <Base
@@ -50,7 +51,7 @@ const kind = video ? 'video' : 'photo';
         poster={sourceFor(image, 1200)}
         width={video.width}
         height={video.height}
-        aria-label={image.alt}
+        aria-label={alt}
       >
         <source src={mediaUrl(video.key)} type="video/mp4" />
         {video.captions && (
@@ -64,7 +65,7 @@ const kind = video ? 'video' : 'photo';
         sizes="100vw"
         width={image.width}
         height={image.height}
-        alt={image.alt}
+        alt={alt}
         decoding="async"
       />
     )}

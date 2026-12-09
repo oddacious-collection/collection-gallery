@@ -313,6 +313,40 @@ describe('item detail (PUB-04, PUB-15)', () => {
     expect(await getPublicItemDetail(env.DB, 'Not A Slug!')).toBeNull();
   });
 
+  it('a blank or spaces-only alt text is the item title alone, everywhere a photo goes (owner, 2026-12-08)', async () => {
+    const top = await category(`Fossils ${uid()}`);
+    const title = `Ammonite ${uid()}`;
+    const it = await item(title, [top.id]);
+    const second = await addPhoto(it.id);
+    // Written straight to the table: the admin may tidy spaces itself.
+    await env.DB.prepare("UPDATE media SET alt_text = '   ' WHERE id = ?").bind(second).run();
+
+    const d = await getPublicItemDetail(env.DB, it.slug);
+    // The title alone: no photo numbers.
+    expect(d?.media.map((m) => m.alt)).toEqual([title, title]);
+    // Cards, the feed and category covers use the same text.
+    const { cards } = await listContextCards(
+      env.DB,
+      { kind: 'category', slug: top.slug, descendants: true },
+      0,
+      10,
+    );
+    expect(cards.find((c) => c.slug === it.slug)?.cover?.alt).toBe(title);
+    const feed = await listContextItems(
+      env.DB,
+      { kind: 'category', slug: top.slug, descendants: true },
+      0,
+      10,
+    );
+    expect(feed.items[0]?.media.map((m) => m.alt)).toEqual([title, title]);
+    expect((await categoryCovers(env.DB, [top.slug])).get(top.slug)?.alt).toBe(title);
+
+    // Owner-written text always wins.
+    await setMediaAlt(env.DB, second, 'Suture pattern', ACTOR);
+    const again = await getPublicItemDetail(env.DB, it.slug);
+    expect(again?.media.map((m) => m.alt)).toEqual([title, 'Suture pattern']);
+  });
+
   it('includes videos as their poster plus the file, sound and captions (PUB-06)', async () => {
     const cat = await category(`Clips ${uid()}`);
     const it = await item('Spinning slice', [cat.id]);

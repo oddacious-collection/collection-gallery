@@ -51,13 +51,15 @@ Under Creative Commons 4.0 licences, I can ask for my name to be removed from an
     title: 'Privacy',
     body: `**What's collected:** if you use the contact form, your name, email address and message. For security, the site also records each visitor's IP address and browser details, and the pages they ask for.
 
+**Visit statistics:** a small script from the site's host counts visits and measures how quickly pages load. It sets no cookies and stores nothing on your device.
+
 **Who it's shared with:** service providers that host the site, protect it and store backups. No one else collects information about you through this site.
 
 **Do Not Track:** the site doesn't track you across other sites, so there's nothing for Do Not Track signals to turn off.
 
 **Changes** are posted on this page.
 
-Effective date: 3 December 2026.`,
+Effective date: 9 December 2026.`,
   },
 };
 
