@@ -25,6 +25,7 @@ import {
   thumbnails,
   type VideoSource,
 } from './process.ts';
+import { block } from '../why.ts';
 
 const CSRF = { 'x-cg-request': '1' };
 const RETRIES = 4;
@@ -198,7 +199,8 @@ function init(root: HTMLElement): void {
         ? `Length: ${clock(length)}. Videos can be at most ${clock(MAX_LENGTH_S)}: move the start or the end.`
         : 'The end must be after the start.';
     lengthNote.className = ok ? 'hint' : 'hint error';
-    go.disabled = !ok;
+    // Never silently greyed out (D-NEW-F-1): pressed, it says what to fix.
+    block(go, ok ? null : lengthNote.textContent);
     notePoster();
     return ok;
   };
@@ -245,7 +247,7 @@ function init(root: HTMLElement): void {
       endInput.max = startInput.max;
       endInput.value = String(Math.min(MAX_LENGTH_S, Math.floor(s.durationS * 10) / 10));
       mute.checked = false;
-      mute.disabled = !s.hasAudio;
+      block(mute, s.hasAudio ? null : 'This clip has no sound, so there is none to remove.');
       panel.hidden = false;
       checkLength();
       // The slider: a live frame preview to pick the poster or the trim by eye.

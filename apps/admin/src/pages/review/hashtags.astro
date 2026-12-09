@@ -4,6 +4,7 @@
  * first, with the rule set for it. Map a hashtag to a category and/or a tag
  * once; "Apply the rules" adds them to every imported draft with that
  * hashtag. An explicit choice, so nothing becomes a tag on its own (D-42).
+ * "Only hashtags with a rule" (?ruled=1) lists just the ones with a rule.
  */
 import { env } from 'cloudflare:workers';
 import { hashtagOverview, listCategoryTree } from '@cg/core/admin';
@@ -11,14 +12,20 @@ import Admin from '../../layouts/Admin.astro';
 
 const PAGE = 100;
 const q = (Astro.url.searchParams.get('q') ?? '').slice(0, 50);
+const onlyRuled = Astro.url.searchParams.get('ruled') === '1';
 const page = Math.max(1, Number.parseInt(Astro.url.searchParams.get('page') ?? '1', 10) || 1);
-const [{ rows, total }, tree] = await Promise.all([
-  hashtagOverview(env.DB, { q, limit: PAGE, offset: (page - 1) * PAGE }),
+const [{ rows, total, ruled }, tree] = await Promise.all([
+  hashtagOverview(env.DB, { q, ruled: onlyRuled, limit: PAGE, offset: (page - 1) * PAGE }),
   listCategoryTree(env.DB),
 ]);
 const pages = Math.max(1, Math.ceil(total / PAGE));
 const link = (p: number) =>
-  `/review/hashtags?${new URLSearchParams({ ...(q ? { q } : {}), page: String(p) })}`;
+  `/review/hashtags?${new URLSearchParams({
+    ...(q ? { q } : {}),
+    ...(onlyRuled ? { ruled: '1' } : {}),
+    page: String(p),
+  })}`;
+const s = (n: number) => (n === 1 ? '' : 's');
 ---
 
 <Admin title="Hashtag rules · Admin">
@@ -48,10 +55,16 @@ const link = (p: number) =>
         <button type="submit">Find</button>
       </div>
     </div>
+    <label class="inline">
+      <input type="checkbox" name="ruled" value="1" checked={onlyRuled} />
+      Only hashtags with a rule
+    </label>
   </form>
 
   <p class="hint">
-    {total} hashtag{total === 1 ? '' : 's'}
+    {onlyRuled
+      ? `${total} hashtag${s(total)} with a rule`
+      : `${total} hashtag${s(total)}, ${ruled} with a rule`}
     {q && ` starting with “${q}”`}; page {page} of {pages}.
   </p>
   <ul class="hashtag-rules">

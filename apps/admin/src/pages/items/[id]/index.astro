@@ -89,6 +89,13 @@ const REASON: Record<string, string> = {
   wishlist: 'Wishlist items can never be public.',
   in_trash: 'Restore it from the trash first.',
 };
+// Never silently greyed out (D-NEW-F-1): pressing a blocked control says why.
+const publishWhy = blockers.length
+  ? `Can't publish yet: ${blockers.map((b) => REASON[b] ?? b).join(' ')}`
+  : undefined;
+const nothingToSave = isPublic
+  ? 'Nothing to save: every section is already saved. To hide this item from the public site, use Make private at the top of the page.'
+  : 'Nothing to save: every section is already saved.';
 ---
 
 <Admin title={`${item.title} · Admin`}>
@@ -155,7 +162,8 @@ const REASON: Record<string, string> = {
             class="primary"
             data-api={`/api/items/${id}/status`}
             data-body='{"status":"public"}'
-            disabled={blockers.length > 0}
+            aria-disabled={publishWhy ? 'true' : undefined}
+            data-why={publishWhy}
             data-publish
             data-then="redirect:/items?published={id}"
           >
@@ -209,6 +217,7 @@ const REASON: Record<string, string> = {
           type="text"
           maxlength="80"
           pattern="[a-z0-9]+(-[a-z0-9]+)*"
+          title="Use lower-case letters and numbers, with single hyphens between words (like seymchan-pallasite)."
           value={item.slug}
         />
         <p class="hint">Changing it keeps the old link working.</p>
@@ -862,12 +871,12 @@ two lines.</pre>
     </div>
   </section>
 
-  <div class="save-bar" data-save-bar>
+  <div class="save-bar" data-save-bar data-nothing-why={nothingToSave}>
     <p class="save-status" data-save-status role="status">
       All changes saved.
     </p>
     <div class="actions">
-      <button type="button" data-save-all disabled>
+      <button type="button" data-save-all aria-disabled="true" data-why={nothingToSave}>
         Save
       </button>
       <button type="button" class="primary" data-save-close data-href="/items">

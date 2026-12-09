@@ -81,6 +81,52 @@ export async function readJson(request: Request, maxBytes = MAX_JSON_BYTES): Pro
   }
 }
 
+// Zod's own wording ("Too small: expected string to have >=1 characters"),
+// as opposed to a message a schema wrote itself, which is kept as it is.
+const ZOD_WORDING = /^(Too small|Too big|Invalid (input|option|string|email|url)|Unrecognized key)/;
+
+/**
+ * A Zod issue as the fix, in plain words (D-NEW-F-1): the admin shows it
+ * under the field the issue's path names. Messages a schema wrote itself are
+ * kept; only Zod's own wording is replaced.
+ */
+export function plainIssue(issue: z.core.$ZodIssue): string {
+  if (!ZOD_WORDING.test(issue.message)) return issue.message;
+  switch (issue.code) {
+    case 'too_small': {
+      const n = Number(issue.minimum);
+      if (issue.origin === 'string') {
+        return n <= 1 ? 'fill this in' : `use at least ${n} characters`;
+      }
+      if (issue.origin === 'array' || issue.origin === 'set') {
+        return n <= 1 ? 'choose at least one' : `choose at least ${n}`;
+      }
+      return `use ${n} or more`;
+    }
+    case 'too_big': {
+      const n = Number(issue.maximum);
+      if (issue.origin === 'string') return `use at most ${n} characters`;
+      if (issue.origin === 'array' || issue.origin === 'set') return `choose at most ${n}`;
+      return `use ${n} or less`;
+    }
+    case 'invalid_type':
+      if (/received undefined$/.test(issue.message)) return 'fill this in';
+      if (issue.expected === 'int') return 'use a whole number';
+      if (issue.expected === 'number') return 'enter a number';
+      return "this isn't the kind of value expected here";
+    case 'invalid_format':
+      if (issue.format === 'email') return 'enter an email address, like name@example.com';
+      if (issue.format === 'url') return 'enter a whole web address, starting with https://';
+      return "this isn't in the form this box needs";
+    case 'invalid_value':
+      return 'choose one of the offered options';
+    case 'unrecognized_keys':
+      return 'the page sent something the server doesn’t know; reload the page and try again';
+    default:
+      return issue.message;
+  }
+}
+
 /** Runs an API handler, turning expected failures into JSON 4xx responses. */
 export async function api(handler: () => Promise<Response>): Promise<Response> {
   try {
@@ -93,7 +139,7 @@ export async function api(handler: () => Promise<Response>): Promise<Response> {
       return json(
         {
           error: 'invalid',
-          issues: err.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+          issues: err.issues.map((i) => ({ path: i.path.join('.'), message: plainIssue(i) })),
         },
         400,
       );

@@ -17,6 +17,7 @@ import {
   openVideo,
   posterFrame,
 } from './video/process.ts';
+import { block } from './why.ts';
 
 const CSRF = { 'x-cg-request': '1' };
 
@@ -242,6 +243,13 @@ if (root && stop && progress && message && errors) {
     await lock?.release().catch(() => undefined);
     stop.hidden = true;
     message.textContent = `${stopping ? 'Stopped' : 'Done'}: ${done} re-made${failed ? `, ${failed} failed (listed below; start again to retry them)` : ''}. Reload the page to see what's left.`;
+    // The lists on this page are now out of date: pressed again, a button says so.
+    for (const b of starters) {
+      block(
+        b,
+        `${stopping ? 'Stopped' : 'Done'}. Reload the page to see what's left, then start again.`,
+      );
+    }
   };
 
   const begin = (load: () => Promise<Job[]>) => {

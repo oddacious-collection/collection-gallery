@@ -40,7 +40,7 @@ const PAGE = (script: string) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Rebuild harness</title>
 <script type="module" src="/_astro/${script}"></script></head>
 <body><main><div data-watermark-job>
-  <button type="button" data-wm-start disabled data-photos="[]" data-videos="[]">Re-make them</button>
+  <button type="button" data-wm-start aria-disabled="true" data-why="Nothing to re-make." data-photos="[]" data-videos="[]">Re-make them</button>
   <button type="button" data-rb-start>Carry on</button>
   <button type="button" data-rb-restart>Start again from the beginning</button>
   <button type="button" data-wm-stop hidden>Stop after this one</button>

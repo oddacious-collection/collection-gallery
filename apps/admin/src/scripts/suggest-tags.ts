@@ -176,7 +176,7 @@ function attach(box: HTMLElement): void {
           body: JSON.stringify({
             title: title.slice(0, TITLE_MAX),
             description: description.slice(0, DESCRIPTION_MAX),
-            includePhoto: photo?.checked === true && !photo.disabled,
+            includePhoto: photo?.checked === true && photo.getAttribute('aria-disabled') !== 'true',
           }),
         });
         if (res.status === 403) {

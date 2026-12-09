@@ -232,8 +232,8 @@ export interface HashtagRow {
 /** Hashtags from imported posts, most used first, with any rule set for them. */
 export async function hashtagOverview(
   d1: D1Database,
-  opts: { q?: string; limit?: number; offset?: number } = {},
-): Promise<{ rows: HashtagRow[]; total: number }> {
+  opts: { q?: string; limit?: number; offset?: number; ruled?: boolean } = {},
+): Promise<{ rows: HashtagRow[]; total: number; ruled: number }> {
   const db = drizzle(d1);
   const q = (opts.q ?? '').trim().toLowerCase().replace(/^#/, '').slice(0, 50);
   const like = q
@@ -244,18 +244,25 @@ export async function hashtagOverview(
   const base = sql`FROM items, json_each(items.suggested_tags) AS j
     WHERE items.import_key IS NOT NULL AND items.deleted_at IS NULL
       AND json_valid(items.suggested_tags) ${like}`;
-  const [rows, total] = await Promise.all([
+  // "With a rule" (owner, 2026-12-07): only hashtags that have one.
+  const join = opts.ruled ? sql`JOIN` : sql`LEFT JOIN`;
+  const [rows, counts] = await Promise.all([
     db.all<HashtagRow>(sql`
       SELECT t.hashtag AS hashtag, t.n AS items, r.category_id AS categoryId,
              c.name AS categoryName, r.tag_name AS tagName
       FROM (SELECT lower(j.value) AS hashtag, count(DISTINCT items.id) AS n ${base}
             GROUP BY lower(j.value)) AS t
-      LEFT JOIN hashtag_rules r ON r.hashtag = t.hashtag
+      ${join} hashtag_rules r ON r.hashtag = t.hashtag
       LEFT JOIN categories c ON c.id = r.category_id
       ORDER BY t.n DESC, t.hashtag LIMIT ${limit} OFFSET ${offset}`),
-    db.get<{ n: number }>(sql`SELECT count(DISTINCT lower(j.value)) AS n ${base}`),
+    db.get<{ total: number; ruled: number }>(sql`
+      SELECT count(*) AS total, count(r.hashtag) AS ruled
+      FROM (SELECT DISTINCT lower(j.value) AS hashtag ${base}) AS t
+      LEFT JOIN hashtag_rules r ON r.hashtag = t.hashtag`),
   ]);
-  return { rows, total: total?.n ?? 0 };
+  const ruled = counts?.ruled ?? 0;
+  // `total` counts what the list shows, so pages add up either way.
+  return { rows, total: opts.ruled ? ruled : (counts?.total ?? 0), ruled };
 }
 
 export const HashtagRule = z.strictObject({

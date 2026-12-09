@@ -145,6 +145,30 @@ describe('review queue', () => {
 });
 
 describe('hashtag rules (D-62 (3))', () => {
+  it('"With a rule" lists only hashtags that have one, and counts both', async () => {
+    const word = `zy${uniq()}`;
+    await imported({ suggestedTags: [`${word}a`, `${word}b`] });
+    await imported({ suggestedTags: [`${word}a`, `${word}c`] });
+    await setHashtagRule(
+      env.DB,
+      { hashtag: `${word}c`, categoryId: null, tagName: 'Gneiss' },
+      ACTOR,
+    );
+
+    const all = await hashtagOverview(env.DB, { q: word });
+    expect(all.rows.map((r) => r.hashtag)).toEqual([`${word}a`, `${word}b`, `${word}c`]);
+    expect(all).toMatchObject({ total: 3, ruled: 1 });
+
+    const ruled = await hashtagOverview(env.DB, { q: word, ruled: true });
+    expect(ruled.rows).toEqual([
+      { hashtag: `${word}c`, items: 1, categoryId: null, categoryName: null, tagName: 'Gneiss' },
+    ]);
+    // The total is what the list shows, so its pages add up.
+    expect(ruled).toMatchObject({ total: 1, ruled: 1 });
+    // Rules apply to every draft: remove it so other tests' counts aren't touched.
+    await setHashtagRule(env.DB, { hashtag: `${word}c`, categoryId: null, tagName: null }, ACTOR);
+  });
+
   it('counts hashtags, sets and removes rules, and applies them in batches', async () => {
     const word = `zz${uniq()}`;
     const ids: string[] = [];

@@ -134,6 +134,9 @@ test('item editor (save bar): other sections are saved first; a failure opens it
   await p.getByRole('button', { name: 'Add subcategory' }).click();
   await expect(p.getByText("Another section couldn't be saved", { exact: false })).toBeVisible();
   // The refused section's own message is visible: its panel was opened.
-  await expect(p.getByText('Please check the form: name: Required.')).toBeVisible();
+  await expect(p.getByText('Not saved: Name: Required.')).toBeVisible();
+  // ...and the field itself says it, with the focus on it (D-NEW-F-1).
+  await expect(p.getByLabel('Name')).toHaveAccessibleDescription('Required.');
+  await expect(p.getByLabel('Name')).toBeFocused();
   expect(sent.map((s) => s.path)).toEqual(['/api/categories/BOOKS']);
 });

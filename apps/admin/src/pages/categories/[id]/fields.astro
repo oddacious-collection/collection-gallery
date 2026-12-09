@@ -105,7 +105,8 @@ const moved = (from: number, to: number) => {
               <button
                 type="button"
                 class="small"
-                disabled={i === 0}
+                aria-disabled={i === 0 ? 'true' : undefined}
+                data-why={i === 0 ? `${f?.label} is already first.` : undefined}
                 aria-label={`Move ${f?.label} up`}
                 data-api={`/api/categories/${id}/fields`}
                 data-method="PUT"
@@ -117,7 +118,8 @@ const moved = (from: number, to: number) => {
               <button
                 type="button"
                 class="small"
-                disabled={i === live.length - 1}
+                aria-disabled={i === live.length - 1 ? 'true' : undefined}
+                data-why={i === live.length - 1 ? `${f?.label} is already last.` : undefined}
                 aria-label={`Move ${f?.label} down`}
                 data-api={`/api/categories/${id}/fields`}
                 data-method="PUT"

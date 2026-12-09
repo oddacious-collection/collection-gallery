@@ -17,6 +17,7 @@ import {
   canEncodeAudio,
   canEncodeVideo,
 } from 'mediabunny';
+import { block } from './why.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const caps = $<HTMLPreElement>('caps');
@@ -335,7 +336,7 @@ async function processClip(file: File): Promise<void> {
 }
 
 clip.addEventListener('change', () => {
-  run.disabled = !clip.files?.length;
+  block(run, clip.files?.length ? null : 'Choose a video file first (Video file, above).');
 });
 run.addEventListener('click', () => {
   const file = clip.files?.[0];

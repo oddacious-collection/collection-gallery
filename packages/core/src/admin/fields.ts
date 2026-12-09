@@ -672,7 +672,9 @@ export async function setItemFieldValues(
   const change = await itemFieldsChange(db, itemId, at);
   const applicable = new Map((await applicableFields(d1, itemId)).map((f) => [f.id, f]));
 
-  const issues: Array<{ path: string; message: string }> = [];
+  // The path is the field's id (the name of its box in the item editor, so
+  // the admin shows the issue under it); the label names it in words.
+  const issues: Array<{ path: string; message: string; label?: string }> = [];
   const next = new Map(Object.entries(change.values));
   for (const [fieldId, raw] of Object.entries(data)) {
     const field = applicable.get(fieldId);
@@ -682,14 +684,20 @@ export async function setItemFieldValues(
     }
     const list = (Array.isArray(raw) ? raw : [raw]).map((s) => s.trim()).filter(Boolean);
     if (!field.multiple && list.length > 1) {
-      issues.push({ path: field.label, message: 'takes one value' });
+      issues.push({ path: fieldId, label: field.label, message: 'takes one value' });
       continue;
     }
     const parsed: string[] = [];
     for (const v of list) {
       const p = parseFieldValue(field, v);
       if (p.ok) parsed.push(p.value);
-      else issues.push({ path: field.label, message: `"${v.slice(0, 40)}" ${p.message}` });
+      else {
+        issues.push({
+          path: fieldId,
+          label: field.label,
+          message: `"${v.slice(0, 40)}" ${p.message}`,
+        });
+      }
     }
     if (parsed.length > 0) next.set(fieldId, parsed);
     else next.delete(fieldId);

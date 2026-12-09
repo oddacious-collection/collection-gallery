@@ -13,6 +13,7 @@
 
 import './category-checks.ts';
 import { attachNameCasePreview } from './name-case-preview.ts';
+import { block } from './why.ts';
 
 const CSRF = { 'x-cg-request': '1', 'content-type': 'application/json' };
 
@@ -104,17 +105,21 @@ function addParentOption(
   select.insertBefore(option, after.nextSibling);
 }
 
-/** The item now has a category: drop that publish blocker, enable Publish if none remain. */
+/**
+ * The item now has a category: drop that publish blocker. Publish then acts
+ * if none remain, or says what still does (D-NEW-F-1).
+ */
 function clearCategoryBlocker(): void {
   const blocker = document.querySelector('[data-blocker="needs_category"]');
   if (!blocker) return;
   const list = blocker.parentElement;
   blocker.remove();
-  if (list && list.children.length === 0) {
-    list.remove();
-    const publish = document.querySelector<HTMLButtonElement>('button[data-publish]');
-    if (publish) publish.disabled = false;
-  }
+  const rest = Array.from(list?.children ?? []).map((li) => li.textContent?.trim() ?? '');
+  if (list && rest.length === 0) list.remove();
+  block(
+    document.querySelector<HTMLButtonElement>('button[data-publish]'),
+    rest.length ? `Can't publish yet: ${rest.join(' ')}` : null,
+  );
 }
 
 function init(form: HTMLFormElement): void {

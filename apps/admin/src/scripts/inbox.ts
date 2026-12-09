@@ -2,8 +2,10 @@
  * Photo inbox page (D-55): pick photos in order, then create a draft or add
  * them to an item. Selection lives in page memory; the last category chosen
  * is carried in the URL (?cat=) so it's ready for the next draft.
- * DOM changes use textContent only (Trusted Types).
+ * DOM changes use textContent only (Trusted Types). The bar's buttons are
+ * never silently greyed out: with nothing picked they say so (D-NEW-F-1).
  */
+import { block } from './why.ts';
 
 const CSRF = { 'x-cg-request': '1', 'content-type': 'application/json' };
 
@@ -67,7 +69,8 @@ function init(bar: HTMLElement): void {
       n === 0
         ? 'Nothing selected yet.'
         : `${n} photo${n === 1 ? '' : 's'} selected${n > 1 ? ' (number 1 becomes the cover)' : ''}.`;
-    for (const b of [open, add, remove]) if (b) b.disabled = n === 0;
+    const why = n === 0 ? 'Pick at least one photo first: tap the photos above.' : null;
+    for (const b of [open, add, remove]) block(b, why);
   };
 
   // "Create draft…" asks for the title and category in a small dialog, so the

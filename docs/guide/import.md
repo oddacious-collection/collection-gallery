@@ -20,4 +20,6 @@ While imported drafts are waiting, **Review** appears in the menu. It shows one 
 
 **Review → Hashtags** lists the hashtags from your posts. Map a hashtag to a category and/or a tag once, and the rule applies to every draft with that hashtag. Rules follow tag renames and merges (see [Tags](tags.md)).
 
+To check the rules you've set, tick **Only hashtags with a rule**: the list then shows just those. The line above the list says how many hashtags there are and how many have a rule.
+
 A draft's own hashtag buttons follow them too: a renamed or combined tag is offered under its name now, and clicking one whose tag is in the trash brings that tag back.
