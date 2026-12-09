@@ -117,7 +117,7 @@ export async function sendPhoto(
 
 /**
  * One video into an item, whole (Instagram videos are at most 60 s; anything
- * longer than the limit keeps its first 5 minutes, D-70, D-NEW-C-1); returns
+ * longer than the limit keeps its first 5 minutes, D-70, D-155); returns
  * the new media's ID.
  */
 export async function sendVideo(

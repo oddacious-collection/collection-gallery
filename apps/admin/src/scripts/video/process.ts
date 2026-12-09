@@ -4,7 +4,7 @@
  *
  *   open the file (MP4/MOV, H.264 or HEVC) → convert to the private master
  *   and the public file: H.264 + AAC MP4, ≤1080p (≤720p for a clip over
- *   2½ minutes, D-NEW-C-1), rotation baked into the
+ *   2½ minutes, D-155), rotation baked into the
  *   pixels, `moov` first, no tags and no timestamps → check each result
  *   exactly as the server will (media/mp4.ts).
  *
@@ -188,7 +188,7 @@ export async function convertVideo(
   opts: ConvertOptions = {},
 ): Promise<ConvertedVideo> {
   const length = choices.end - choices.start;
-  // Over 2½ minutes, both copies are made at 720p (D-NEW-C-1).
+  // Over 2½ minutes, both copies are made at 720p (D-155).
   const size = videoOutputSize(src.width, src.height, length);
   // The watermark (D-100): drawn on each frame of the public file only; the
   // master stays clean. One canvas is reused: Mediabunny copies each returned
