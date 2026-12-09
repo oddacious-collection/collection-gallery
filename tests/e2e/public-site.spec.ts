@@ -214,6 +214,43 @@ test.describe('photos (MED-10)', () => {
     }
   });
 
+  test('a photo without alt text is described by its item title alone (owner, 2026-12-08)', async ({
+    page,
+  }) => {
+    const title = 'Seymchan pallasite slice'; // seeded photos with no alt text
+    const ogAlt = () => page.locator('meta[property="og:image:alt"]').getAttribute('content');
+
+    await page.goto(`${PUBLIC}/item/seymchan-pallasite-slice`);
+    const carousel = page.locator('.carousel img');
+    expect(await carousel.count()).toBe(2);
+    for (const alt of await carousel.evaluateAll((els) => els.map((e) => e.getAttribute('alt'))))
+      expect(alt).toBe(title);
+    expect(await ogAlt()).toBe(title);
+
+    await page.goto(`${PUBLIC}/item/seymchan-pallasite-slice/photo/2`);
+    await expect(page.locator('.viewer img')).toHaveAttribute('alt', title);
+
+    // Owner-written text wins (the video); the photo beside it gets the title.
+    await page.goto(`${PUBLIC}/item/gibeon-iron-meteorite`);
+    await expect(page.locator('[data-label]')).toHaveAttribute(
+      'data-label',
+      'Gibeon slice turning in the light',
+    );
+    const alts = await page
+      .locator('.carousel img')
+      .evaluateAll((els) => els.map((e) => e.getAttribute('alt')));
+    expect(alts.sort()).toEqual(['Gibeon iron meteorite', 'Gibeon slice turning in the light']);
+
+    // The slideshow and a category's link preview: never an empty description.
+    await page.goto(`${PUBLIC}/slideshow`);
+    for (const alt of await page
+      .locator('[data-slide] img')
+      .evaluateAll((els) => els.map((e) => e.getAttribute('alt'))))
+      expect(alt?.trim()).toBeTruthy();
+    await page.goto(`${PUBLIC}/category/meteorites`);
+    expect((await ogAlt())?.trim()).toBeTruthy();
+  });
+
   test('a photo waiting in the inbox is never public (D-55)', async ({ request }) => {
     const { variants, original } = manifest.inbox;
     expect(variants.length).toBeGreaterThan(0);

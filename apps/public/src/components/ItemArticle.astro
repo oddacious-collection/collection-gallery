@@ -11,6 +11,7 @@
  */
 import { renderMarkdown, type ListContext, type PublicItemDetail } from '@cg/core/public';
 import { differentHref, itemHref } from '../lib/context.ts';
+import { photoAlt } from '../lib/images.ts';
 import { formatDate, siteInfo } from '../lib/site.ts';
 import Photo from './Photo.astro';
 import VideoSlide from './VideoSlide.astro';
@@ -28,6 +29,8 @@ const { owner, contactOpen } = await siteInfo();
 const creditYear = (item.postedAt ?? new Date().toISOString()).slice(0, 4);
 const Heading = headingLevel === 1 ? 'h1' : 'h2';
 const headingId = `t-${item.slug}`;
+// A photo without alt text is described by the item's title (photoAlt).
+const media = item.media.map((m) => ({ ...m, alt: photoAlt(m, item.title) }));
 const many = item.media.length > 1;
 const hasVideo = item.media.some((m) => m.video !== null);
 const kindOf = (m: (typeof item.media)[number]) => (m.video ? 'Video' : 'Photo');
@@ -65,7 +68,7 @@ const linkText = (url: string) => {
         aria-label={`${hasVideo ? 'Photos and videos' : 'Photos'} of ${item.title}`}
         tabindex="0"
       >
-        {item.media.map((img, i) => (
+        {media.map((img, i) => (
           <li
             class="slide"
             aria-label={many ? `${kindOf(img)} ${i + 1} of ${item.media.length}` : undefined}

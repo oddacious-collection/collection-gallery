@@ -50,6 +50,18 @@ export interface HeaderOptions {
 /** Turnstile's only origin (CON-07). */
 export const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
 
+/**
+ * Cloudflare Web Analytics' beacon (owner, 2026-12-08; D-NEW-G-1, amends
+ * INV-3 and D-16). Cloudflare's edge adds a `<script type="module"
+ * src="https://static.cloudflareinsights.com/beacon.min.js/v…" integrity=…
+ * crossorigin="anonymous">` to every public HTML page; it sends its counts to
+ * the page's own `/cdn-cgi/rum` (already `connect-src 'self'`). Only this
+ * origin joins `script-src`, on public pages only: never the admin, and not
+ * the media host, which serves no pages. The beacon reads and writes no
+ * cookies or browser storage (checked in its code, 2026-12-09).
+ */
+export const WEB_ANALYTICS_ORIGIN = 'https://static.cloudflareinsights.com';
+
 export const HSTS_VALUE = 'max-age=63072000; includeSubDomains';
 
 /** Features neither host uses. Only widely recognised feature names are listed. */
@@ -91,6 +103,12 @@ export function contentSecurityPolicy(opts: HeaderOptions): string {
   // Photos and videos may come from the media host (public pages only).
   const media = (directive: string) =>
     opts.mediaOrigin && opts.host === 'public' ? `${directive} ${opts.mediaOrigin}` : directive;
+  // Public pages: the Web Analytics beacon (D-NEW-G-1); /contact adds Turnstile.
+  const publicScripts = [
+    "'self'",
+    ...(opts.turnstile ? [TURNSTILE_ORIGIN] : []),
+    ...(opts.corsOrigin ? [] : [WEB_ANALYTICS_ORIGIN]),
+  ];
   const directives: string[] = [
     "default-src 'none'",
     // Admin compiles the WebP encoder (WebAssembly) in the browser (D-44).
@@ -98,9 +116,7 @@ export function contentSecurityPolicy(opts: HeaderOptions): string {
     // eval and inline scripts stay blocked. Public never gets it.
     opts.host === 'admin'
       ? "script-src 'self' 'wasm-unsafe-eval'"
-      : opts.turnstile
-        ? `script-src 'self' ${TURNSTILE_ORIGIN}`
-        : "script-src 'self'",
+      : `script-src ${publicScripts.join(' ')}`,
     "style-src 'self'",
     media("img-src 'self'"),
     "font-src 'self'",

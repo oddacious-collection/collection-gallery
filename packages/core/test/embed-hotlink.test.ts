@@ -68,7 +68,9 @@ describe('Turnstile only on the contact page (CON-07)', () => {
       environment: 'production',
       turnstile: true,
     });
-    expect(contact).toContain("script-src 'self' https://challenges.cloudflare.com");
+    expect(contact).toContain(
+      "script-src 'self' https://challenges.cloudflare.com https://static.cloudflareinsights.com;",
+    );
     expect(contact).toContain('frame-src https://challenges.cloudflare.com');
     expect(contact).toContain("frame-ancestors 'none'");
     const normal = contentSecurityPolicy({ host: 'public', environment: 'production' });

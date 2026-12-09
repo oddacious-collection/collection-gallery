@@ -8,6 +8,7 @@ import { env } from 'cloudflare:workers';
 import { getPublicItemDetail } from '@cg/core/public';
 import EmbedLayout from '../../../layouts/EmbedLayout.astro';
 import Photo from '../../../components/Photo.astro';
+import { photoAlt } from '../../../lib/images.ts';
 import { absolute, siteInfo } from '../../../lib/site.ts';
 
 const item = await getPublicItemDetail(env.DB, String(Astro.params['slug']));
@@ -23,7 +24,11 @@ Astro.response.headers.set('Cache-Control', 'no-store');
   <figure class="embed-item">
     {first && (
       <a href={href} target="_blank" rel="noopener">
-        <Photo image={first} sizes="(min-width: 40rem) 40rem, 100vw" eager />
+        <Photo
+          image={{ ...first, alt: photoAlt(first, item.title) }}
+          sizes="(min-width: 40rem) 40rem, 100vw"
+          eager
+        />
       </a>
     )}
     <figcaption>

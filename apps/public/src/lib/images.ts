@@ -33,6 +33,17 @@ export function sourceFor(img: PublicImage, width: number): string {
   return s ? mediaUrl(s.key) : '';
 }
 
+/**
+ * A photo's text for screen readers and link previews: the owner's alt text,
+ * or the item's public title when that is blank (owner, 2026-12-08; no photo
+ * numbers, which the carousel announces separately). `||`, not `??`: an empty
+ * string must fall back too. Owner-written text always wins. The core already
+ * fills blanks in the same way (catalog.ts); this keeps pages right on their own.
+ */
+export function photoAlt(img: Pick<PublicImage, 'alt'>, title: string): string {
+  return img.alt.trim() || title;
+}
+
 export function largest(img: PublicImage) {
   return img.sources[img.sources.length - 1] ?? null;
 }
