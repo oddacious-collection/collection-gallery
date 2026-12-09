@@ -70,7 +70,7 @@ describe('bulk actions', () => {
     expect(res[1]).toEqual({ id: draft.id, ok: true }); // didn't have it: nothing to do
   });
 
-  it('tags: add and remove by name (any case); a trashed tag is refused per item', async () => {
+  it('tags: add and remove by name (any case); a trashed tag is restored', async () => {
     const a = await createItem(env.DB, { title: 'Tag A' }, ACTOR);
     const b = await createItem(env.DB, { title: 'Tag B' }, ACTOR);
     const tag = uniq('Bulktag');
@@ -92,8 +92,17 @@ describe('bulk actions', () => {
     const gone = uniq('Bulkgone');
     await setItemTags(env.DB, a.id, [gone], ACTOR);
     await trashTag(env.DB, (await listTags(env.DB)).find((t) => t.name === gone)?.id ?? '', ACTOR);
+    // Its name brings it back (2026-12-08, amending D-84), on item A too.
     const res = await bulkItems(env.DB, { ids: [b.id], action: 'add-tag', tagName: gone }, ACTOR);
-    expect(res).toEqual([{ id: b.id, ok: false, reasons: ['tag_in_trash'] }]);
+    expect(res).toEqual([
+      {
+        id: b.id,
+        ok: true,
+        note: `Restored “${gone}” from the trash (it's back on 1 other item too).`,
+      },
+    ]);
+    expect((await getItem(env.DB, b.id)).tagNames).toEqual([gone]);
+    expect((await getItem(env.DB, a.id)).tagNames).toEqual([gone]);
     // An invalid tag name is refused for the whole request.
     expect(BulkAction.safeParse({ ids: [a.id], action: 'add-tag', tagName: '💎' }).success).toBe(
       false,

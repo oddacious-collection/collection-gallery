@@ -58,7 +58,23 @@ const NAMES = `
   <input id="new-top" name="name" type="text" data-name-case />
 </form>`;
 
-async function harness(p: Page, marker: string, body: string): Promise<void> {
+/** The item editor's Tags card, saved through scripts/api.ts. */
+const TAGS = `
+<form data-api="/api/items/I1/tags" data-method="PUT" data-label="Tags">
+  <label for="tags">Tags, separated by commas</label>
+  <input id="tags" name="tags" type="text" data-type="list" value="" />
+  <p data-api-message role="status"></p>
+  <button type="submit">Save tags</button>
+</form>`;
+
+type Reply = { status: number; json: unknown };
+
+async function harness(
+  p: Page,
+  marker: string,
+  body: string,
+  answer: (method: string, path: string, json: unknown) => Reply | undefined = () => undefined,
+): Promise<void> {
   const headers = securityHeaders({ host: 'admin', environment: 'local' });
   const script = builtScript(marker);
   await p.route(`${ORIGIN}/**`, async (route: Route) => {
@@ -75,6 +91,15 @@ async function harness(p: Page, marker: string, body: string): Promise<void> {
         status: 200,
         headers: { ...headers, 'content-type': 'text/javascript' },
         body: readFileSync(path.join(ASSETS, path.basename(url.pathname))),
+      });
+    }
+    const req = route.request();
+    const r = answer(req.method(), url.pathname, req.postDataJSON() as unknown);
+    if (r) {
+      return route.fulfill({
+        status: r.status,
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify(r.json),
       });
     }
     return route.fulfill({ status: 404, body: '' });
@@ -141,4 +166,25 @@ test('a category name box shows the capitals rule before saving', async ({ page:
   await expect(preview).toBeHidden();
   await name.fill('Rocks of the Moon');
   await expect(preview).toBeHidden();
+});
+
+test('saving a tag that was in the trash shows the note instead of reloading', async ({
+  page: p,
+}) => {
+  const note = 'Restored “Iron” from the trash (it’s back on 3 other items too).';
+  const sent: unknown[] = [];
+  await harness(p, "Another section couldn't be saved", TAGS, (method, path, json) => {
+    if (method !== 'PUT' || path !== '/api/items/I1/tags') return undefined;
+    sent.push(json);
+    return { status: 200, json: { ok: true, note } };
+  });
+  await p.evaluate(() => {
+    (window as unknown as { stayed: boolean }).stayed = true;
+  });
+  await p.getByLabel('Tags, separated by commas').fill('iron');
+  await p.getByRole('button', { name: 'Save tags' }).click();
+  await expect(p.getByRole('status')).toHaveText(`Saved. ${note}`);
+  expect(sent).toEqual([{ tags: ['iron'] }]);
+  // Still the same page: not reloaded away.
+  expect(await p.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)).toBe(true);
 });

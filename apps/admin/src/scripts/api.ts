@@ -166,6 +166,11 @@ function fill(template: string, data: Record<string, unknown>): string {
   );
 }
 
+/** "Saved.", plus the server's note if it sent one. */
+function savedText(data: Record<string, unknown>): string {
+  return typeof data['note'] === 'string' ? `Saved. ${data['note']}` : 'Saved.';
+}
+
 async function request(
   url: string,
   method: string,
@@ -232,7 +237,7 @@ async function saveForm(form: HTMLFormElement): Promise<boolean> {
       return false;
     }
     delete form.dataset['dirty'];
-    showMessage(form, 'Saved.', true);
+    showMessage(form, savedText(r.data), true);
     return true;
   } catch {
     showMessage(form, 'Network error. Nothing was changed; try again.', false);
@@ -314,7 +319,11 @@ async function send(
     // A saved form has no unsaved changes any more.
     if (el instanceof HTMLFormElement) delete el.dataset['dirty'];
     updateSaveBar();
-    if (then.startsWith('redirect:')) {
+    // A note from the server (a tag restored from the trash): show it and
+    // stay, rather than reload it away. The next reload shows the change.
+    if (typeof res.data['note'] === 'string') {
+      showMessage(scope, savedText(res.data), true);
+    } else if (then.startsWith('redirect:')) {
       leavingAfterSave = true;
       window.location.assign(fill(then.slice('redirect:'.length), res.data));
     } else if (then === 'reload') {

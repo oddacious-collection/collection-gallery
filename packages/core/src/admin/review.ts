@@ -24,6 +24,7 @@ import { audit, run } from './db-util.ts';
 import { DomainError } from './domain-error.ts';
 import {
   getItem,
+  restoredNote,
   setItemCategories,
   setItemStatus,
   setItemTags,
@@ -180,7 +181,7 @@ export async function saveReview(
   input: ReviewSaveInput,
   actor: string,
   now: Date = new Date(),
-): Promise<{ published: boolean; reasons?: string[] }> {
+): Promise<{ published: boolean; reasons?: string[]; note?: string }> {
   const data = ReviewSave.parse(input);
   if (!ULID_PATTERN.test(id)) throw new DomainError('not_found');
   const item = await getItem(d1, id);
@@ -195,20 +196,26 @@ export async function saveReview(
   }
   await updateItem(d1, id, { title: data.title, description: data.description }, actor, now);
   await setItemCategories(d1, id, data.categoryIds, actor, now);
-  await setItemTags(d1, id, data.tags, actor, now);
+  // A tag in the trash named here is restored (2026-12-08); `note` says so.
+  const note = restoredNote((await setItemTags(d1, id, data.tags, actor, now)).restored);
+  const noted = note ? { note } : {};
   if (data.then === 'publish') {
     try {
       await setItemStatus(d1, id, 'public', actor, now);
     } catch (err) {
       if (err instanceof DomainError && err.code === 'cannot_publish') {
         const reasons = err.details['reasons'];
-        return { published: false, reasons: Array.isArray(reasons) ? (reasons as string[]) : [] };
+        return {
+          published: false,
+          reasons: Array.isArray(reasons) ? (reasons as string[]) : [],
+          ...noted,
+        };
       }
       throw err;
     }
   }
   await markReviewed(d1, id, actor, at);
-  return { published: data.then === 'publish' };
+  return { published: data.then === 'publish', ...noted };
 }
 
 // ------------------------------------------------------------------ hashtag rules
@@ -443,6 +450,8 @@ export interface BulkResult {
   ok: boolean;
   /** Why it didn't work (publish rules, not found). */
   reasons?: string[];
+  /** Done, and a tag came back from the trash ("Restored …"). */
+  note?: string;
 }
 
 const sameTag = (a: string, b: string) => slugify(a, '') === slugify(b, '');
@@ -500,7 +509,12 @@ export async function bulkItems(
           const item = await getItem(d1, id);
           const has = item.tagNames.some((t) => sameTag(t, tagName));
           if (data.action === 'add-tag' && !has) {
-            await setItemTags(d1, id, [...item.tagNames, tagName], actor, now);
+            const { restored } = await setItemTags(d1, id, [...item.tagNames, tagName], actor, now);
+            const note = restoredNote(restored);
+            if (note) {
+              results.push({ id, ok: true, note });
+              continue;
+            }
           } else if (data.action === 'remove-tag' && has) {
             const rest = item.tagNames.filter((t) => !sameTag(t, tagName));
             await setItemTags(d1, id, rest, actor, now);

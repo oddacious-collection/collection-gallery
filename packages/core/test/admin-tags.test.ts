@@ -158,10 +158,10 @@ describe('the tag trash', () => {
     const row = (await exportSheet(env.DB)).find((r) => r.id === item.id);
     expect(row?.tags).toEqual([keep]);
 
-    // Editing the item's tags keeps the trashed link; using its name is refused.
+    // Editing the item's tags keeps the trashed link. (Using its name restores
+    // it: 2026-12-08, amending D-84; see admin-name-case.test.ts.)
     await setItemTags(env.DB, item.id, [keep, uniq('Qznew')], ACTOR);
     expect(await count('item_tags', 'item_id = ? AND tag_id = ?', item.id, id)).toBe(1);
-    await rejectsWith(setItemTags(env.DB, item.id, [t], ACTOR), 'conflict', 'tag_in_trash');
 
     await restoreTag(env.DB, id, ACTOR);
     expect((await getItem(env.DB, item.id)).tagNames).toContain(t);

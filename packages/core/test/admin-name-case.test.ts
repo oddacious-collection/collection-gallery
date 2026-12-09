@@ -1,13 +1,15 @@
 /**
- * Train 1 lane A: the capitals rule where categories and tags are named, and
- * drafts' hashtag offers (D-42) following renames, combines and the trash (D-84).
+ * Train 1 lane A: the capitals rule where categories and tags are named,
+ * drafts' hashtag offers (D-42) following renames and combines (D-84), and
+ * using a trashed tag's name restoring it (owner, 2026-12-08, amending D-84).
  */
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { createCategory, updateCategory } from '../src/admin/categories.ts';
-import { createItem, getItem, setItemTags } from '../src/admin/items.ts';
+import { createItem, getItem, restoredNote, setItemTags } from '../src/admin/items.ts';
 import { processSheetRows } from '../src/admin/sheet.ts';
 import { listTags, renameOrCombineTag, renameTag, trashTag } from '../src/admin/tags.ts';
+import { sortTagNames } from '../src/tag-order.ts';
 import { ACTOR } from './db-helpers.ts';
 
 let n = 0;
@@ -111,23 +113,71 @@ describe("drafts' hashtag offers follow the tag manager", () => {
     expect(row?.action).toBe('unchanged');
   });
 
-  it('a tag in the trash is not offered, directly or through a redirect', async () => {
+  it('a tag in the trash is offered (directly or through a redirect), and adding it restores it', async () => {
     const gone = word('gone');
     const moved = word('moved');
     const keep = word('keep');
     const holder = await createItem(env.DB, { title: 'Holder' }, ACTOR);
     await setItemTags(env.DB, holder.id, [gone, moved], ACTOR);
-    const movedTag = await tagNamed(`${cap(moved)}`);
+    const goneTag = await tagNamed(cap(gone));
+    const movedTag = await tagNamed(cap(moved));
     await renameTag(env.DB, movedTag.id, `${moved} renamed`, ACTOR);
-    await trashTag(env.DB, (await tagNamed(`${cap(gone)}`)).id, ACTOR);
+    await trashTag(env.DB, goneTag.id, ACTOR);
     await trashTag(env.DB, movedTag.id, ACTOR);
+    expect((await getItem(env.DB, holder.id)).tagNames).toEqual([]);
 
     const draft = await createItem(
       env.DB,
       { title: 'Draft trash', suggestedTags: [gone, moved, keep] },
       ACTOR,
     );
-    expect(await offersOf(draft.id)).toEqual([`${cap(keep)}`]);
+    // The old redirected name is offered as the tag's current name.
+    const offers = await offersOf(draft.id);
+    expect(offers).toEqual([cap(gone), `${cap(moved)} Renamed`, cap(keep)]);
+
+    // Clicking the offers (as the editor does): both come back from the
+    // trash, with their old links (the holder has them again), and are added.
+    const { restored } = await setItemTags(env.DB, draft.id, offers ?? [], ACTOR);
+    expect(restored).toEqual([
+      { name: cap(gone), others: 1 },
+      { name: `${cap(moved)} Renamed`, others: 1 },
+    ]);
+    expect(restoredNote(restored)).toBe(
+      `Restored “${cap(gone)}” from the trash (it's back on 1 other item too). Restored “${cap(moved)} Renamed” from the trash (it's back on 1 other item too).`,
+    );
+    expect((await getItem(env.DB, draft.id)).tagNames).toEqual(
+      sortTagNames([cap(gone), `${cap(moved)} Renamed`, cap(keep)]),
+    );
+    expect((await getItem(env.DB, holder.id)).tagNames).toEqual(
+      sortTagNames([cap(gone), `${cap(moved)} Renamed`]),
+    );
+    const live = await listTags(env.DB);
+    for (const t of [goneTag, movedTag]) {
+      expect(live.find((x) => x.id === t.id)?.deletedAt).toBeNull();
+    }
+    // The renamed tag's old address still leads to it.
+    expect(await offersOf(draft.id)).toEqual(offers);
+  });
+
+  it('typing a trashed tag’s name restores it; nothing else is restored', async () => {
+    const back = word('back');
+    const stays = word('stays');
+    const holder = await createItem(env.DB, { title: 'Typed holder' }, ACTOR);
+    await setItemTags(env.DB, holder.id, [back, stays], ACTOR);
+    const backTag = await tagNamed(cap(back));
+    const staysTag = await tagNamed(cap(stays));
+    await trashTag(env.DB, backTag.id, ACTOR);
+    await trashTag(env.DB, staysTag.id, ACTOR);
+
+    const { restored } = await setItemTags(env.DB, holder.id, [back.toUpperCase()], ACTOR);
+    expect(restored).toEqual([{ name: cap(back), others: 0 }]);
+    expect(restoredNote(restored)).toBe(`Restored “${cap(back)}” from the trash.`);
+    expect((await getItem(env.DB, holder.id)).tagNames).toEqual([cap(back)]);
+    // The other trashed tag keeps its link, still in the trash.
+    expect((await listTags(env.DB)).find((t) => t.id === staysTag.id)?.deletedAt).not.toBeNull();
+    const { restored: again } = await setItemTags(env.DB, holder.id, [cap(back)], ACTOR);
+    expect(again).toEqual([]);
+    expect(restoredNote(again)).toBeUndefined();
   });
 
   it('an existing tag is offered by its spelling, and repeats are shown once', async () => {

@@ -14,7 +14,7 @@ Tag names are words in Latin-alphabet languages: letters (accents are fine), dig
 
 If the item's categories suggest tags, they appear as one-click buttons under the box; see below. Imported Instagram drafts also show their old hashtags as one-click suggestions. See [Instagram import and review](import.md).
 
-Those hashtag suggestions follow the Tags page: a hashtag whose tag you renamed or combined is offered under the tag's name now (so **#stonetools** is offered as **Stone Tools** after you rename it), and a hashtag whose tag is in the trash isn't offered. Typing an old name yourself still makes a new tag with that name.
+Those hashtag suggestions follow the Tags page: a hashtag whose tag you renamed or combined is offered under the tag's name now (so **#stonetools** is offered as **Stone Tools** after you rename it). A hashtag whose tag is in the trash is offered too: clicking it brings the tag back (see below). Typing an old name yourself still makes a new tag with that name.
 
 ## Suggested tags for a category
 
@@ -51,4 +51,4 @@ Your hashtag rules follow renames and combines automatically.
 - A tag marked **Unused** isn't on any item (not even one in the trash). **Remove** deletes it at once; its name is free to use again.
 - Any other tag: **Delete** moves it to the trash for 30 days. It disappears from every item and from the public site. **Restore** puts it back on all its items. After 30 days it's gone for good.
 
-While a tag is in the trash, you can't use its name on an item: restore it first.
+Using a trashed tag's name on an item (typing it, clicking a suggestion, or **Add tag** on the Items list) brings the tag back from the trash, the same as **Restore**: it returns to all its old items too. A note after saving says so, for example _Restored "Iron" from the trash (it's back on 3 other items too)._ To start afresh with that name instead, first **Delete permanently** the old tag in the trash; the name is then free for a new tag.
