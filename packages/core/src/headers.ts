@@ -191,6 +191,9 @@ export function withSecurityHeaders(response: Response, opts: HeaderOptions): Re
   return out;
 }
 
+/** The site icon's files, served as static assets on both hosts (2026-12-08). */
+export const SITE_ICONS = ['/favicon.ico', '/apple-touch-icon.png'] as const;
+
 /**
  * Contents of a Workers Static Assets `_headers` file carrying the same
  * headers, for files served without invoking the Worker.
@@ -202,5 +205,10 @@ export function staticHeadersFile(opts: HeaderOptions): string {
   }
   // Astro's hashed build assets never change (content-addressed file names).
   lines.push('', '/_astro/*', '  Cache-Control: public, max-age=31536000, immutable');
+  // The site icon keeps its address, so a day, not forever: a new icon
+  // reaches everyone within a day (2026-12-08).
+  for (const icon of SITE_ICONS) {
+    lines.push('', icon, '  Cache-Control: public, max-age=86400');
+  }
   return `${lines.join('\n')}\n`;
 }

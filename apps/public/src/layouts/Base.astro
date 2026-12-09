@@ -61,6 +61,8 @@ const robots = noindex || variant ? 'noindex, follow' : null;
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     {mediaOrigin() && <link rel="preconnect" href={mediaOrigin()} />}
     <title>{fullTitle}</title>
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="description" content={description} />
     {canonicalUrl && <link rel="canonical" href={canonicalUrl} />}
     <meta property="og:site_name" content={site.name} />

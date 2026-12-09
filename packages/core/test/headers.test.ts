@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   HSTS_VALUE,
+  SITE_ICONS,
   contentSecurityPolicy,
   securityHeaders,
   staticHeadersFile,
@@ -172,5 +173,14 @@ describe('static _headers file', () => {
     )) {
       expect(lines).toContain(`  ${name}: ${value}`);
     }
+  });
+
+  it('caches the site icon for a day, not forever (its address never changes)', () => {
+    const file = staticHeadersFile({ host: 'public', environment: 'production' });
+    for (const icon of SITE_ICONS) {
+      expect(file).toContain(`\n${icon}\n  Cache-Control: public, max-age=86400\n`);
+    }
+    // Only the hashed build files are immutable.
+    expect(file.match(/immutable/g)).toHaveLength(1);
   });
 });
