@@ -30,7 +30,8 @@ const entry = async (name: string): Promise<TagGuideEntry | undefined> =>
   (await listTagGuide(env.DB)).find((e) => e.name.toLowerCase() === name.toLowerCase());
 
 const tagId = async (name: string) => {
-  const t = (await listTags(env.DB)).find((x) => x.name === name);
+  // Any case: a new tag gets the capitals rule (D-NEW-A-1).
+  const t = (await listTags(env.DB)).find((x) => x.name.toLowerCase() === name.toLowerCase());
   if (!t) throw new Error(`no tag ${name}`);
   return t.id;
 };
@@ -138,10 +139,11 @@ describe('the tag guide', () => {
   });
 
   it('follows a capitals-only rename', async () => {
-    const from = uniq('tg weird ');
+    // New tags already start with capitals (D-NEW-A-1), so add more of them.
+    const from = uniq('Tg Weird ');
     const id = await tagged(from);
     await setTagGuideEntry(env.DB, { name: from, group: 'flavour', meaning: 'odd' }, ACTOR);
-    const to = from.replace('tg weird', 'Tg Weird');
+    const to = from.toUpperCase();
     await renameOrCombineTag(env.DB, id, to, ACTOR);
     expect(await entry(to)).toMatchObject({ name: to, meaning: 'odd' });
   });
