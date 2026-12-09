@@ -65,12 +65,12 @@ Make sure the alerts reach you: on GitHub, your profile picture → **Settings �
 
 This puts Cloudflare's sign-in page in front of the public site and the media host, so only you can get in. Visitors see a sign-in page instead of the gallery. The admin is unaffected (it has its own Access application). Pages the Worker had cached stop being served at once, because Access answers before the Worker runs.
 
-- **Before launch:** nothing to do; `cg-prelaunch` already covers the public hosts.
-- **After launch** (when `cg-prelaunch` has been deleted), about 5 minutes in the Cloudflare dashboard, from a computer or a phone:
+- About 5 minutes in the Cloudflare dashboard, from a computer or a phone:
   1. Zero Trust → **Access controls → Applications** (older menus: Access → Applications) → **Add an application** → **Self-hosted**.
   2. Name it `cg-closed`. Application domains: `oddacioustreasures.com`, `www.oddacioustreasures.com`, `media.oddacioustreasures.com`. Session duration **24 hours**.
   3. Login methods: **GitHub** and **Google** only; Instant Auth off.
   4. Policies: remove any default policy; add the reusable **`owner-only`** policy.
   5. **Advanced settings → Cookie settings:** HTTP Only on, SameSite **Lax**. **Save**.
   6. Check in a private window that each of the three addresses shows Cloudflare's sign-in page.
+- **While it's closed, CI's production checks fail, and that's expected:** the smoke test, the leak crawl (after a deploy and the weekly one) and Lighthouse all expect the public site to answer anyone (D-141). There's nothing to switch in GitHub; they pass again once the site reopens.
 - **Reopening:** once the fix is deployed (and the leak suite has passed, INV-1), delete `cg-closed` (Applications → `cg-closed` → **Delete**), then check in a private window that the gallery loads again.

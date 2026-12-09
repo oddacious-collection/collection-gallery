@@ -102,10 +102,9 @@ can only be tried for real once the site is public (B5).
 
 ### B2. Open the site: delete `cg-prelaunch` (you, 2 minutes)
 
-1. GitHub → the repository → **Settings → Secrets and variables → Actions →
-   Variables**: set `PRODUCTION_LAUNCHED` to `true` (create it if missing).
-   From now on CI's production checks expect the public hosts to answer
-   anyone, and the admin to still refuse.
+1. _(Done on launch day, 2026-12-09, and retired since: D-141 removed the
+   `PRODUCTION_LAUNCHED` switch. CI's production checks now always expect
+   the public hosts to answer anyone, and the admin to still refuse.)_
 2. Cloudflare → Zero Trust → **Access controls → Applications** →
    `cg-prelaunch` → **Delete**. Not `cg-admin`.
 3. In a private window: `https://oddacioustreasures.com` shows the gallery;
@@ -113,13 +112,14 @@ can only be tried for real once the site is public (B5).
 
 **Undo (close it again):** "Closing the public site in an emergency" in
 [`security-scans.md`](security-scans.md): a new Access application over the
-apex, `www` and `media` (5 minutes), then set `PRODUCTION_LAUNCHED` back to
-`false`.
+apex, `www` and `media` (5 minutes). While it's closed, CI's production
+checks (smoke test, leak crawl, Lighthouse) fail, which is expected, until it
+reopens.
 
 ### B3. Checks from outside (Claude, 10 minutes)
 
 ```powershell
-$env:PRODUCTION_LAUNCHED = 'true'; npm.cmd run smoke:production
+npm.cmd run smoke:production
 ```
 
 Every host anonymously: pages, headers on the apex, `www`, `media` and a
@@ -178,6 +178,13 @@ Cloudflare → the domain → **Security → Settings** (or **AI Crawl Control**
 **Agent: Allow** (never Block, D-97). **Check:** Claude reads
 `https://oddacioustreasures.com/robots.txt` from outside: Cloudflare's lines
 are added and ours (with its sitemap line) is still there. **Undo:** set the policies back; robots.txt follows within minutes.
+
+The policies only show up once **Bot Preference Sync** is on (Security →
+Settings → Bot traffic → AI Crawler and Agent access policies; found on
+launch day). Leave it on (owner, 2026-12-09). It also makes Cloudflare answer
+`/robots.txt` on the **admin** host with its own managed file, before Access.
+That file holds no site data, and the smoke tests accept it there and nothing
+else: every other admin address must still be refused (D-142).
 
 ### B9. Search engines and Safe Browsing (O-07; you, 20 minutes)
 

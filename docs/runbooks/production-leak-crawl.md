@@ -3,15 +3,21 @@
 `npm run leak:production` is the last check of INV-1 ("private never leaks"),
 done on the real site with the real collection.
 
-## When it runs (D-136)
+## When it runs (D-136, D-140)
 
 - **After a production deploy that changes what the public site reads or
   shows.** CI's `deploy-production` job compares the deploy with the last
   commit deployed to production. If anything changed under `apps/public/`,
   `packages/core/` (except its admin and mail code), `tests/leak/` or
   `scripts/leak-`, the crawl runs right after the smoke test. If not, it is
-  skipped. The step "Does this deploy touch the public site?" says which, in
-  one line. If no earlier production deploy can be found, it runs.
+  skipped. **Images and fonts alone don't count (D-140):** if every such file
+  is an `.ico`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.avif`, `.gif`, `.woff` or
+  `.woff2` under `apps/public/public/` (a new site icon, say), it is skipped.
+  One template, `_headers`, script, style or SVG among them and it runs. The
+  step "Does this deploy touch the public site?" says which, in one line. If
+  no earlier production deploy can be found, or the comparison fails, it
+  runs. Staging's crawl follows the same rule (the same script,
+  `.github/scripts/public-scope.sh`).
 - **Every Monday at 08:13 UTC**, from the workflow `Production leak crawl`
   (`.github/workflows/leak-production.yml`). This covers the deploys that
   skipped it and your own edits in production (publishing a draft, renaming
@@ -36,8 +42,8 @@ Production never holds the leak suite's test rows (D-56), so it can't look for
 planted markers. Instead it:
 
 1. **Checks it can see the site.** The home page must be the site's own (not
-   Access's sign-in page); before launch it gets through `cg-prelaunch` with
-   the `ci-production` service token. Then a **self-check**: it pretends the
+   Access's sign-in page), fetched anonymously like any visitor. Then a
+   **self-check**: it pretends the
    home page's title is private and the home page should be hidden, and both
    must be reported, or the crawler is broken.
 2. **Reads production's own private facts from D1, read-only.** About 50
@@ -104,9 +110,7 @@ collection in.
 
 ## When it fails
 
-A failure after launch means private data **may be visible to anyone right
-now**. Before launch (`cg-prelaunch` still in place) only you and the service
-token can see the site, so there is time to fix forward.
+A failure means private data **may be visible to anyone right now**.
 
 1. **Read the failure lines** in the job log. Each names where (a page or a
    label) and what (a label such as `item note #2`), or which address didn't
@@ -121,8 +125,6 @@ token can see the site, so there is time to fix forward.
      the crawl on your own computer, never in CI:
 
      ```powershell
-     $env:CF_ACCESS_CLIENT_ID = Read-Host 'ci-production Client ID'
-     $env:CF_ACCESS_CLIENT_SECRET = Read-Host 'ci-production Client Secret'
      $env:CLOUDFLARE_ACCOUNT_ID = Read-Host 'Cloudflare account ID'
      npm.cmd run leak:production -- --explain
      ```
@@ -132,11 +134,12 @@ token can see the site, so there is time to fix forward.
      Claude (a coincidence can be skipped by adding its kind to the
      "public text" rules, never by printing it in the repository).
 
-3. **If it is a real leak after launch, contain it first:**
-   - **Fastest (2 minutes): put the public hosts back behind Access.**
-     Zero Trust → Access controls → Applications → add back an application
-     like `cg-prelaunch` over the apex, `www` and media hostnames (see
-     `production-setup.md`, part D). Everyone but you is then turned away.
+3. **If it is a real leak, contain it first:**
+   - **Fastest (5 minutes): put the public hosts behind Access.** Follow
+     "Closing the public site in an emergency" in
+     [`security-scans.md`](security-scans.md). Everyone but you is then
+     turned away. While it's closed, CI's production checks fail; that's
+     expected until it reopens (D-141).
    - **Or roll the public Worker back** to the version before the deploy:
      `npx.cmd wrangler rollback --config apps/public/wrangler.jsonc --env production`
      (check `npx.cmd wrangler rollback --help` first; it asks which version).
@@ -156,9 +159,7 @@ paused or stops running, Monday's schedule heartbeat fails and emails you.
 `main`. Under 10 minutes expected (D-138); no approval needed.
 
 **On your computer** (for `--explain`, or while GitHub is down):
-`npm run leak:production` needs `CF_ACCESS_CLIENT_ID` and
-`CF_ACCESS_CLIENT_SECRET` (a service token allowed through `cg-prelaunch`;
-not needed once `PRODUCTION_LAUNCHED=true`) and `CLOUDFLARE_ACCOUNT_ID`; in
+`npm run leak:production` needs `CLOUDFLARE_ACCOUNT_ID`; in
 CI also `CLOUDFLARE_API_TOKEN` (locally your `wrangler login` is used). The
 origins come from `apps/public/wrangler.jsonc`. The commands are under "When
 it fails", step 2.
@@ -178,32 +179,23 @@ only **read** the database, like `production-backups` (D-126 (7)).
 
    Copy the token when it is shown (it is shown once).
 
-2. **Its own Access service token** (before launch only; the one CI's
-   deploys use can't be copied, Cloudflare showed its secret only once).
-   Zero Trust → Access controls → Service credentials → Service tokens →
-   Create: name `ci-production-crawl`, duration one year. Copy the Client ID
-   and Client Secret. Then Access controls → Applications → `cg-prelaunch` →
-   its Service Auth policy → add `ci-production-crawl` next to
-   `ci-production`. Not `cg-admin`.
-3. **GitHub → the repository → Settings → Environments → New environment**,
+2. **GitHub → the repository → Settings → Environments → New environment**,
    name `production-crawl`. **Deployment branches and tags:** "Selected
    branches and tags" → add `main`. **No required reviewers.** Then add these
    environment secrets:
 
-   | Secret                    | Value                                                                    |
-   | ------------------------- | ------------------------------------------------------------------------ |
-   | `CLOUDFLARE_API_TOKEN`    | the token from step 1                                                    |
-   | `CLOUDFLARE_ACCOUNT_ID`   | your account ID (Cloudflare dashboard → account home → Account ID)       |
-   | `CF_ACCESS_CLIENT_ID`     | from step 2                                                              |
-   | `CF_ACCESS_CLIENT_SECRET` | from step 2                                                              |
-   | `ACCESS_TEAM_DOMAIN`      | the same team domain as in `production` (only used to hide it from logs) |
+   | Secret                  | Value                                                                    |
+   | ----------------------- | ------------------------------------------------------------------------ |
+   | `CLOUDFLARE_API_TOKEN`  | the token from step 1                                                    |
+   | `CLOUDFLARE_ACCOUNT_ID` | your account ID (Cloudflare dashboard → account home → Account ID)       |
+   | `ACCESS_TEAM_DOMAIN`    | the same team domain as in `production` (only used to hide it from logs) |
 
-4. **Try it:** Actions → Production leak crawl → Run workflow, branch `main`.
+3. **Try it:** Actions → Production leak crawl → Run workflow, branch `main`.
    It should pass in under about 10 minutes. If it stops at "Is the production-crawl
    environment set up?", a secret is missing. If Wrangler refuses the token
    (an authentication error), tell Claude: Cloudflare's documentation says
    D1 Read is enough to read, but only a real run proves it.
 
-**On launch day** (launch runbook B10): delete the `ci-production-crawl`
-service token too, and remove `CF_ACCESS_CLIENT_ID` and `_SECRET` from
-`production-crawl`. The read-only Cloudflare token stays.
+Before launch this environment also held an Access service token
+(`ci-production-crawl`) to get past `cg-prelaunch`; it was removed from
+GitHub on launch day (B10), and the crawl has been anonymous since (D-141).

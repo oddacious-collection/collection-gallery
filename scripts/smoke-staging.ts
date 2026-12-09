@@ -7,6 +7,7 @@
  * staging app only).
  */
 import { securityHeaders } from '../packages/core/src/headers.ts';
+import { isCloudflareManagedRobots } from './lib/managed-robots.ts';
 
 function env(name: string): string {
   const v = process.env[name];
@@ -46,6 +47,8 @@ function isBlockedByAccess(res: Response): boolean {
 }
 
 // 1. Nothing on staging is reachable anonymously (OPS-01: staging entirely behind Access).
+// One exception, as on production (D-142): if Cloudflare's managed robots.txt
+// ever answers the admin's /robots.txt before Access, that file alone is fine.
 for (const [label, url] of [
   ['public /', `${publicUrl}/`],
   ['public /robots.txt', `${publicUrl}/robots.txt`],
@@ -53,7 +56,14 @@ for (const [label, url] of [
   ['admin /robots.txt', `${adminUrl}/robots.txt`],
 ] as const) {
   const res = await get(url);
-  check(isBlockedByAccess(res), `anonymous ${label} is blocked by Access (got ${res.status})`);
+  if (label === 'admin /robots.txt' && !isBlockedByAccess(res)) {
+    check(
+      isCloudflareManagedRobots(res.status, res.headers.get('content-type'), await res.text()),
+      `anonymous ${label} is refused by Access or is only Cloudflare's managed file (got ${res.status})`,
+    );
+  } else {
+    check(isBlockedByAccess(res), `anonymous ${label} is blocked by Access (got ${res.status})`);
+  }
 }
 
 // 2. The CI service token reaches the public staging site, with correct headers.

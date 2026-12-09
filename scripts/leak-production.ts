@@ -2,8 +2,8 @@
  * Sentinel-free privacy-leak crawl of production, after each production
  * deploy (D-116, D-128). Production never holds test rows (D-56), so:
  *
- *   1. check the public site answers through the token (or anonymously
- *      after launch), and self-check that the crawler notices a leak there;
+ *   1. check the public site answers anonymously, and self-check that the
+ *      crawler notices a leak there;
  *   2. read production's own private facts from D1, read-only (single
  *      SELECTs: tests/leak/production-facts.ts);
  *   3. crawl the public site and its media host, failing on any private
@@ -14,9 +14,7 @@
  * To see which value a label stands for, run it on your own computer with
  * `--explain` (refused in CI, whose logs are public).
  *
- * Needs: CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET (the `ci-production`
- * service token on cg-prelaunch; not needed once PRODUCTION_LAUNCHED=true),
- * CLOUDFLARE_ACCOUNT_ID, and in CI CLOUDFLARE_API_TOKEN (locally your own
+ * Needs: CLOUDFLARE_ACCOUNT_ID, and in CI CLOUDFLARE_API_TOKEN (locally your own
  * `wrangler login` works). Origins come from the committed configs.
  */
 import { crawl, pacingReport, type CrawlOptions } from '../tests/leak/crawl.ts';
@@ -54,21 +52,13 @@ if (!base.startsWith('https://') || !mediaBase.startsWith('https://')) {
   process.exit(2);
 }
 
-// Before launch the public hosts are behind cg-prelaunch (D-113 (5)): the
-// service token gets through, and Access sets its own CF_Authorization
-// cookie, which is not the site's. After launch: an ordinary visitor.
-const launched = process.env['PRODUCTION_LAUNCHED'] === 'true';
+// An ordinary visitor: the site is launched (D-141 retired the pre-launch
+// mode, which went through cg-prelaunch with a service token).
 // Says what it is (D-128): it shows on the Security page next to the
 // findings this crawl causes, and analytics skip it (it names itself a crawler).
 const userAgent = { 'User-Agent': 'cg-leak-crawl/1 (production privacy check, D-116)' };
-const headers: Record<string, string> = launched
-  ? userAgent
-  : {
-      ...userAgent,
-      'CF-Access-Client-Id': env('CF_ACCESS_CLIENT_ID'),
-      'CF-Access-Client-Secret': env('CF_ACCESS_CLIENT_SECRET'),
-    };
-const ignoreCookies = launched ? [] : ['CF_Authorization'];
+const headers: Record<string, string> = userAgent;
+const ignoreCookies: string[] = [];
 if (process.env['CI']) env('CLOUDFLARE_API_TOKEN');
 env('CLOUDFLARE_ACCOUNT_ID');
 
@@ -88,7 +78,7 @@ const homeHtml = await home.text();
 if (home.status !== 200 || !homeHtml.includes('class="site-header"')) {
   console.error(
     `leak-production: the home page answered ${home.status}${home.status === 200 ? ' without the site header' : ''}; ` +
-      (launched ? 'is the site up?' : 'is the service token still allowed on cg-prelaunch?'),
+      'is the site up?',
   );
   process.exit(1);
 }

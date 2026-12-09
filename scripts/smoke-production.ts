@@ -2,27 +2,28 @@
  * Production checks from outside (M7 step 3; TST-04 on every production host,
  * D-22's "Access first" check, F-6's TLS settings).
  *
- *   npm run smoke:production -- --access   before anything is deployed: every
- *                                          host answers with Access (or the
- *                                          public ones, once launched, at all)
- *                                          and TLS is set as F-6 asks.
+ *   npm run smoke:production -- --access   before anything is deployed: the
+ *                                          public hosts answer anonymously,
+ *                                          the admin answers with Access, and
+ *                                          TLS is set as F-6 asks.
  *   npm run smoke:production               after a deploy: all of the above,
  *                                          plus pages, headers and the www
  *                                          redirect on every host.
  *
- * Until launch day the apex, www and media hosts are behind the temporary
- * Access application `cg-prelaunch` (D-113 (5)); the full run then needs an
- * Access service token allowed on that application only (env
- * CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET). From launch day set
- * PRODUCTION_LAUNCHED=true: the public hosts must then answer anonymously and
- * the admin must still refuse.
+ * The site is launched: the apex, www and media hosts must answer an
+ * anonymous visitor, and the admin must refuse one (D-141 retired the
+ * pre-launch mode, when the public hosts were behind the Access application
+ * `cg-prelaunch` and this needed a service token). If the site is closed
+ * again (Access in front of the public hosts), these checks fail; that's
+ * expected until it reopens.
  *
  * The production hostnames are on the public domain, so nothing here is
- * secret except the service token. Output names hosts and checks only.
+ * secret. Output names hosts and checks only.
  */
 import { connect, type ConnectionOptions } from 'node:tls';
 import { securityHeaders } from '../packages/core/src/headers.ts';
 import { readJsonc } from './lib/jsonc.ts';
+import { isCloudflareManagedRobots } from './lib/managed-robots.ts';
 
 interface Vars {
   vars?: Record<string, string>;
@@ -47,7 +48,6 @@ if (!publicOrigin.startsWith('https://') || !mediaOrigin || !adminOrigin) {
 }
 
 const accessOnly = process.argv.includes('--access');
-const launched = process.env['PRODUCTION_LAUNCHED'] === 'true';
 
 const failures: string[] = [];
 function check(ok: boolean, message: string): void {
@@ -108,8 +108,12 @@ async function probe(url: string, headers: Record<string, string> = {}) {
 }
 
 // ---------------------------------------------------------------- 1. Access
-// D-22: each hostname answers with Access before (and after) anything is
-// deployed to it. A host that doesn't resolve isn't attached yet.
+// D-22: the admin answers with Access before (and after) anything is
+// deployed to it; the public hosts answer anonymously (launched, D-141).
+// One exception on the admin: Cloudflare's managed robots.txt (Bot Preference
+// Sync, launch step B8) answers /robots.txt before Access. It's accepted only
+// if it is that file and nothing else (D-142, scripts/lib/managed-robots.ts).
+// A host that doesn't resolve isn't attached yet.
 const publicHosts = [
   ['apex', publicOrigin],
   ['www', wwwOrigin],
@@ -125,8 +129,13 @@ for (const [label, origin] of allHosts) {
       unreachable.add(label);
       break;
     }
-    if (launched && label !== 'admin') {
+    if (label !== 'admin') {
       check(!isBlockedByAccess(res), `${label} ${path} answers anonymously (got ${res.status})`);
+    } else if (path === '/robots.txt' && !isBlockedByAccess(res)) {
+      check(
+        isCloudflareManagedRobots(res.status, res.headers.get('content-type'), await res.text()),
+        `anonymous admin /robots.txt is refused by Access or is only Cloudflare's managed file (got ${res.status})`,
+      );
     } else {
       check(
         isBlockedByAccess(res),
@@ -196,16 +205,8 @@ for (const [label, origin] of allHosts) {
 
 // ---------------------------------------------------------------- 3. After a deploy
 if (!accessOnly) {
-  let auth: Record<string, string> = {};
-  if (!launched) {
-    const id = process.env['CF_ACCESS_CLIENT_ID'];
-    const secret = process.env['CF_ACCESS_CLIENT_SECRET'];
-    if (!id || !secret) {
-      console.error('smoke-production: CF_ACCESS_CLIENT_ID and _SECRET are needed before launch');
-      process.exit(2);
-    }
-    auth = { 'CF-Access-Client-Id': id, 'CF-Access-Client-Secret': secret };
-  }
+  // Anonymous, like any visitor.
+  const auth: Record<string, string> = {};
   const pageHeaders = securityHeaders({ host: 'public', environment: 'production', mediaOrigin });
 
   const noKey = `/media/${'0'.repeat(26)}`;
@@ -224,10 +225,7 @@ if (!accessOnly) {
       check(home.headers.get(name) === value, `apex / header ${name}`);
     }
     check(home.headers.get('x-robots-tag') === null, 'apex / is indexable (no X-Robots-Tag)');
-    const appCookies = home.headers
-      .getSetCookie()
-      .filter((c) => !c.startsWith('CF_Authorization='));
-    check(appCookies.length === 0, 'apex / sets no cookies of its own (INV-3)');
+    check(home.headers.getSetCookie().length === 0, 'apex / sets no cookies (INV-3)');
 
     const robots = await (await get(`${publicOrigin}/robots.txt`, auth)).text();
     check(
@@ -365,12 +363,8 @@ if (!accessOnly) {
     }
   }
 
-  // The admin: the service token never opens it; a forged JWT is refused.
-  const adminWithToken = await get(`${adminOrigin}/`, auth);
-  check(
-    adminWithToken.status !== 200,
-    `admin with the service token is refused (got ${adminWithToken.status})`,
-  );
+  // The admin: anonymous requests are refused above (section 1); a forged
+  // JWT is refused too.
   const forged = await get(`${adminOrigin}/`, { 'Cf-Access-Jwt-Assertion': 'a.b.c' });
   check(forged.status !== 200, `admin with a forged JWT is refused (got ${forged.status})`);
 }
