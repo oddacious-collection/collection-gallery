@@ -75,6 +75,9 @@ export const FINDING_WORDS = {
   flood: 'Very heavy use',
   limit_tier3: 'Blocked for a day',
   contact_ceiling: 'Contact form near its daily ceiling',
+  // Not a detection: each CSV download of the log, recorded before the file
+  // is made (owner, 2026-12-09; security-export.ts).
+  log_exported: 'Security log downloaded',
 } as const;
 export type FindingKind = keyof typeof FINDING_WORDS;
 
@@ -175,10 +178,10 @@ export interface Finding {
   notifiedAt: string | null;
 }
 
-type NewFinding = Omit<Finding, 'id' | 'at' | 'notifiedAt'>;
+export type NewFinding = Omit<Finding, 'id' | 'at' | 'notifiedAt'>;
 
 /** Records a finding once (its kind and key); true if it is new. */
-async function addFinding(db: D1Database, f: NewFinding, now: Date): Promise<boolean> {
+export async function addFinding(db: D1Database, f: NewFinding, now: Date): Promise<boolean> {
   const result = await db
     .prepare(
       `INSERT INTO log_findings
@@ -678,7 +681,13 @@ export async function sendDigest(
     lines.push(`${words}: ${list.length}`);
     for (const f of list.slice(0, 10)) {
       // No IP address in emails (INV-3): country and network only.
-      const who = f.visitor ? `a visitor in ${f.country || '??'}, AS${f.asn ?? '?'}` : 'the site';
+      const place = `${f.country || '??'}, AS${f.asn ?? '?'}`;
+      const who =
+        f.kind === 'log_exported'
+          ? `the admin, from ${place}`
+          : f.visitor
+            ? `a visitor in ${place}`
+            : 'the site';
       lines.push(
         `  - ${f.since.slice(0, 16).replace('T', ' ')} UTC, ${who}: ${quoted(f.detail, 300)}`,
       );

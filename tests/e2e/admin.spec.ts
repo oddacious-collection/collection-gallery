@@ -23,6 +23,8 @@ const routes = [
   '/.well-known/x',
   '/tools/move-report',
   '/api/move-report',
+  // Train 4 lane H: the security log's CSV download (IP addresses).
+  '/api/security/export?kind=requests&from=2026-12-01&to=2026-12-07',
   '/api/watermark/rebuild',
 ];
 
