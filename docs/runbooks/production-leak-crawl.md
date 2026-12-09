@@ -199,3 +199,5 @@ only **read** the database, like `production-backups` (D-126 (7)).
 Before launch this environment also held an Access service token
 (`ci-production-crawl`) to get past `cg-prelaunch`; it was removed from
 GitHub on launch day (B10), and the crawl has been anonymous since (D-141).
+
+**Launch day (2026-12-09):** the first anonymous run by hand (run 48237700148) passed: 7,527 requests, no leaks, 3.5 minutes.

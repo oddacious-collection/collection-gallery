@@ -1,7 +1,10 @@
 # Launch (M7 step 9)
 
 Every step in order, with who does it, how to check it and how to undo it.
-Draft of 2026-12-06; Claude rereads it with you before launch day.
+Draft of 2026-12-06. **Done on 2026-12-08/09: the site opened on 2026-12-09
+at about 03:55 UTC** (results in PROGRESS, "Launch"; what differed from this
+draft in D-139). Kept as the record. **Part C is still to come** (no earlier
+than 2026-12-23).
 
 **Before you start:** step 8's audits are recorded in PROGRESS, `main` is
 green and production runs it (the last production deploy's smoke test
@@ -27,6 +30,10 @@ Analytics** (or the domain → **Speed → Web Analytics**) → the site
 (or **Disable** / remove the site; the count of visits the site needs comes
 from its own beacon, ANL-01). **Check:** Claude's next Lighthouse run shows no
 `static.cloudflareinsights.com` error. **Undo:** turn it back on (don't).
+
+**As done (2026-12-08):** skipped. You chose to keep Web Analytics on (D-139
+(1)). The beacon stays blocked by the CSP until a backlog change allows it,
+amends INV-3 and adds the Privacy page line, all in one change.
 
 ### A1. DNS hardening (SEC-14; you, about 15 minutes)
 
@@ -82,6 +89,14 @@ something (an attack, a bug) starts costing more.
    database passes 6 GB.
 
 **Undo:** delete the notification.
+
+**As done (2026-12-09, D-139 (2)):** Cloudflare's per-product usage alerts
+(step 1) offer only webhook, chat and incident-tool destinations, not email.
+Instead: **Billing → Billable Usage → Create budget alert**, threshold **$1**
+of usage-based spend (the $5 subscription isn't counted), sent to your
+address. It emails once per billing month and never slows or stops anything.
+**No spending limit** (Billing → Spend Management): reaching one blocks the
+product, so it would hand anyone a way to take the site down.
 
 ### A3. Turnstile on the real domain (already done)
 
@@ -210,6 +225,14 @@ else: every other admin address must still be refused (D-142).
   `production-crawl` (D-136).
 - Run the Lighthouse workflow again anonymously (now with edge caching).
 - Record in PROGRESS: the time the site opened, each check's result.
+
+**As done (2026-12-09, D-139 (4)):** the four GitHub secrets were removed at
+launch. Cloudflare wouldn't delete the two service tokens while an Access
+policy still names them, so that waits: first Zero Trust → Access controls →
+**Policies** → delete the policy that lists `ci-production` and
+`ci-production-crawl` (check it's attached to no application; never the one
+`cg-admin` uses), then delete the two tokens. With `cg-prelaunch` gone they
+open nothing in the meantime.
 
 ---
 
