@@ -19,7 +19,7 @@ export const POST: APIRoute = ({ request }) =>
   api(async () => {
     const body = (await readJson(request)) as z.input<typeof CategoryCreate>;
     const category = await createCategory(env.DB, body, actorOf(request));
-    return json({ id: category.id, slug: category.slug }, 201);
+    return json({ id: category.id, slug: category.slug, name: category.name }, 201);
   });
 
 const Order = z.strictObject({

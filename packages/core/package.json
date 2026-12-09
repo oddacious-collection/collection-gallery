@@ -13,6 +13,7 @@
     "./backup": "./src/backup/index.ts",
     "./mail": "./src/mail/index.ts",
     "./import": "./src/import/index.ts",
+    "./name-case": "./src/name-case.ts",
     "./db/schema": "./src/db/schema.ts"
   },
   "scripts": {

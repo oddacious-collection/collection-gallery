@@ -619,7 +619,7 @@ export async function processSheetRows(
     }
     let current: CurrentItem | null = null;
     if (itemId) {
-      current = await getItem(d1, itemId);
+      current = await getItem(d1, itemId, { storedOffers: true });
       if (current.deletedAt !== null) errors.push('this item is in the trash (restore it first)');
     }
     const planned = planCells(columns, row.cells, current, idOf, pathOf);

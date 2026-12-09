@@ -52,6 +52,7 @@ const indent = (depth: number) => ' '.repeat(depth);
               required
               maxlength="100"
               value={c.name}
+              data-name-case
             />
             <label for={`slug-${c.id}`}>URL name</label>
             <input id={`slug-${c.id}`} name="slug" type="text" maxlength="80" value={c.slug} />
@@ -109,7 +110,14 @@ const indent = (depth: number) => ' '.repeat(depth);
           >
             <input type="hidden" name="parentId" value={c.id} />
             <label for={`child-${c.id}`}>New subcategory of {c.name}</label>
-            <input id={`child-${c.id}`} name="name" type="text" required maxlength="100" />
+            <input
+              id={`child-${c.id}`}
+              name="name"
+              type="text"
+              required
+              maxlength="100"
+              data-name-case
+            />
             <p data-api-message role="status" />
             <div class="actions">
               <button type="submit">Add subcategory</button>

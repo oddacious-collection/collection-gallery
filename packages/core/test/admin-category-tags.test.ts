@@ -59,7 +59,7 @@ async function rejects(p: Promise<unknown>): Promise<DomainError> {
 describe('suggested tags per category (D-91)', () => {
   it('saves in order, once per tag address, using an existing tag’s spelling', async () => {
     const { parent, item } = await setup();
-    const existing = uniq('Qz Fusion crust ');
+    const existing = uniq('Qz Fusion Crust ');
     await setItemTags(env.DB, item.id, [existing], ACTOR);
     const saved = await setCategoryTagNames(
       env.DB,

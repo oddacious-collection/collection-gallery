@@ -25,6 +25,7 @@ import {
   restoreTag,
   trashTag,
 } from '../src/admin/tags.ts';
+import { nameCase } from '../src/name-case.ts';
 import { getPublicItemDetail, listContextCards, publicTagRedirect } from '../src/public/catalog.ts';
 import { ACTOR, count, insertCategory, insertMedia } from './db-helpers.ts';
 
@@ -157,10 +158,10 @@ describe('the tag trash', () => {
     const row = (await exportSheet(env.DB)).find((r) => r.id === item.id);
     expect(row?.tags).toEqual([keep]);
 
-    // Editing the item's tags keeps the trashed link; using its name is refused.
+    // Editing the item's tags keeps the trashed link. (Using its name restores
+    // it: 2026-12-08, amending D-84; see admin-name-case.test.ts.)
     await setItemTags(env.DB, item.id, [keep, uniq('Qznew')], ACTOR);
     expect(await count('item_tags', 'item_id = ? AND tag_id = ?', item.id, id)).toBe(1);
-    await rejectsWith(setItemTags(env.DB, item.id, [t], ACTOR), 'conflict', 'tag_in_trash');
 
     await restoreTag(env.DB, id, ACTOR);
     expect((await getItem(env.DB, item.id)).tagNames).toContain(t);
@@ -258,7 +259,13 @@ describe('one Rename box: rename, or combine with a tag that has the name (D-90)
 
     const e = await refusal(renameOrCombineTag(env.DB, id, typed, ACTOR));
     expect(e.code).toBe('conflict');
-    expect(e.details).toMatchObject({ reasons: ['tag_exists'], tag: theirs, items: 2, mine: 2 });
+    // Made from a lower-case name, the tag got the capitals rule.
+    expect(e.details).toMatchObject({
+      reasons: ['tag_exists'],
+      tag: nameCase(theirs),
+      items: 2,
+      mine: 2,
+    });
     expect((await getItem(env.DB, a.id)).tagNames).toEqual([mine]); // nothing changed yet
 
     const r = await renameOrCombineTag(env.DB, id, typed, ACTOR, { combine: true });

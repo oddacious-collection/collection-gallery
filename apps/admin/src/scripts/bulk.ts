@@ -137,6 +137,7 @@ if (bar) {
     void (async () => {
       let done = 0;
       const failed: string[] = [];
+      const notes: string[] = [];
       try {
         for (let i = 0; i < ids.length; i += max) {
           const res = await fetch('/api/items/bulk', {
@@ -157,9 +158,10 @@ if (bar) {
             return;
           }
           const data = (await res.json()) as {
-            results: Array<{ id: string; ok: boolean; reasons?: string[] }>;
+            results: Array<{ id: string; ok: boolean; reasons?: string[]; note?: string }>;
           };
           for (const r of data.results) {
+            if (r.note) notes.push(r.note);
             if (r.ok) done++;
             else {
               const row = document.querySelector<HTMLInputElement>(
@@ -170,8 +172,15 @@ if (bar) {
             }
           }
         }
+        const noted = notes.length ? ` ${notes.join(' ')}` : '';
         if (failed.length) {
-          say(`${done} done. Not done: ${failed.join('; ')}. Reload to see the changes.`, false);
+          say(
+            `${done} done.${noted} Not done: ${failed.join('; ')}. Reload to see the changes.`,
+            false,
+          );
+        } else if (noted) {
+          // A tag came back from the trash: say so, rather than reload it away.
+          say(`${done} done.${noted} Reload to see the changes.`);
         } else {
           say(`${done} done. Reloading…`);
           window.location.reload();

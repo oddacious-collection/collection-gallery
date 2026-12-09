@@ -28,6 +28,10 @@ for (const root of byParent.get(null) ?? []) collect(root.id);
     Each category has one parent; nest as deep as you like. An item can be in several categories,
     and it also shows up in every parent category above them.
   </p>
+  <p class="hint">
+    Names get a capital on each word, except short joining words like “of” and “the” (“Rocks of the
+    Moon”). Capitals you type are kept (“NASA”).
+  </p>
   <form
     class="card"
     data-api="/api/categories"
@@ -42,6 +46,7 @@ for (const root of byParent.get(null) ?? []) collect(root.id);
       required
       maxlength="100"
       placeholder="e.g. Rocks & Minerals"
+      data-name-case
     />
     <p data-api-message role="status"></p>
     <div class="actions">
@@ -58,3 +63,7 @@ for (const root of byParent.get(null) ?? []) collect(root.id);
     </section>
   )}
 </Admin>
+
+<script>
+  import '../scripts/name-case-preview.ts';
+</script>

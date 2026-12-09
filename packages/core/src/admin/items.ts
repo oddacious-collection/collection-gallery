@@ -31,11 +31,12 @@ import {
   valuations,
 } from '../db/schema.ts';
 import { ulid } from '../ids.ts';
+import { nameCase } from '../name-case.ts';
 import { sortTagNames } from '../tag-order.ts';
 import { slugify, uniqueSlug } from '../slug.ts';
-import { audit, run, type Db, type Op } from './db-util.ts';
+import { audit, run, slices, type Db, type Op } from './db-util.ts';
 import { DomainError } from './domain-error.ts';
-import { reindexItemOps } from './search-index.ts';
+import { reindexItemOps, reindexItemsByTagOps } from './search-index.ts';
 import {
   IdList,
   ItemCreate,
@@ -401,7 +402,71 @@ export interface AdminItem extends ItemRow {
   mediaCount: number;
 }
 
-export async function getItem(d1: D1Database, id: string): Promise<AdminItem> {
+/**
+ * A draft's one-click hashtag offers (D-42) as the editor and the review
+ * queue show them, following the tag manager (D-84):
+ * - a word that is an old address of a renamed or combined tag
+ *   (`tag_redirects`) is offered as that tag's current name, so clicking it
+ *   adds the tag instead of making a new one with the old name;
+ * - a word that is an existing tag's address is offered as that tag's name,
+ *   also when the tag is in the trash (clicking it restores the tag:
+ *   owner, 2026-12-08, amending D-84);
+ * - any other word is offered as the new tag it would make (capitals rule).
+ * Offers that come out the same are shown once. Display only: the stored
+ * list is unchanged, and typing a name keeps D-84's rule (a new tag owns its
+ * name; `setItemTags`).
+ */
+export async function resolveHashtagOffers(db: Db, words: string[]): Promise<string[]> {
+  const slugOf = words.map((w) => slugify(w, ''));
+  const slugs = [...new Set(slugOf.filter((s) => s !== ''))];
+  const meant = new Map<string, { name: string }>();
+  for (const part of slices(slugs)) {
+    const [direct, moved] = await db.batch([
+      db.select({ slug: tags.slug, name: tags.name }).from(tags).where(inArray(tags.slug, part)),
+      db
+        .select({ slug: tagRedirects.oldSlug, name: tags.name })
+        .from(tagRedirects)
+        .innerJoin(tags, eq(tags.id, tagRedirects.tagId))
+        .where(inArray(tagRedirects.oldSlug, part)),
+    ]);
+    for (const r of moved) meant.set(r.slug, r);
+    // A tag's own address wins over a redirect (D-84: a new tag owns its name).
+    for (const r of direct) meant.set(r.slug, r);
+  }
+  const out: string[] = [];
+  const seen = new Set<string>();
+  words.forEach((word, i) => {
+    const slug = slugOf[i] ?? '';
+    const tag = slug ? meant.get(slug) : undefined;
+    const name = tag ? tag.name : slug ? nameCase(word) : word;
+    const key = slugify(name, '') || name.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(name);
+  });
+  return out;
+}
+
+/** The stored hashtag list (a JSON array of words), or null if it isn't one. */
+function storedOffers(json: string): string[] | null {
+  try {
+    const parsed: unknown = JSON.parse(json);
+    return Array.isArray(parsed) && parsed.every((w) => typeof w === 'string') ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One item for the admin. Its `suggestedTags` are the hashtag offers as
+ * shown (`resolveHashtagOffers`); pass `storedOffers: true` for the list as
+ * stored (the spreadsheet compares against that).
+ */
+export async function getItem(
+  d1: D1Database,
+  id: string,
+  opts: { storedOffers?: boolean } = {},
+): Promise<AdminItem> {
   const db = drizzle(d1);
   const row = await getRow(db, id);
   const rel = await readRelations(db, id);
@@ -411,8 +476,11 @@ export async function getItem(d1: D1Database, id: string): Promise<AdminItem> {
         .from(tags)
         .where(and(inArray(tags.id, rel.tagIds), isNull(tags.deletedAt)))
     : [];
+  const words =
+    opts.storedOffers || row.suggestedTags === null ? null : storedOffers(row.suggestedTags);
   return {
     ...row,
+    ...(words ? { suggestedTags: JSON.stringify(await resolveHashtagOffers(db, words)) } : {}),
     categoryIds: rel.categoryIds,
     tagNames: sortTagNames(tagRows.map((t) => t.name)), // D-92
     mediaCount: rel.mediaIds.length,
@@ -703,14 +771,40 @@ export async function setItemCategories(
   ]);
 }
 
-/** Replace the item's tags by name, creating any new tags (tag manager: M3). */
+/** A tag `setItemTags` took out of the trash, and how many other items have it back. */
+export interface RestoredTag {
+  name: string;
+  /** Other items (not in the trash) that carry it again. */
+  others: number;
+}
+
+/** "Restored “Iron” from the trash (it's back on 3 other items too)." */
+export function restoredNote(restored: RestoredTag[]): string | undefined {
+  if (restored.length === 0) return undefined;
+  return restored
+    .map((t) => {
+      const back =
+        t.others === 0
+          ? ''
+          : ` (it's back on ${t.others} other item${t.others === 1 ? '' : 's'} too)`;
+      return `Restored “${t.name}” from the trash${back}.`;
+    })
+    .join(' ');
+}
+
+/**
+ * Replace the item's tags by name, creating any new tags (tag manager: M3).
+ * A name whose tag is in the trash restores that tag (owner, 2026-12-08,
+ * amending D-84): it comes back with all its old links, as with Restore on
+ * the Tags page, and is added here. Returns the tags restored, for a note.
+ */
 export async function setItemTags(
   d1: D1Database,
   id: string,
   names: string[],
   actor: string,
   now: Date = new Date(),
-): Promise<void> {
+): Promise<{ restored: RestoredTag[] }> {
   const cleaned = TagNames.parse(names);
   const db = drizzle(d1);
   const at = nowIso(now);
@@ -727,15 +821,29 @@ export async function setItemTags(
   const existing = slugs.length
     ? await db.select().from(tags).where(inArray(tags.slug, slugs))
     : [];
-  // D-84: a tag in the trash isn't reused or recreated by name; restore it first.
-  const trashed = existing.find((t) => t.deletedAt !== null);
-  if (trashed) {
-    throw new DomainError('conflict', { reasons: ['tag_in_trash'], tag: trashed.name });
+  // Using a trashed tag's name means the owner wants it back (2026-12-08,
+  // amending D-84): it is restored, with its old links, in the same batch.
+  const trashed = existing.filter((t) => t.deletedAt !== null);
+  const restored: RestoredTag[] = [];
+  for (const t of trashed) {
+    const [row] = await db
+      .select({ n: sql<number>`count(*)` })
+      .from(itemTags)
+      .innerJoin(items, eq(items.id, itemTags.itemId))
+      .where(and(eq(itemTags.tagId, t.id), isNull(items.deletedAt), sql`${items.id} <> ${id}`));
+    restored.push({ name: t.name, others: row?.n ?? 0 });
   }
+  const restoredIds = new Set(trashed.map((t) => t.id));
   const existingBySlug = new Map(existing.map((t) => [t.slug, t.id]));
   const created = slugs
     .filter((s) => !existingBySlug.has(s))
-    .map((s) => ({ id: ulid(now.getTime()), name: bySlug.get(s) ?? s, slug: s, createdAt: at }));
+    // A new tag gets the capitals rule (owner, 2026-12-06); its slug is unchanged by it.
+    .map((s) => ({
+      id: ulid(now.getTime()),
+      name: nameCase(bySlug.get(s) ?? s),
+      slug: s,
+      createdAt: at,
+    }));
   const tagIds = [...existing.map((t) => t.id), ...created.map((t) => t.id)].sort();
 
   const rel = await readRelations(db, id);
@@ -746,9 +854,18 @@ export async function setItemTags(
           .select({ id: tags.id })
           .from(tags)
           .where(and(inArray(tags.id, rel.tagIds), isNotNull(tags.deletedAt)))
-      ).map((t) => t.id)
+      )
+        .map((t) => t.id)
+        .filter((t) => !restoredIds.has(t))
     : [];
   await run(db, [
+    // Restored first, so the link replacement below treats them as live (as
+    // Restore on the Tags page does: same audit entry, search reindexed).
+    ...trashed.flatMap((t) => [
+      db.update(tags).set({ deletedAt: null }).where(eq(tags.id, t.id)),
+      audit(db, 'tag', actor, 'tag.restore', t.id, { name: t.name, by: 'used again' }, at),
+      ...reindexItemsByTagOps(db, t.id),
+    ]),
     ...created.map((t) => db.insert(tags).values(t)),
     // A new tag owns its name: an old address of a renamed tag no longer
     // forwards elsewhere (D-84; owner's exit test, 2026-12-01).
@@ -772,6 +889,7 @@ export async function setItemTags(
     auditOp(db, actor, 'item.tags', id, { tags: slugs }, at),
     ...reindexItemOps(db, id),
   ]);
+  return { restored };
 }
 
 /**
