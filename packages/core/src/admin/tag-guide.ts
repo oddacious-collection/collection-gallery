@@ -101,7 +101,7 @@ export async function setTagGuideEntry(
   if (tag && tag.deletedAt !== null) {
     throw new DomainError('conflict', { reasons: ['tag_in_trash'], tag: tag.name });
   }
-  // A new name gets the capitals rule, like a new tag (D-NEW-A-1).
+  // A new name gets the capitals rule, like a new tag (D-143).
   const name = tag?.name ?? nameCase(typed);
   const same = rows.filter((r) => slugify(r.name, '') === slug);
   if (same.length === 0 && rows.length >= MAX_TAG_GUIDE_ENTRIES) {

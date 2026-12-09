@@ -1,5 +1,5 @@
 /**
- * The video uploader's length limits (D-59, D-NEW-C-1): up to 5 minutes, and
+ * The video uploader's length limits (D-59, D-155): up to 5 minutes, and
  * a clip over 2½ minutes is made at 720p. Checked on the REAL built admin
  * script under the REAL admin security headers (CSP and Trusted Types), with
  * a minimal copy of the item editor's video section, as the photo harness.
@@ -268,7 +268,7 @@ async function harness(page: Page): Promise<string[]> {
 
 test.describe.configure({ timeout: 120_000 });
 
-test('video limits: 5 minutes at most, 720p over 2½ minutes (D-NEW-C-1)', async ({ page }) => {
+test('video limits: 5 minutes at most, 720p over 2½ minutes (D-155)', async ({ page }) => {
   const violations = await harness(page);
   await page.goto(`${ORIGIN}/blank`);
   const frame = await testFrame(page);

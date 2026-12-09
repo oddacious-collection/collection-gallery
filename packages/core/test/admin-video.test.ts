@@ -155,7 +155,7 @@ describe('video uploads (D-60)', () => {
     expect((await part?.arrayBuffer())?.byteLength).toBe(100);
   });
 
-  it('accepts a 4:50 clip at 720p end to end, and refuses one declared over 5 minutes (D-NEW-C-1)', async () => {
+  it('accepts a 4:50 clip at 720p end to end, and refuses one declared over 5 minutes (D-155)', async () => {
     // A synthetic 290 s file (fake packets: small, made here, nothing committed).
     const v = await begin({ seconds: 290, width: 1280, height: 720 });
     await sendChunks(v, 'original');

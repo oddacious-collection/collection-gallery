@@ -26,7 +26,7 @@
  */
 import { FormatError } from './bytes.ts';
 
-/** The longest video: 5 minutes (D-59, amended by D-NEW-C-1). */
+/** The longest video: 5 minutes (D-59, amended by D-155). */
 export const VIDEO_MAX_DURATION_S = 300;
 /**
  * Encoder rounding allowed past the limit: a clip trimmed to exactly the
@@ -37,7 +37,7 @@ export const VIDEO_DURATION_ALLOWANCE_S = 0.5;
 export const VIDEO_MAX_LONG_EDGE = 1920;
 export const VIDEO_MAX_SHORT_EDGE = 1080;
 /**
- * Clips longer than this (after trimming) are made at 720p (D-NEW-C-1): the
+ * Clips longer than this (after trimming) are made at 720p (D-155): the
  * files must stay under the 100 MB cap (MED-03), so a long clip gets fewer
  * bits a second, which look sharp at 720p and soft at 1080p.
  */

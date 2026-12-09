@@ -351,7 +351,7 @@ describe('video header check (D-60)', () => {
   });
 });
 
-describe('longer videos: 5 minutes, 720p over 2½ minutes (D-NEW-C-1)', () => {
+describe('longer videos: 5 minutes, 720p over 2½ minutes (D-155)', () => {
   it('sets the limit to 5 minutes and the 720p rule at 2½ minutes', () => {
     expect(VIDEO_MAX_DURATION_S).toBe(300);
     expect(VIDEO_LONG_CLIP_S).toBe(150);

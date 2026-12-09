@@ -30,7 +30,7 @@ const entry = async (name: string): Promise<TagGuideEntry | undefined> =>
   (await listTagGuide(env.DB)).find((e) => e.name.toLowerCase() === name.toLowerCase());
 
 const tagId = async (name: string) => {
-  // Any case: a new tag gets the capitals rule (D-NEW-A-1).
+  // Any case: a new tag gets the capitals rule (D-143).
   const t = (await listTags(env.DB)).find((x) => x.name.toLowerCase() === name.toLowerCase());
   if (!t) throw new Error(`no tag ${name}`);
   return t.id;
@@ -139,7 +139,7 @@ describe('the tag guide', () => {
   });
 
   it('follows a capitals-only rename', async () => {
-    // New tags already start with capitals (D-NEW-A-1), so add more of them.
+    // New tags already start with capitals (D-143), so add more of them.
     const from = uniq('Tg Weird ');
     const id = await tagged(from);
     await setTagGuideEntry(env.DB, { name: from, group: 'flavour', meaning: 'odd' }, ACTOR);
