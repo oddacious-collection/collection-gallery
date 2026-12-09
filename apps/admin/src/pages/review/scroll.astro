@@ -1,0 +1,219 @@
+---
+/**
+ * The review scroll (Train 1, admin browsing): a phone-first column of big
+ * photos, each with its title, status, categories, a "Needs fixing" mark with
+ * a note, and an Edit link. Starts at the drafts, newest first (owner,
+ * 2026-12-06), with the item list's own filters (item-list.ts), so a filtered
+ * list and its scroll show the same items.
+ *
+ * Paging is plain "Next page" links; scripts/review-scroll.ts turns them into
+ * "Load more", which appends the next page in place.
+ */
+import { env } from 'cloudflare:workers';
+import {
+  SCROLL_PAGE,
+  categoryNamesForItems,
+  coverImages,
+  fixMarksFor,
+  listCategoryTree,
+  parseScrollQuery,
+  scrollHref,
+  searchAdminItems,
+  type AdminListQuery,
+} from '@cg/core/admin';
+import Admin from '../../layouts/Admin.astro';
+import FixMark from '../../components/FixMark.astro';
+import { STATUS_LABEL } from '../../lib/format.ts';
+import { editHref, itemAnchor, itemCount } from '../../lib/browse.ts';
+import '../../styles/browse.css';
+
+const query = parseScrollQuery(Astro.url.searchParams);
+const [{ rows, total }, tree] = await Promise.all([
+  searchAdminItems(env.DB, query, SCROLL_PAGE),
+  listCategoryTree(env.DB),
+]);
+const ids = rows.map((r) => r.id);
+const [images, categoryNames, marks] = await Promise.all([
+  coverImages(env.DB, ids),
+  categoryNamesForItems(env.DB, ids),
+  fixMarksFor(env.DB, ids),
+]);
+const pages = Math.max(1, Math.ceil(total / SCROLL_PAGE));
+const hasNext = query.page < pages;
+const here = scrollHref(query);
+const indent = (depth: number) => '– '.repeat(depth);
+const viewLabel: Record<AdminListQuery['view'], string> = {
+  draft: 'Drafts',
+  all: 'Everything (not the trash)',
+  public: 'Public',
+  private: 'Private',
+  wishlist: 'Wishlist',
+  trash: 'Trash',
+};
+// Filters this form doesn't show (from the item list's "Review these in the
+// scroll" link) are kept as they are.
+const SHOWN = new Set(['view', 'cat', 'direct', 'missing', 'fix', 'dir', 'page']);
+const kept = [...new URL(here, 'https://admin.invalid').searchParams].filter(
+  ([name]) => !SHOWN.has(name),
+);
+/** The photo size to load first: the smallest at least 800 pixels wide. */
+const srcOf = (sizes: Array<{ key: string; width: number; height: number }>) =>
+  sizes.find((s) => s.width >= 800) ?? sizes[sizes.length - 1];
+---
+
+<Admin title="Review scroll · Admin">
+  <h1>Review scroll</h1>
+  <p class="hint">
+    Scroll through big photos and mark anything to fix later; find the marks with the item list's
+    "Needs fixing" filter. <a href="/help/browsing">How this works</a>.
+  </p>
+  <details class="card list-filters">
+    <summary>Show and filter ({itemCount(total)})</summary>
+    <form method="get" action="/review/scroll">
+      {kept.map(([name, value]) => (
+        <input type="hidden" name={name} value={value} />
+      ))}
+      <div class="row">
+        <div>
+          <label for="s-view">Show</label>
+          <select id="s-view" name="view">
+            {(['draft', 'all', 'public', 'private', 'wishlist'] as const).map((v) => (
+              <option value={v} selected={query.view === v}>
+                {viewLabel[v]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label for="s-dir">Order</label>
+          <select id="s-dir" name="dir">
+            <option value="desc" selected={query.dir === 'desc'}>
+              Newest first
+            </option>
+            <option value="asc" selected={query.dir === 'asc'}>
+              Oldest first
+            </option>
+          </select>
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="s-cat">Category (with its subcategories)</label>
+          <select id="s-cat" name="cat">
+            <option value="">Any</option>
+            {tree.map((c) => (
+              <option value={c.id} selected={c.id === query.category}>
+                {indent(c.depth) + c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label for="s-missing">Missing</label>
+          <select id="s-missing" name="missing">
+            <option value="">(anything)</option>
+            <option value="tags" selected={query.missing === 'tags'}>
+              Tags
+            </option>
+            <option value="category" selected={query.missing === 'category'}>
+              A category
+            </option>
+            <option value="photo" selected={query.missing === 'photo'}>
+              A photo
+            </option>
+            <option value="alt" selected={query.missing === 'alt'}>
+              Alt text on a photo
+            </option>
+          </select>
+        </div>
+      </div>
+      <label class="inline">
+        <input type="checkbox" name="direct" value="1" checked={query.direct === '1'} />
+        Only items filed directly in that category
+      </label>
+      <label class="inline">
+        <input type="checkbox" name="fix" value="1" checked={query.fix === '1'} />
+        Only items marked "Needs fixing"
+      </label>
+      <div class="actions">
+        <button class="primary" type="submit">
+          Show
+        </button>
+        <a href="/review/scroll">Back to the drafts, newest first</a>
+      </div>
+    </form>
+  </details>
+
+  {rows.length === 0 ? (
+    <p class="muted">Nothing to show with these filters.</p>
+  ) : (
+    <ol class="scroll-list" data-scroll-list>
+      {rows.map((item, i) => {
+        const img = images.get(item.id);
+        const src = img ? srcOf(img.sizes) : undefined;
+        const back = `${scrollHref(query)}#${itemAnchor(item.id)}`;
+        const edit = editHref(item.id, back);
+        const cats = categoryNames.get(item.id) ?? [];
+        return (
+          <li class="scroll-card" id={itemAnchor(item.id)} data-scroll-card>
+            {img && src ? (
+              <a href={edit} tabindex="-1" aria-hidden="true">
+                <img
+                  class="scroll-photo"
+                  src={`/media/${src.key}`}
+                  srcset={img.sizes.map((s) => `/media/${s.key} ${s.width}w`).join(', ')}
+                  sizes="(max-width: 42rem) 100vw, 40rem"
+                  width={src.width}
+                  height={src.height}
+                  alt={img.alt || item.title}
+                  loading={i < 2 && query.page === 1 ? 'eager' : 'lazy'}
+                  decoding="async"
+                />
+              </a>
+            ) : (
+              <p class="scroll-nophoto">No photo yet</p>
+            )}
+            <div class="scroll-body">
+              <h2>
+                <a href={edit}>{item.title}</a>
+              </h2>
+              <p>
+                {item.kind === 'wishlist' ? (
+                  <span class="badge wishlist">Wishlist</span>
+                ) : (
+                  <span class={`badge ${item.status}`}>{STATUS_LABEL[item.status]}</span>
+                )}{' '}
+                {item.deletedAt && <span class="badge trash">In trash</span>}
+              </p>
+              <p class="hint">{cats.length ? `In ${cats.join(', ')}` : 'No category yet'}</p>
+              <FixMark itemId={item.id} mark={marks.get(item.id) ?? null} level={3} />
+              <div class="actions">
+                <a class="button-link" href={edit}>
+                  Edit<span class="visually-hidden"> {item.title}</span>
+                </a>
+              </div>
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  )}
+  <p class="hint scroll-more" data-scroll-status role="status" aria-live="polite"></p>
+  {(query.page > 1 || hasNext) && (
+    <nav class="filters scroll-more" aria-label="Pages" data-scroll-more>
+      {query.page > 1 && <a href={scrollHref(query, { page: query.page - 1 })}>← Previous page</a>}
+      <span class="hint">
+        Page {query.page} of {pages}
+      </span>
+      {hasNext && (
+        <a href={scrollHref(query, { page: query.page + 1 })} rel="next" data-load-more>
+          Next page →
+        </a>
+      )}
+    </nav>
+  )}
+</Admin>
+
+<script>
+  import '../../scripts/review-scroll.ts';
+</script>

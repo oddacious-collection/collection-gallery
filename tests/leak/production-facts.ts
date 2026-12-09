@@ -184,6 +184,9 @@ export const FACT_QUERIES: ReadonlyArray<{ kind: string; check: Check; sql: stri
   },
   // Admin-only text, on every item.
   { kind: 'item note', check: 'long', sql: "SELECT notes AS v FROM items WHERE notes <> ''" },
+  // "Needs fixing" notes (Train 1, admin browsing). Free text like item notes:
+  // pieces of 12+ characters, so a short everyday phrase doesn't stop a deploy.
+  { kind: 'fix note', check: 'long', sql: "SELECT note AS v FROM item_fix_marks WHERE note <> ''" },
   {
     kind: 'source caption',
     check: 'long',

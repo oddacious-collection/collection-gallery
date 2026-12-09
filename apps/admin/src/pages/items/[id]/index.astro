@@ -21,6 +21,7 @@ import {
 import Admin from '../../../layouts/Admin.astro';
 import CategoryChecks from '../../../components/CategoryChecks.astro';
 import CollectorRecords from '../../../components/CollectorRecords.astro';
+import ItemFixPanel from '../../../components/ItemFixPanel.astro';
 import { LICENSE_LABEL, STATUS_LABEL, centsToInput, shortDateTime } from '../../../lib/format.ts';
 import { embedSnippet } from '../../../lib/embed.ts';
 import { watermarkDefaults } from '../../../lib/watermark.ts';
@@ -94,6 +95,7 @@ const REASON: Record<string, string> = {
     <a href="/items">← Items</a>
   </p>
   <h1>{item.title}</h1>
+  <ItemFixPanel itemId={id} />
 
   <section class={`card status-box ${isPublic ? 'public' : ''}`} aria-labelledby="visibility">
     <h2 id="visibility">

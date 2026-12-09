@@ -430,6 +430,28 @@ export const hashtagRules = sqliteTable(
   ],
 );
 
+/**
+ * "Needs fixing" marks (Train 1, admin browsing): the owner's to-do list of
+ * items to come back to, each with a short private note. A separate table,
+ * not columns on `items`, so no public query can ever pick the note up
+ * (INV-1). Not content: no revision history; a mark is removed when fixed.
+ * A trashed item keeps its mark; a purge removes it (cascade). ADMIN.
+ */
+export const FIX_NOTE_MAX = 500;
+export const itemFixMarks = sqliteTable(
+  'item_fix_marks',
+  {
+    itemId: text('item_id')
+      .primaryKey()
+      .references(() => items.id, { onDelete: 'cascade' }),
+    note: text('note').notNull().default(''),
+    markedAt: text('marked_at').notNull(),
+  },
+  (t) => [
+    check('item_fix_marks_note_check', sql`length(${t.note}) <= ${sql.raw(String(FIX_NOTE_MAX))}`),
+  ],
+);
+
 // ------------------------------------------------------------------- custom fields (§4.4)
 
 /**

@@ -179,6 +179,12 @@ async function seed() {
     env.DB.prepare(
       "INSERT INTO settings (key, value, updated_at) VALUES ('site_name', 'My Meteorite Collection', ?)",
     ).bind(now),
+    // A "Needs fixing" note on the public item (Train 1, admin browsing).
+    env.DB.prepare('INSERT INTO item_fix_marks (item_id, note, marked_at) VALUES (?, ?, ?)').bind(
+      pub,
+      'Reshoot the etched face in daylight',
+      now,
+    ),
   ]);
   return { pub, draft, priv, wish, trashed, twin, pubCat, hiddenCat, pubMedia, draftMedia };
 }
@@ -258,6 +264,7 @@ describe('production facts: a small collection', () => {
       'owner@example.test',
       'Secret shelf of drafts',
       'Unreleased finds',
+      'Reshoot the etched face in daylight',
     ]) {
       expect(has(v), v).toBe(true);
     }

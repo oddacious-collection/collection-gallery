@@ -20,6 +20,7 @@ import { slices } from './db-util.ts';
 export const ADMIN_LIST_VIEWS = ['all', 'draft', 'public', 'private', 'wishlist', 'trash'] as const;
 export const ADMIN_LIST_SORTS = [
   'updated',
+  'newest',
   'created',
   'posted',
   'title',
@@ -27,7 +28,7 @@ export const ADMIN_LIST_SORTS = [
   'bought',
   'value',
 ] as const;
-export const ADMIN_LIST_MISSING = ['alt', 'photo', 'category'] as const;
+export const ADMIN_LIST_MISSING = ['alt', 'photo', 'category', 'tags'] as const;
 export const ADMIN_LIST_PAGE = 100;
 
 const id = z.string().regex(ULID_PATTERN);
@@ -41,9 +42,13 @@ export const AdminListQuery = z.object({
   view: z.enum(ADMIN_LIST_VIEWS).catch('all'),
   q: z.string().trim().max(200).optional(),
   category: id.optional(),
+  /** With a category: only items filed in it, not in its subcategories. */
+  direct: z.literal('1').optional(),
   tag: id.optional(),
   parting: z.literal('1').optional(),
   missing: z.enum(ADMIN_LIST_MISSING).optional(),
+  /** Marked "Needs fixing" (fix-marks.ts). */
+  fix: z.literal('1').optional(),
   priceMin: money.optional(),
   priceMax: money.optional(),
   valueMin: money.optional(),
@@ -64,9 +69,11 @@ const PARAMS = {
   view: 'view',
   q: 'q',
   category: 'cat',
+  direct: 'direct',
   tag: 'tag',
   parting: 'parting',
   missing: 'missing',
+  fix: 'fix',
   priceMin: 'price_min',
   priceMax: 'price_max',
   valueMin: 'value_min',
@@ -82,12 +89,21 @@ const PARAMS = {
   page: 'page',
 } as const satisfies Record<keyof AdminListQuery, string>;
 
+/** What a page shows when its address doesn't say: the view and the sort. */
+interface ListDefaults {
+  path: string;
+  view: AdminListQuery['view'];
+  sort: AdminListQuery['sort'];
+}
+const LIST_DEFAULTS: ListDefaults = { path: '/items', view: 'all', sort: 'updated' };
 /**
- * The list query from the page address. A value that doesn't make sense is
- * dropped (the list just isn't filtered by it), never an error page.
+ * The review scroll (/review/scroll) reads the same filters, but starts at
+ * the drafts, newest first (owner, 2026-12-06).
  */
-export function parseAdminListQuery(params: URLSearchParams): AdminListQuery {
-  const raw: Record<string, unknown> = {};
+const SCROLL_DEFAULTS: ListDefaults = { path: '/review/scroll', view: 'draft', sort: 'newest' };
+
+function parseWith(params: URLSearchParams, defaults: ListDefaults): AdminListQuery {
+  const raw: Record<string, unknown> = { view: defaults.view, sort: defaults.sort };
   for (const [key, name] of Object.entries(PARAMS)) {
     const v = blankToUndefined(params.get(name));
     if (v === undefined) continue;
@@ -97,21 +113,49 @@ export function parseAdminListQuery(params: URLSearchParams): AdminListQuery {
   return AdminListQuery.parse(raw);
 }
 
-/** The address of the list with `change` applied (undefined removes a value). */
-export function adminListHref(q: AdminListQuery, change: Partial<AdminListQuery> = {}): string {
+function hrefWith(
+  q: AdminListQuery,
+  change: Partial<AdminListQuery>,
+  defaults: ListDefaults,
+): string {
   const next = { ...q, ...change };
   const out = new URLSearchParams();
   for (const [key, name] of Object.entries(PARAMS)) {
     const v = next[key as keyof AdminListQuery];
     if (v === undefined) continue;
-    if (key === 'view' && v === 'all') continue;
-    if (key === 'sort' && v === 'updated') continue;
+    if (key === 'view' && v === defaults.view) continue;
+    if (key === 'sort' && v === defaults.sort) continue;
     if (key === 'dir' && v === 'desc') continue;
     if (key === 'page' && v === 1) continue;
+    // "Filed directly here" means nothing without a category.
+    if (key === 'direct' && next.category === undefined) continue;
     out.set(name, String(v));
   }
   const qs = out.toString();
-  return qs ? `/items?${qs}` : '/items';
+  return qs ? `${defaults.path}?${qs}` : defaults.path;
+}
+
+/**
+ * The list query from the page address. A value that doesn't make sense is
+ * dropped (the list just isn't filtered by it), never an error page.
+ */
+export function parseAdminListQuery(params: URLSearchParams): AdminListQuery {
+  return parseWith(params, LIST_DEFAULTS);
+}
+
+/** The address of the list with `change` applied (undefined removes a value). */
+export function adminListHref(q: AdminListQuery, change: Partial<AdminListQuery> = {}): string {
+  return hrefWith(q, change, LIST_DEFAULTS);
+}
+
+/** The review scroll's query: the list's filters, starting at drafts, newest first. */
+export function parseScrollQuery(params: URLSearchParams): AdminListQuery {
+  return parseWith(params, SCROLL_DEFAULTS);
+}
+
+/** The address of the review scroll with `change` applied. */
+export function scrollHref(q: AdminListQuery, change: Partial<AdminListQuery> = {}): string {
+  return hrefWith(q, change, SCROLL_DEFAULTS);
 }
 
 /** Any filter beyond the view tabs. */
@@ -122,6 +166,7 @@ export function hasAdminFilters(q: AdminListQuery): boolean {
     q.tag !== undefined ||
     q.parting !== undefined ||
     q.missing !== undefined ||
+    q.fix !== undefined ||
     q.priceMin !== undefined ||
     q.priceMax !== undefined ||
     q.valueMin !== undefined ||
@@ -176,11 +221,15 @@ function conditions(q: AdminListQuery): SQL[] {
       OR EXISTS (SELECT 1 FROM item_categories ic JOIN categories c ON c.id = ic.category_id
                  WHERE ic.item_id = items.id AND ${contains(sql`c.name`, t)}))`);
   }
-  if (q.category) {
+  if (q.category && q.direct) {
+    where.push(sql`EXISTS (SELECT 1 FROM item_categories ic
+      WHERE ic.item_id = items.id AND ic.category_id = ${q.category})`);
+  } else if (q.category) {
     where.push(sql`EXISTS (SELECT 1 FROM item_categories ic
       JOIN category_closure cc ON cc.descendant_id = ic.category_id
       WHERE ic.item_id = items.id AND cc.ancestor_id = ${q.category})`);
   }
+  if (q.fix) where.push(sql`EXISTS (SELECT 1 FROM item_fix_marks f WHERE f.item_id = items.id)`);
   if (q.tag) {
     where.push(
       sql`EXISTS (SELECT 1 FROM item_tags it WHERE it.item_id = items.id AND it.tag_id = ${q.tag})`,
@@ -196,6 +245,10 @@ function conditions(q: AdminListQuery): SQL[] {
     );
   } else if (q.missing === 'category') {
     where.push(sql`NOT EXISTS (SELECT 1 FROM item_categories ic WHERE ic.item_id = items.id)`);
+  } else if (q.missing === 'tags') {
+    // A tag in the trash doesn't count (D-84): it shows nowhere.
+    where.push(sql`NOT EXISTS (SELECT 1 FROM item_tags it JOIN tags tg ON tg.id = it.tag_id
+      WHERE it.item_id = items.id AND tg.deleted_at IS NULL)`);
   }
   if (q.priceMin !== undefined) {
     where.push(sql`items.purchase_price_cents >= ${Math.round(q.priceMin * 100)}`);
@@ -226,6 +279,8 @@ function conditions(q: AdminListQuery): SQL[] {
 
 const SORT_SQL: Record<AdminListQuery['sort'], string> = {
   updated: 'items.updated_at',
+  // When it was posted (imported posts keep their Instagram date), else when it was added.
+  newest: 'coalesce(items.posted_at, items.created_at)',
   created: 'items.created_at',
   posted: 'items.posted_at',
   title: 'lower(items.title)',

@@ -18,6 +18,7 @@ How to use your collection's admin, in plain words. Search above, or pick a topi
 ## Finding and changing many at once
 
 - [Finding things](finding-things.md): the item list's search, filters and sorts, and the "missing alt text" report.
+- [Browsing and marking things to fix](browsing.md): Browse by category, the review scroll, and "Needs fixing" marks.
 - [Bulk actions](bulk-actions.md): changing many ticked items at once.
 - [Wishlist and parting](wishlist.md): things you want, "I got it", and things you'd part with.
 

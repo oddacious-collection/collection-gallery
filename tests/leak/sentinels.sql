@@ -79,6 +79,11 @@ INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES
 INSERT OR IGNORE INTO category_tag_suggestions (category_id, tag_name, position) VALUES
   ('01SENTC0000000000000000001', 'SENTINEL-SQL-CATEGORY-TAG-SUGGESTION', 0);
 
+-- Train 1 (admin browsing): a "Needs fixing" mark on the PUBLIC item. Its
+-- note is admin-only (item_fix_marks, its own table): it must appear nowhere.
+INSERT OR IGNORE INTO item_fix_marks (item_id, note, marked_at) VALUES
+  ('01SENTP0000000000000000001', 'SENTINEL-SQL-FIX-NOTE', '1901-02-03T04:05:06.000Z');
+
 -- An old slug of a private item must 404 (never redirect); one of a public item redirects.
 INSERT OR IGNORE INTO slug_redirects (old_slug, item_id, created_at) VALUES
   ('sentinel-sql-private-old-slug', '01SENTV0000000000000000001', '1901-02-03T04:05:06.000Z'),

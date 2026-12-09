@@ -17,6 +17,7 @@ const [inbox, toReview, newMessages] = await Promise.all([
 const nav = [
   { href: '/items', label: 'Items', current: path === '/items' && view !== 'trash' },
   { href: '/items/new', label: 'New item', current: path === '/items/new' },
+  { href: '/browse', label: 'Browse', current: path.startsWith('/browse') },
   {
     href: '/inbox',
     label: inbox > 0 ? `Inbox (${inbox})` : 'Inbox',

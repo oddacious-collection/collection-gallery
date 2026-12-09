@@ -1,0 +1,225 @@
+---
+/**
+ * Browse one category (or the uncategorized items): breadcrumbs back up, its
+ * subcategories as cover tiles with counts, then a thumbnail grid of every
+ * item in it and its subcategories (or, with "filed directly here", only the
+ * items filed in it), every status with its badge, a status filter and
+ * "Needs fixing", 60 a page. The grid is the item list's own query
+ * (searchAdminItems), newest first.
+ */
+import { env } from 'cloudflare:workers';
+import {
+  AdminListQuery,
+  BROWSE_PAGE,
+  browseStatusCounts,
+  browseTiles,
+  categoryTrail,
+  coverThumbKeys,
+  fixMarksFor,
+  parseAdminListQuery,
+  parseBrowseTarget,
+  searchAdminItems,
+} from '@cg/core/admin';
+import Admin from '../../layouts/Admin.astro';
+import { STATUS_LABEL } from '../../lib/format.ts';
+import { editHref, itemAnchor, itemCount } from '../../lib/browse.ts';
+import '../../styles/browse.css';
+
+const param = String(Astro.params['id']);
+const target = parseBrowseTarget(param);
+if (target === null) return new Response(null, { status: 404 });
+const uncategorized = target === 'uncategorized';
+const trail = uncategorized ? [] : await categoryTrail(env.DB, param);
+if (trail === null) return new Response(null, { status: 404 });
+const name = uncategorized ? 'Uncategorized' : (trail[trail.length - 1]?.name ?? '');
+
+// Only the status, "filed directly here", "Needs fixing" and the page come
+// from the address; everything else is this page's own.
+type View = 'all' | 'draft' | 'public' | 'private' | 'wishlist';
+const asked = parseAdminListQuery(Astro.url.searchParams);
+const view: View = asked.view === 'trash' ? 'all' : asked.view;
+const state = {
+  view,
+  direct: !uncategorized && asked.direct === '1',
+  fix: asked.fix === '1',
+  page: asked.page,
+};
+const query: AdminListQuery = AdminListQuery.parse({
+  view: state.view,
+  ...(uncategorized ? { missing: 'category' } : { category: param }),
+  ...(state.direct ? { direct: '1' } : {}),
+  ...(state.fix ? { fix: '1' } : {}),
+  sort: 'newest',
+  dir: 'desc',
+  page: state.page,
+});
+const href = (change: Partial<typeof state> = {}) => {
+  const n = { ...state, ...change };
+  const out = new URLSearchParams();
+  if (n.view !== 'all') out.set('view', n.view);
+  if (n.direct) out.set('direct', '1');
+  if (n.fix) out.set('fix', '1');
+  if (n.page > 1) out.set('page', String(n.page));
+  const qs = out.toString();
+  return `/browse/${param}${qs ? `?${qs}` : ''}`;
+};
+
+const [{ rows, total }, tiles, counts] = await Promise.all([
+  searchAdminItems(env.DB, query, BROWSE_PAGE),
+  uncategorized ? Promise.resolve([]) : browseTiles(env.DB, param),
+  browseStatusCounts(
+    env.DB,
+    uncategorized ? 'uncategorized' : { categoryId: param, direct: state.direct },
+  ),
+]);
+const ids = rows.map((r) => r.id);
+const [thumbs, marks] = await Promise.all([coverThumbKeys(env.DB, ids), fixMarksFor(env.DB, ids)]);
+const pages = Math.max(1, Math.ceil(total / BROWSE_PAGE));
+const here = href();
+const VIEWS: Array<{ view: View; label: string; n: number }> = [
+  { view: 'all', label: 'All', n: counts.all },
+  { view: 'draft', label: 'Drafts', n: counts.draft },
+  { view: 'public', label: 'Public', n: counts.public },
+  { view: 'private', label: 'Private', n: counts.private },
+  { view: 'wishlist', label: 'Wishlist', n: counts.wishlist },
+];
+const listParams = new URLSearchParams(
+  uncategorized
+    ? { missing: 'category' }
+    : { cat: param, ...(state.direct ? { direct: '1' } : {}) },
+);
+if (state.view !== 'all') listParams.set('view', state.view);
+if (state.fix) listParams.set('fix', '1');
+// The scroll starts at the drafts unless told otherwise: always say which.
+const scrollParams = new URLSearchParams(listParams);
+scrollParams.set('view', state.view);
+---
+
+<Admin title={`${name} · Browse · Admin`}>
+  <nav aria-label="Breadcrumbs">
+    <ol class="crumbs">
+      <li>
+        <a href="/browse">Browse</a>
+      </li>
+      {trail.slice(0, -1).map((c) => (
+        <li>
+          <a href={`/browse/${c.id}`}>{c.name}</a>
+        </li>
+      ))}
+      <li aria-current="page">{name}</li>
+    </ol>
+  </nav>
+  <h1>{name}</h1>
+  <p class="hint">
+    {uncategorized
+      ? 'Items in no category yet, every status.'
+      : state.direct
+        ? `Items filed directly in ${name}, every status.`
+        : `Everything in ${name} and its subcategories, every status.`}{' '}
+    <a href={`/items?${listParams}`}>Open in the item list</a> ·{' '}
+    <a href={`/review/scroll?${scrollParams}`}>Scroll through these</a>
+  </p>
+
+  {tiles.length > 0 && (
+    <section aria-labelledby="sub-h">
+      <h2 id="sub-h">Subcategories</h2>
+      <ul class="tile-grid">
+        {tiles.map((t) => (
+          <li>
+            <a href={`/browse/${t.id}`}>
+              {t.thumbKey ? (
+                <img class="tile-photo" src={`/media/${t.thumbKey}`} alt="" loading="lazy" />
+              ) : (
+                <span class="tile-photo" aria-hidden="true" />
+              )}
+              <span class="tile-text">
+                <span class="tile-name">{t.name}</span>
+                <span class="hint">
+                  {itemCount(t.items)}
+                  {t.needsFixing > 0 &&
+                    ` · ${t.needsFixing} need${t.needsFixing === 1 ? 's' : ''} fixing`}
+                </span>
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
+
+  <section aria-labelledby="items-h">
+    <h2 id="items-h">Items</h2>
+    <nav class="filters" aria-label="Status">
+      {VIEWS.map((v) => (
+        <a
+          href={href({ view: v.view, page: 1 })}
+          aria-current={state.view === v.view ? 'page' : undefined}
+        >
+          {v.label} ({v.n})
+        </a>
+      ))}
+    </nav>
+    <nav class="filters" aria-label="More filters">
+      <a href={href({ fix: !state.fix, page: 1 })} aria-current={state.fix ? 'page' : undefined}>
+        {state.fix ? '✓ ' : ''}Needs fixing only ({counts.needsFixing})
+      </a>
+      {!uncategorized && (
+        <a
+          href={href({ direct: !state.direct, page: 1 })}
+          aria-current={state.direct ? 'page' : undefined}
+        >
+          {state.direct ? '✓ ' : ''}Only items filed directly here
+        </a>
+      )}
+    </nav>
+    {rows.length === 0 ? (
+      <p class="muted">No items here with these filters.</p>
+    ) : (
+      <ul class="browse-grid">
+        {rows.map((item) => {
+          const mark = marks.get(item.id);
+          return (
+            <li id={itemAnchor(item.id)}>
+              <a href={editHref(item.id, `${here}#${itemAnchor(item.id)}`)}>
+                {thumbs.has(item.id) ? (
+                  <img
+                    class="tile-photo"
+                    src={`/media/${thumbs.get(item.id)}`}
+                    alt=""
+                    loading="lazy"
+                  />
+                ) : (
+                  <span class="tile-photo" aria-hidden="true" />
+                )}
+                <span class="tile-text">
+                  <span class="tile-name">{item.title}</span>
+                </span>
+              </a>
+              <p class="tile-badges">
+                {item.kind === 'wishlist' ? (
+                  <span class="badge wishlist">Wishlist</span>
+                ) : (
+                  <span class={`badge ${item.status}`}>{STATUS_LABEL[item.status]}</span>
+                )}
+                {mark && (
+                  <span class="badge fix" title={mark.note || undefined}>
+                    Needs fixing
+                  </span>
+                )}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+    )}
+    {pages > 1 && (
+      <nav class="filters" aria-label="Pages">
+        {state.page > 1 && <a href={href({ page: state.page - 1 })}>← Previous</a>}
+        <span class="hint">
+          Page {state.page} of {pages} ({itemCount(total)})
+        </span>
+        {state.page < pages && <a href={href({ page: state.page + 1 })}>Next →</a>}
+      </nav>
+    )}
+  </section>
+</Admin>

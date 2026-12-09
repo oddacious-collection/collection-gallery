@@ -132,6 +132,8 @@ export interface CollectionSummary {
   /** Month ends, oldest first: the sum of each item's latest valuation by then. */
   valueOverTime: Array<{ month: string; estimateCents: number }>;
   recent: Array<{ id: string; title: string; status: string; createdAt: string }>;
+  /** Items (not in the trash) marked "Needs fixing" (fix-marks.ts). */
+  needsFixing: number;
 }
 
 const LIVE = `i.deleted_at IS NULL AND i.kind = 'owned'`;
@@ -142,7 +144,7 @@ export async function collectionSummary(
   d1: D1Database,
   now: Date = new Date(),
 ): Promise<CollectionSummary> {
-  const [statuses, totals, cats, vals, recent] = await d1.batch([
+  const [statuses, totals, cats, vals, recent, fixes] = await d1.batch([
     d1.prepare(
       `SELECT i.kind AS kind, i.status AS status, count(*) AS n FROM items i
        WHERE i.deleted_at IS NULL GROUP BY i.kind, i.status`,
@@ -175,6 +177,11 @@ export async function collectionSummary(
     d1.prepare(
       `SELECT i.id AS id, i.title AS title, i.status AS status, i.created_at AS createdAt
        FROM items i WHERE ${LIVE} ORDER BY i.created_at DESC LIMIT 10`,
+    ),
+    // The same count as the item list's "Needs fixing" filter (the wishlist too).
+    d1.prepare(
+      `SELECT count(*) AS n FROM item_fix_marks f
+       JOIN items i ON i.id = f.item_id WHERE i.deleted_at IS NULL`,
     ),
   ]);
 
@@ -245,6 +252,7 @@ export async function collectionSummary(
       now,
     ),
     recent: recent?.results as CollectionSummary['recent'],
+    needsFixing: (fixes?.results[0] as { n?: number } | undefined)?.n ?? 0,
   };
 }
 
