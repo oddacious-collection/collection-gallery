@@ -36,6 +36,20 @@ import { markerMatcher } from './match.ts';
  */
 const pacers = new Map<LimitAction, { times: number[]; turn: Promise<void>; waited: number }>();
 
+/**
+ * When the Worker last ran each search (R-14), for the whole process like
+ * `pacers`: the self-check and both phases are one visitor to the Worker.
+ * Per crawl was wrong (staging, 2026-12-09): phase B's search page found the
+ * search still remembered from phase A, so the Worker didn't run it again,
+ * yet a fresh map noted a new run, trusted it for 4 more minutes, and sent
+ * its feed pages unpaced after the Worker's memory had lapsed (11 refusals).
+ * Shared, a run is noted at its earliest possible time: if the Worker did
+ * restart between phases and forget, the always-paced search page runs the
+ * search again, so the Worker's memory is newer than the crawler assumes and
+ * the crawler only paces more, never less.
+ */
+const searchRuns = new Map<string, number>();
+
 /** Address parameters that page through a list or show it differently: never part of a search. */
 const PAGING_PARAMS = new Set(['page', 'view', 'offset', 'limit', 'i', 'shuffle', 'n']);
 
@@ -326,12 +340,6 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     await new Promise((r) => setTimeout(r, wait));
     return done;
   };
-  /**
-   * When the Worker last ran each search for this crawl (R-14). Per crawl:
-   * a later phase may follow a restarted Worker that remembers nothing, so
-   * it starts by pacing everything again.
-   */
-  const searchRuns = new Map<string, number>();
   const limitedAction = (path: string): LimitAction | null =>
     limitedActionOf(path, base, { at: searchRuns, now: Date.now() });
   /**
