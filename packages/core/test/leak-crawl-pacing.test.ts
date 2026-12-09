@@ -108,4 +108,19 @@ describe('crawler pacing (D-105, R-14)', () => {
     expect(runs.get(key)).toBe(1_000 + RECENT_SEARCH_MS + 30_000);
     expect(at(1_000 + RECENT_SEARCH_MS + 31_000)).toBeNull();
   });
+
+  it('keeps one record across phases: a phase B search page inside phase A memory does not extend the trust (staging, 2026-12-09)', () => {
+    // The crawler keeps one map for the whole process (crawl.ts `searchRuns`).
+    const runs = new Map<string, number>();
+    const key = searchKeyOf('/search?q=chondrite', BASE) ?? '';
+    const feed = '/feed?q=chondrite&offset=0&limit=5';
+    noteSearchRun(runs, key, 0); // phase A: the Worker runs it and remembers it until 5:00
+    noteSearchRun(runs, key, 3 * MIN); // phase B's search page: remembered, not run again
+    // At 4:45 the Worker's memory is nearly gone: the feed page must be paced.
+    expect(limitedActionOf(feed, BASE, { at: runs, now: 4.75 * MIN })).toBe('search');
+    // A fresh map per phase (the old bug) would have trusted it until 7:00.
+    const fresh = new Map<string, number>();
+    noteSearchRun(fresh, key, 3 * MIN);
+    expect(limitedActionOf(feed, BASE, { at: fresh, now: 4.75 * MIN })).toBeNull();
+  });
 });
