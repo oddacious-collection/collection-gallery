@@ -50,6 +50,12 @@ export const ADMIN_ONLY_404: ReadonlyArray<{ label: string; path: string }> = [
     label: 'archive download',
     path: '/api/archive?part=1&at=2026-01-01T00:00:00.000Z&fp=0123456789abcdef',
   },
+  // The Security page and the security log's CSV download (IP addresses) are admin-only.
+  { label: 'security page', path: '/security' },
+  {
+    label: 'security log download',
+    path: '/api/security/export?kind=requests&from=2026-12-01&to=2026-12-07',
+  },
 ];
 
 export function phaseChecks(
