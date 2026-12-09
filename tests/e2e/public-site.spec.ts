@@ -283,6 +283,62 @@ test.describe('search (PUB-08)', () => {
   });
 });
 
+test.describe('search words in item, feed and slideshow addresses (R-14)', () => {
+  test('one search counts once however its results are browsed; new words count as new searches', async ({
+    request,
+  }) => {
+    // The search itself, then its pages, views, items, feed and slideshow:
+    // well past the 10-in-10-seconds limit, and none of it refused.
+    expect((await request.get(`${PUBLIC}/search?q=iron`)).status()).toBe(200);
+    const sameSearch = [
+      '/search?q=iron&view=list',
+      '/search?q=iron&view=feed',
+      '/search?q=IRON',
+      '/item/gibeon-iron-meteorite?q=iron',
+      '/item/seymchan-pallasite-slice?q=iron',
+      '/feed?q=iron&offset=0&limit=2',
+      '/feed?q=iron&offset=1&limit=2',
+      '/slideshow?q=iron',
+      '/slideshow?q=iron&i=1',
+      '/search?q=iron&view=masonry',
+      '/item/gibeon-iron-meteorite?q=iron&view=grid',
+      '/search?q=iron%20',
+    ];
+    for (const path of sameSearch) {
+      const res = await request.get(`${PUBLIC}${path}`);
+      expect(res.status(), path).toBe(200);
+    }
+    const inSearch = await request.get(`${PUBLIC}/item/gibeon-iron-meteorite?q=iron`);
+    expect(await inSearch.text()).toContain('href="/search?q=iron"'); // still in its search
+    // Only a refused one says no-store (the leak crawler tells them apart by it).
+    expect(inSearch.headers()['cache-control'] ?? '').not.toContain('no-store');
+
+    // New words in item addresses are new searches: they count, and once
+    // over the limit the item is still shown, outside any search.
+    const items = [];
+    for (let i = 0; i < 12; i++)
+      items.push(await request.get(`${PUBLIC}/item/gibeon-iron-meteorite?q=etched${i}`));
+    expect(items.every((r) => r.status() === 200)).toBe(true);
+    const limited = items.at(-1);
+    expect(limited?.headers()['cache-control']).toBe('no-store');
+    const page = (await limited?.text()) ?? '';
+    expect(page).not.toContain('q=etched11'); // shown outside the search
+
+    // Over the limit, a new search's feed and slideshow say "try again later".
+    const feed = await request.get(`${PUBLIC}/feed?q=slice&offset=0&limit=2`);
+    expect(feed.status()).toBe(429);
+    expect(feed.headers()['cache-control']).toBe('no-store');
+    expect(feed.headers()['x-cg-rule']).toBeUndefined();
+    const show = await request.get(`${PUBLIC}/slideshow?q=slice`);
+    expect(show.status()).toBe(429);
+    expect(await show.text()).toContain('Too many searches right now. Please try again later.');
+    expect(show.headers()['retry-after']).toBeUndefined();
+    // What this visitor already searched still works.
+    expect((await request.get(`${PUBLIC}/feed?q=iron&offset=0&limit=2`)).status()).toBe(200);
+    expectNoCookies(feed);
+  });
+});
+
 test.describe('item page and feed (PUB-04, PUB-05)', () => {
   test('carousel arrows and keys move between photos', async ({ page }) => {
     await page.goto(`${PUBLIC}/item/seymchan-pallasite-slice`);

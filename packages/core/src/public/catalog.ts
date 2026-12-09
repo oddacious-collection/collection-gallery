@@ -146,6 +146,12 @@ export type ListContext = (
    * same scope without it, so the button always lands somewhere.
    */
   away?: string[];
+  /**
+   * A search's remembered result list (R-14): internal IDs in this
+   * context's order, set only by server code (`rememberSearch`), never read
+   * from an address. Each use rechecks that the items are still public.
+   */
+  searchIds?: readonly string[];
 };
 
 /** Most `away` categories in one scope (an item rarely has more top-level categories). */
@@ -343,6 +349,9 @@ async function scopeIdsExact(db: Db, ctx: ListContext): Promise<string[]> {
   const away = awayCondition(ctx.away);
   if (!base || !away) return [];
   const cond = away.length ? sql.join([base, ...away], sql` AND `) : base;
+  if (ctx.kind === 'search' && ctx.searchIds && away.length === 0) {
+    return liveIds(db, ctx.searchIds);
+  }
   if (ctx.kind === 'search') {
     const match = toFtsQuery(ctx.q);
     if (!match) return [];
@@ -389,6 +398,52 @@ export async function shufflePick(
   return row?.slug ?? null;
 }
 
+/**
+ * A search's whole result list (at most SEARCH_MAX_RESULTS internal IDs), in
+ * the context's order: the remembered list (R-14) rechecked, or one search.
+ */
+async function searchList(db: Db, ctx: ListContext & { kind: 'search' }): Promise<string[]> {
+  if (ctx.searchIds) return liveIds(db, ctx.searchIds);
+  return runSearch(db, ctx);
+}
+
+/** One full-text search: every match's ID (at most SEARCH_MAX_RESULTS), in the context's order. */
+async function runSearch(db: Db, ctx: ListContext & { kind: 'search' }): Promise<string[]> {
+  const cond = contextCondition(ctx);
+  const match = toFtsQuery(ctx.q);
+  if (!cond || !match) return [];
+  const { with: prefix, order } = orderOf(ctx);
+  const rows = await db.all<{ id: string }>(sql`${prefix} SELECT items.id AS id
+    FROM search_index JOIN items ON items.id = search_index.item_id
+    WHERE search_index MATCH ${match} AND ${publiclyVisible} AND ${cond}
+    ORDER BY ${order} LIMIT ${SEARCH_MAX_RESULTS}`);
+  return rows.map((r) => r.id);
+}
+
+/**
+ * The search result list for a search context, for remembering (R-14):
+ * public items' internal IDs only, in the context's order. Server-side
+ * only: never rendered or sent.
+ */
+export async function searchResultIds(d1: D1Database, ctx: ListContext): Promise<string[]> {
+  if (ctx.kind !== 'search') return [];
+  return runSearch(drizzle(d1), ctx);
+}
+
+/**
+ * The IDs still publicly visible, in the given order (INV-1: a remembered
+ * list may be minutes old, so visibility is checked on every use). One
+ * bound value (a JSON array), whatever the length: D1 allows 100.
+ */
+async function liveIds(db: Db, ids: readonly string[]): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const list = ids.slice(0, SEARCH_MAX_RESULTS);
+  const rows = await db.all<{ id: string }>(sql`SELECT items.id AS id FROM items
+    WHERE items.id IN (SELECT value FROM json_each(${JSON.stringify(list)})) AND ${publiclyVisible}`);
+  const live = new Set(rows.map((r) => r.id));
+  return list.filter((id) => live.has(id));
+}
+
 /** Internal ids of a context's items, in display order. */
 async function contextIds(
   db: Db,
@@ -407,16 +462,8 @@ async function contextIds(
   }
   const { with: prefix, order } = orderOf(ctx);
   if (ctx.kind === 'search') {
-    const match = toFtsQuery(ctx.q);
-    if (!match) return { ids: [], total: 0 };
-    const from = sql`FROM search_index JOIN items ON items.id = search_index.item_id
-      WHERE search_index MATCH ${match} AND ${publiclyVisible} AND ${cond}`;
-    const [rows, count] = await Promise.all([
-      db.all<{ id: string }>(sql`${prefix} SELECT items.id AS id ${from}
-        ORDER BY ${order} LIMIT ${lim} OFFSET ${off}`),
-      db.get<{ n: number }>(sql`SELECT count(*) AS n ${from}`),
-    ]);
-    return { ids: rows.map((r) => r.id), total: Math.min(count?.n ?? 0, SEARCH_MAX_RESULTS) };
+    const all = await searchList(db, ctx);
+    return { ids: all.slice(off, off + lim), total: all.length };
   }
   const where = sql`WHERE ${publiclyVisible} AND ${cond}`;
   const [rows, count] = await Promise.all([
@@ -705,12 +752,7 @@ export async function contextPosition(
     return index === -1 ? null : index;
   }
   if (ctx.kind === 'search') {
-    const { ids } = await contextIds(db, ctx, 0, 100);
-    // Search contexts are short; walk them in pages.
-    const all = [...ids];
-    for (let off = 100; all.length === off && off < SEARCH_MAX_RESULTS; off += 100) {
-      all.push(...(await contextIds(db, ctx, off, 100)).ids);
-    }
+    const all = await searchList(db, ctx);
     const rows = await db.all<{ id: string }>(
       sql`SELECT items.id AS id FROM items WHERE items.slug = ${slug} AND ${publiclyVisible}`,
     );

@@ -23,6 +23,7 @@
 
 import {
   type LimitAction,
+  RECENT_SEARCH_MS,
   VISITOR_LIMITS,
   nextAllowedAt,
 } from '../../packages/core/src/visitor-limit.ts';
@@ -34,6 +35,80 @@ import { markerMatcher } from './match.ts';
  * they must pace against one shared history (D-105).
  */
 const pacers = new Map<LimitAction, { times: number[]; turn: Promise<void>; waited: number }>();
+
+/** Address parameters that page through a list or show it differently: never part of a search. */
+const PAGING_PARAMS = new Set(['page', 'view', 'offset', 'limit', 'i', 'shuffle', 'n']);
+
+/**
+ * The search an address shows results of (R-14), as the crawler tells
+ * searches apart, or null for none. Search words on the search page, item
+ * pages, feed fragments and the slideshow; paging and views left out.
+ *
+ * Deliberately finer than the Worker's own key (search-memory.ts
+ * `searchSignature`, which also lower-cases the words and drops values it
+ * ignores): two addresses with the same key here are always one search to
+ * the Worker, so the crawler can only ever pace too much, never too little.
+ * The search page ignores an `in=` that isn't a top-level category while
+ * the other pages don't, so a search page with `in=` is a search of its own.
+ */
+export function searchKeyOf(path: string, base: string | URL): string | null {
+  const u = new URL(path, base);
+  if (!(u.searchParams.get('q') ?? '').trim()) return null;
+  const searchPage = u.pathname === '/search';
+  const list =
+    u.pathname === '/feed' || u.pathname === '/slideshow' || /^\/item\/[^/]+$/.test(u.pathname);
+  if (!searchPage && !list) return null;
+  const pairs = [...u.searchParams]
+    .filter(([k]) => !PAGING_PARAMS.has(k))
+    .map(([k, v]) => `${k}=${k === 'q' ? v.trim() : v}`)
+    .sort();
+  return JSON.stringify([searchPage && u.searchParams.has('in') ? 'search-in' : 'list', pairs]);
+}
+
+/**
+ * How long after the Worker ran a search (as the crawler saw it: when the
+ * request went out) the crawler trusts it is still remembered. The Worker
+ * remembers for RECENT_SEARCH_MS (its edge copy for as long); a minute
+ * less leaves room for the request's own time and the clocks.
+ */
+export const TRUST_SEARCH_MS = RECENT_SEARCH_MS - 60_000;
+
+/**
+ * Which per-visitor limit a request counts against (D-105), if any, so the
+ * crawler can pace it. Surprise me: every /shuffle request. Search: every
+ * search page, and (R-14) item pages, feed fragments and the slideshow with
+ * search words, unless `runs` says the Worker ran that search within
+ * TRUST_SEARCH_MS: it doesn't count a search it remembers (search-memory.ts,
+ * visitor-limit.ts `isRecentSearch`), so those go unpaced.
+ */
+export function limitedActionOf(
+  path: string,
+  base: string | URL,
+  runs?: { at: ReadonlyMap<string, number>; now: number },
+): LimitAction | null {
+  const u = new URL(path, base);
+  if (u.pathname.startsWith('/shuffle')) return 'shuffle';
+  const key = searchKeyOf(path, base);
+  if (key === null) return null;
+  if (u.pathname === '/search') return 'search';
+  const ran = runs?.at.get(key);
+  const remembered =
+    ran !== undefined && runs !== undefined && runs.now >= ran && runs.now - ran < TRUST_SEARCH_MS;
+  return remembered ? null : 'search';
+}
+
+/**
+ * Notes that the Worker went through with a search the crawler sent at
+ * `sentAt` (answered, not refused). The Worker runs and remembers a search
+ * at the first request after its memory has lapsed; later requests in those
+ * 5 minutes neither run it nor extend the memory. So a new run is noted only
+ * once the last one has surely lapsed (with a 30 s margin); in between, the
+ * crawler paces as if it counted.
+ */
+export function noteSearchRun(runs: Map<string, number>, key: string, sentAt: number): void {
+  const last = runs.get(key);
+  if (last === undefined || sentAt - last >= RECENT_SEARCH_MS + 30_000) runs.set(key, sentAt);
+}
 
 /** How many searches and shuffles this process made so far, and how long it waited for its turn (for the run's summary). */
 export function pacingReport(): string {
@@ -251,18 +326,38 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     await new Promise((r) => setTimeout(r, wait));
     return done;
   };
-  const limitedAction = (path: string): LimitAction | null => {
-    if (path.startsWith('/shuffle')) return 'shuffle';
-    const u = new URL(path, base);
-    return u.pathname === '/search' && u.searchParams.get('q') ? 'search' : null;
-  };
+  /**
+   * When the Worker last ran each search for this crawl (R-14). Per crawl:
+   * a later phase may follow a restarted Worker that remembers nothing, so
+   * it starts by pacing everything again.
+   */
+  const searchRuns = new Map<string, number>();
+  const limitedAction = (path: string): LimitAction | null =>
+    limitedActionOf(path, base, { at: searchRuns, now: Date.now() });
+  /**
+   * A refusal the page itself can't show as a 429: an item page whose search
+   * was over the limit still shows the item, outside the search, and says
+   * `no-store` (R-14). Either way it is a failure, never a skip (D-89).
+   */
+  const refused = (path: string, res: Response): boolean =>
+    res.status === 429 ||
+    (searchKeyOf(path, base) !== null &&
+      path.startsWith('/item/') &&
+      res.status === 200 &&
+      /\bno-store\b/.test(res.headers.get('cache-control') ?? ''));
 
   /** One page, taking its turn first if it's a search or a shuffle. */
   const get = async (path: string) => {
     const action = limitedAction(path);
     const endTurn = action ? await pace(action) : () => {};
+    const sentAt = Date.now();
     try {
-      return await fetchScanned(path);
+      const got = await fetchScanned(path);
+      const key = action === 'search' ? searchKeyOf(path, base) : null;
+      if (key !== null && got.res.status === 200 && !refused(path, got.res)) {
+        noteSearchRun(searchRuns, key, sentAt);
+      }
+      return got;
     } finally {
       endTurn();
     }
@@ -474,12 +569,14 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
       if (loc) enqueue(loc);
       return;
     }
-    if (res.status === 429) {
+    if (refused(path, res)) {
       // Refused (D-105): the page is still scanned, but a refused search or
       // shuffle leaves its items unchecked, so that's a failure, not a skip
       // (D-89). Most likely another visitor on the same address (someone
       // browsing staging from this computer) used up the allowance.
-      fail(`${where}: limited (429); is someone else on this address using search or Surprise me?`);
+      fail(
+        `${where}: limited (${res.status}); is someone else on this address using search or Surprise me?`,
+      );
       return;
     }
     if (!type.startsWith('text/html')) return;
@@ -503,6 +600,10 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
       const path = `/feed?${ctx}${sub}${ctx ? '&' : ''}offset=${offset}&limit=5`;
       const { res, text } = await get(path);
       scan(show(path), res, text, path);
+      if (refused(path, res)) {
+        fail(`${show(path)}: limited (${res.status}); the rest of this list is unchecked`);
+        break;
+      }
       for (const link of linksIn(text)) enqueue(link);
       if (!text.includes('<article')) break;
     }
@@ -511,6 +612,7 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
   await drain(async (path) => {
     const { res, text } = await get(path);
     scan(show(path), res, text, path);
+    if (refused(path, res)) fail(`${show(path)}: limited (${res.status})`);
     if (path.startsWith('/media/')) files++;
     else pages++;
   });

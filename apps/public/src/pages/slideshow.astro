@@ -11,16 +11,21 @@
  * Previous/Next, ←/→ and Space; full screen where the browser allows it; the
  * next item is fetched from this same page (`?i=` + 1) before it's needed.
  * The same public queries and component data as the item page, so it can't
- * show anything the item page wouldn't (INV-1).
+ * show anything the item page wouldn't (INV-1). A search's list is
+ * remembered (R-14): a new search counts against the search limit, and over
+ * it the visitor gets "try again later".
  */
 import { env } from 'cloudflare:workers';
 import { listContextItems } from '@cg/core/public';
 import Base from '../layouts/Base.astro';
 import { contextFromUrl, contextQuery, itemHref } from '../lib/context.ts';
+import { withRememberedSearch } from '../lib/search-memory.ts';
 import { largest, mediaUrl, sourceFor, srcset } from '../lib/images.ts';
 import { siteInfo } from '../lib/site.ts';
 
-const context = contextFromUrl(Astro.url);
+const remembered = await withRememberedSearch(Astro.request, contextFromUrl(Astro.url));
+if (!remembered.ok) return Astro.rewrite('/try-again-later?for=search');
+const context = remembered.context;
 const asked = Number.parseInt(Astro.url.searchParams.get('i') ?? '0', 10);
 const { total } = await listContextItems(env.DB, context, 0, 0);
 if (total === 0) return new Response(null, { status: 404 });

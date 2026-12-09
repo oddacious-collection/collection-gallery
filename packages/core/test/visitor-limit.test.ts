@@ -5,8 +5,12 @@ import {
   VISITOR_LIMITS,
   decide,
   emptyState,
+  RECENT_SEARCH_MAX,
+  RECENT_SEARCH_MS,
   forgetAt,
+  isRecentSearch,
   nextAllowedAt,
+  noteRecentSearch,
   worthKeeping,
 } from '../src/visitor-limit.ts';
 
@@ -168,5 +172,41 @@ describe('escalating limits per visitor (D-105)', () => {
         mine.push(now);
       }
     }
+  });
+});
+
+describe('recent searches (R-14): a search this visitor just ran is not counted again', () => {
+  const key = (c: string) => c.repeat(64);
+
+  it('remembers a search for RECENT_SEARCH_MS, then counts it again', () => {
+    const s = noteRecentSearch(emptyState(), key('a'), 1_000);
+    expect(isRecentSearch(s, key('a'), 1_000)).toBe(true);
+    expect(isRecentSearch(s, key('a'), 1_000 + RECENT_SEARCH_MS - 1)).toBe(true);
+    expect(isRecentSearch(s, key('a'), 1_000 + RECENT_SEARCH_MS)).toBe(false);
+    expect(isRecentSearch(s, key('b'), 1_000)).toBe(false);
+    expect(isRecentSearch(undefined, key('a'), 1_000)).toBe(false);
+    // A time from the future (a clock step) is not "recent".
+    expect(isRecentSearch(s, key('a'), 999)).toBe(false);
+  });
+
+  it('keeps only keys (64 hex digits), at most RECENT_SEARCH_MAX, dropping the oldest and expired', () => {
+    expect(noteRecentSearch(emptyState(), 'iron meteorite', 1).recent).toBeUndefined();
+    let s = emptyState();
+    for (let i = 0; i < RECENT_SEARCH_MAX + 5; i++)
+      s = noteRecentSearch(s, i.toString(16).padStart(64, '0'), 10_000 + i);
+    expect(Object.keys(s.recent ?? {})).toHaveLength(RECENT_SEARCH_MAX);
+    expect(isRecentSearch(s, (0).toString(16).padStart(64, '0'), 10_200)).toBe(false);
+    expect(isRecentSearch(s, (RECENT_SEARCH_MAX + 4).toString(16).padStart(64, '0'), 10_200)).toBe(
+      true,
+    );
+    s = noteRecentSearch(s, key('c'), 10_000 + RECENT_SEARCH_MS + 1_000);
+    expect(Object.keys(s.recent ?? {})).toEqual([key('c')]);
+  });
+
+  it('survives the limiter deciding tries, so it is kept and stored with the state', () => {
+    const tiers = VISITOR_LIMITS.search;
+    const s = noteRecentSearch(decide(emptyState(), 1_000, tiers).state, key('d'), 1_000);
+    const after = decide(s, 2_000, tiers).state;
+    expect(isRecentSearch(after, key('d'), 2_000)).toBe(true);
   });
 });

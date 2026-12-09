@@ -4,22 +4,24 @@
  * me in a new tab): the site's own page instead of bare text (owner's
  * request, 2026-12-03). Shown by /shuffle when the visitor is limited; with
  * JavaScript the visitor stays on their page and sees a short notice
- * instead. Always 429 and never cached; says nothing about how long or which
- * limit (D-103).
+ * instead. Also "Too many searches" for a slideshow of a new search over the
+ * search limit (`?for=search`, R-14). Always 429 and never cached; says
+ * nothing about how long (D-103).
  */
 import { RULE_HEADER } from '@cg/core/public';
 import Base from '../layouts/Base.astro';
 
+const search = Astro.url.searchParams.get('for') === 'search';
 Astro.response.status = 429;
 Astro.response.headers.set('cache-control', 'no-store');
 // For the security log only; the pipeline takes it off (M7 step 2).
-Astro.response.headers.set(RULE_HEADER, 'limit:shuffle');
+Astro.response.headers.set(RULE_HEADER, search ? 'limit:search' : 'limit:shuffle');
 ---
 
 <Base title="Try again later" noindex>
   <h1>Try again later</h1>
   <p class="notice" role="status">
-    Too many surprises right now. Please try again later.
+    Too many {search ? 'searches' : 'surprises'} right now. Please try again later.
   </p>
   <p>
     Meanwhile, <a href="/items">browse the collection</a> or go back to the page you were on.

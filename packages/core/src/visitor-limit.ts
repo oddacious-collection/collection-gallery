@@ -65,6 +65,12 @@ export interface ActionState {
   tier: number;
   /** When a lowest-tier block was last recorded (for TIER1_RECORD_EVERY_MS), or null. */
   recordedTier1At: number | null;
+  /**
+   * Search only (R-14): searches this visitor ran recently, by key (a
+   * SHA-256 of the normalized search, never the words) → when. Kept with
+   * the rest of the state: in memory, and written only for heavy visitors.
+   */
+  recent?: Record<string, number>;
 }
 
 export const emptyState = (): ActionState => ({
@@ -79,6 +85,35 @@ export interface Decision {
   state: ActionState;
   /** Set when this try started (or raised) a block that should be recorded. */
   record?: { tier: number; until: number };
+}
+
+/** How long a search this visitor ran is "already remembered" for them (R-14). */
+export const RECENT_SEARCH_MS = 5 * MIN;
+/** At most this many recent searches per visitor (the oldest go first). */
+export const RECENT_SEARCH_MAX = 100;
+/**
+ * A visitor with this many different searches in RECENT_SEARCH_MS is heavy
+ * enough to have them written (like worthKeeping's counts), so an idle
+ * object leaving memory doesn't make them count again (the leak crawl runs
+ * about 20). People rarely run 10 different searches in 5 minutes.
+ */
+export const RECENT_SEARCH_KEEP_FROM = 10;
+const SEARCH_KEY = /^[0-9a-f]{64}$/;
+
+/** Did this visitor run this search (by key) within RECENT_SEARCH_MS? Then it isn't counted again. */
+export function isRecentSearch(s: ActionState | undefined, key: string, now: number): boolean {
+  const at = s?.recent?.[key];
+  return at !== undefined && at <= now && now - at < RECENT_SEARCH_MS;
+}
+
+/** The state with this search noted as run now (old and surplus entries dropped). */
+export function noteRecentSearch(s: ActionState, key: string, now: number): ActionState {
+  if (!SEARCH_KEY.test(key)) return s;
+  const kept = Object.entries(s.recent ?? {})
+    .filter(([k, at]) => k !== key && at <= now && now - at < RECENT_SEARCH_MS)
+    .sort((a, b) => a[1] - b[1])
+    .slice(-(RECENT_SEARCH_MAX - 1));
+  return { ...s, recent: Object.fromEntries([...kept, [key, now]]) };
 }
 
 /** The most tries any tier needs to see: the largest count, plus this one. */

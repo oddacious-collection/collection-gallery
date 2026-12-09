@@ -51,6 +51,7 @@ export {
   listPublicTags,
   publicTagRedirect,
   shufflePick,
+  searchResultIds,
   toFtsQuery,
   type CardPage,
   type ListContext,
@@ -131,6 +132,11 @@ export {
   VISITOR_LIMITS,
   decide,
   emptyState,
+  isRecentSearch,
+  noteRecentSearch,
+  RECENT_SEARCH_MS,
+  RECENT_SEARCH_MAX,
+  RECENT_SEARCH_KEEP_FROM,
   forgetAt,
   limiterName,
   worthKeeping,
@@ -376,3 +382,11 @@ export function createPublicPipeline<Env extends object>(
     }
   };
 }
+export {
+  SEARCH_MEMORY_SECONDS,
+  rememberSearch,
+  searchKey,
+  searchSignature,
+  type RememberedSearch,
+  type SearchMemoryDeps,
+} from './search-memory.ts';

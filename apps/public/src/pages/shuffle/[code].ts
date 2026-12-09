@@ -4,7 +4,9 @@
  * feed walks the same order. The order is derived from the code each time:
  * no repeats until the list has been shown, after a reload too; a shared
  * link shows the same order. Limited per visitor (D-105), never cached,
- * nothing stored.
+ * nothing stored. A search's list is remembered (R-14), and reused; a new
+ * one runs here without counting as a search too (each surprise counts
+ * once, under Surprise me).
  */
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
@@ -12,6 +14,7 @@ import { SHUFFLE_CODE, shufflePick } from '@cg/core/public';
 import { visitorAllowed } from '../../lib/visitor-limiter.ts';
 import { contextFromUrl, contextQuery, listScope, scopeQuery } from '../../lib/context.ts';
 import { surpriseGo, surpriseLimited } from '../../lib/surprise.ts';
+import { withRememberedSearch } from '../../lib/search-memory.ts';
 
 export const GET: APIRoute = async (context) => {
   const { params, request, url } = context;
@@ -24,7 +27,9 @@ export const GET: APIRoute = async (context) => {
     Math.max(Number.parseInt(url.searchParams.get('n') ?? '1', 10) || 1, 1),
     100_000,
   );
-  const slug = await shufflePick(env.DB, listScope(scope), code, n);
+  const remembered = await withRememberedSearch(request, listScope(scope), { count: false });
+  const pickFrom = remembered.ok ? remembered.context : listScope(scope);
+  const slug = await shufflePick(env.DB, pickFrom, code, n);
   if (!slug) {
     // An empty list: back to where the visitor came from.
     const list = scopeQuery(scope);
