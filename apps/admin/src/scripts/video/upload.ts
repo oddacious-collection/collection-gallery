@@ -199,7 +199,7 @@ function init(root: HTMLElement): void {
         ? `Length: ${clock(length)}. Videos can be at most ${clock(MAX_LENGTH_S)}: move the start or the end.`
         : 'The end must be after the start.';
     lengthNote.className = ok ? 'hint' : 'hint error';
-    // Never silently greyed out (D-NEW-F-1): pressed, it says what to fix.
+    // Never silently greyed out (D-161): pressed, it says what to fix.
     block(go, ok ? null : lengthNote.textContent);
     notePoster();
     return ok;

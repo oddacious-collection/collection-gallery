@@ -1,7 +1,7 @@
 /**
  * The tag guide (Suggest tags, Train 1 lane E): tags with a group and a
  * one-line meaning that tells the model (and the owner) what the tag is for
- * and how it's spelled. Since D-NEW-S-1 it steers the suggestions but no
+ * and how it's spelled. Since D-160 it steers the suggestions but no
  * longer limits them. Edited on the Tags page.
  *
  * Stored by name, like category suggestions (D-91) and hashtag rules (D-62):

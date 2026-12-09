@@ -4,7 +4,7 @@
  * in groups of up to 50; each item succeeds or fails on its own and the
  * result says which and why. Ticked items only: there is no "all matching".
  * Messages use textContent only (Trusted Types). Apply is never silently
- * greyed out: pressed too soon, it says what to do first (D-NEW-F-1).
+ * greyed out: pressed too soon, it says what to do first (D-161).
  */
 import { block, reveal } from './why.ts';
 

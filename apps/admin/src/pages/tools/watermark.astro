@@ -22,7 +22,7 @@ const status = await watermarkStatus(env.DB, watermarkDefaults());
 const rebuild = await rebuildStatus(env.DB, env.ENVIRONMENT);
 const left = rebuild.photos.length + rebuild.videos.length;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-// Never silently greyed out (D-NEW-F-1): a button with nothing to do says so.
+// Never silently greyed out (D-161): a button with nothing to do says so.
 const startWhy =
   status.photos.length + status.videos.length === 0
     ? 'Nothing to re-make: every photo and video already matches the watermark settings.'

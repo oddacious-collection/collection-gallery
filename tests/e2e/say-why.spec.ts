@@ -1,5 +1,5 @@
 /**
- * "Say why" (D-NEW-F-1; owner, 2026-12-08: "if any page prevents you from
+ * "Say why" (D-161; owner, 2026-12-08: "if any page prevents you from
  * taking an action like saving/closing, it should also tell me exactly why,
  * so I know what to correct"). Every refusal path shows, next to the pressed
  * control or under the field, what's wrong and what to do, and moves there;

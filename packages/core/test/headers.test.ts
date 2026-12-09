@@ -35,7 +35,7 @@ describe.each(cases)('security headers for $host/$environment', (opts) => {
     expect(csp.get('script-src')).toBe(
       opts.host === 'admin'
         ? "'self' 'wasm-unsafe-eval'"
-        : "'self' https://static.cloudflareinsights.com", // D-NEW-G-1
+        : "'self' https://static.cloudflareinsights.com", // D-162
     );
     expect(csp.get('style-src')).toBe("'self'");
     expect(csp.get('object-src')).toBe("'none'");
@@ -187,7 +187,7 @@ describe('static _headers file', () => {
   });
 });
 
-describe('Cloudflare Web Analytics on public pages only (D-NEW-G-1, amends INV-3)', () => {
+describe('Cloudflare Web Analytics on public pages only (D-162, amends INV-3)', () => {
   const BEACON = 'https://static.cloudflareinsights.com';
   const tokens = (csp: string) => csp.split(/[\s;]+/);
 

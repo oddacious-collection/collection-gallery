@@ -3,7 +3,7 @@
  * them to an item. Selection lives in page memory; the last category chosen
  * is carried in the URL (?cat=) so it's ready for the next draft.
  * DOM changes use textContent only (Trusted Types). The bar's buttons are
- * never silently greyed out: with nothing picked they say so (D-NEW-F-1).
+ * never silently greyed out: with nothing picked they say so (D-161).
  */
 import { block } from './why.ts';
 

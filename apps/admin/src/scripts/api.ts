@@ -23,7 +23,7 @@
  * data-then: "reload", "redirect:/path/{id}" ({id} and {slug} come from the
  * response) or "none". Messages are set with textContent only (Trusted Types).
  *
- * Every refusal says why where it was pressed (D-NEW-F-1, why.ts): in the
+ * Every refusal says why where it was pressed (D-161, why.ts): in the
  * form's own `[data-api-message]`, else right next to the pressed control,
  * and the server's field issues under the fields themselves.
  */

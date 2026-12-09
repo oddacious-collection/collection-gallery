@@ -1,5 +1,5 @@
 /**
- * "Say why" (D-NEW-F-1): no admin control is ever silently blocked. Pressing
+ * "Say why" (D-161): no admin control is ever silently blocked. Pressing
  * one that can't act yet shows, right next to it, what's wrong and what to
  * do; a form that can't be sent marks each field that needs fixing, with the
  * fix, and moves to the first one (owner, 2026-12-08: "if any page prevents

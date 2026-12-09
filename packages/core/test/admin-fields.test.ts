@@ -301,7 +301,7 @@ describe('saving item values (D-78)', () => {
     );
     expect(JSON.stringify(e.details)).toContain('takes one value');
     // The path is the field's id (its box's name in the item editor), so the
-    // admin can show the issue under that box; the label names it (D-NEW-F-1).
+    // admin can show the issue under that box; the label names it (D-161).
     expect(e.details).toMatchObject({ issues: [{ path: pages.id, label: pages.label }] });
     await rejectsWith(
       setItemFieldValues(env.DB, item.id, { [pages.id]: 'many' }, ACTOR),

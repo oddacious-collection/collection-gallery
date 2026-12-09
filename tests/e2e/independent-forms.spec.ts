@@ -135,7 +135,7 @@ test('item editor (save bar): other sections are saved first; a failure opens it
   await expect(p.getByText("Another section couldn't be saved", { exact: false })).toBeVisible();
   // The refused section's own message is visible: its panel was opened.
   await expect(p.getByText('Not saved: Name: Required.')).toBeVisible();
-  // ...and the field itself says it, with the focus on it (D-NEW-F-1).
+  // ...and the field itself says it, with the focus on it (D-161).
   await expect(p.getByLabel('Name')).toHaveAccessibleDescription('Required.');
   await expect(p.getByLabel('Name')).toBeFocused();
   expect(sent.map((s) => s.path)).toEqual(['/api/categories/BOOKS']);

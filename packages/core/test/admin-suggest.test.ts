@@ -1,5 +1,5 @@
 /**
- * Suggest tags (Train 1 lane E; D-NEW-S-1): the model's answer is untrusted.
+ * Suggest tags (Train 1 lane E; D-160): the model's answer is untrusted.
  * Tags are checked like typed ones (new names allowed, marked; existing and
  * guide spellings reused; trashed ones offered as a restore); only existing
  * categories survive; nothing is created; the item's Notes are never sent;

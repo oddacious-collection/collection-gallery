@@ -51,7 +51,7 @@ export interface HeaderOptions {
 export const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
 
 /**
- * Cloudflare Web Analytics' beacon (owner, 2026-12-08; D-NEW-G-1, amends
+ * Cloudflare Web Analytics' beacon (owner, 2026-12-08; D-162, amends
  * INV-3 and D-16). Cloudflare's edge adds a `<script type="module"
  * src="https://static.cloudflareinsights.com/beacon.min.js/v…" integrity=…
  * crossorigin="anonymous">` to every public HTML page; it sends its counts to
@@ -103,7 +103,7 @@ export function contentSecurityPolicy(opts: HeaderOptions): string {
   // Photos and videos may come from the media host (public pages only).
   const media = (directive: string) =>
     opts.mediaOrigin && opts.host === 'public' ? `${directive} ${opts.mediaOrigin}` : directive;
-  // Public pages: the Web Analytics beacon (D-NEW-G-1); /contact adds Turnstile.
+  // Public pages: the Web Analytics beacon (D-162); /contact adds Turnstile.
   const publicScripts = [
     "'self'",
     ...(opts.turnstile ? [TURNSTILE_ORIGIN] : []),

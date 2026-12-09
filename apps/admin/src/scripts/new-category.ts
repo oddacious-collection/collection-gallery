@@ -107,7 +107,7 @@ function addParentOption(
 
 /**
  * The item now has a category: drop that publish blocker. Publish then acts
- * if none remain, or says what still does (D-NEW-F-1).
+ * if none remain, or says what still does (D-161).
  */
 function clearCategoryBlocker(): void {
   const blocker = document.querySelector('[data-blocker="needs_category"]');
