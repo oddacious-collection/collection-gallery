@@ -36,6 +36,8 @@ const PAGES = [
   '/search?q=olivine&view=list',
   // Shuffle mode (D-83).
   '/item/gibeon-iron-meteorite?shuffle=testtest&n=1',
+  // "Something completely different" lands here (discovery step 2).
+  '/item/first-edition-dune?away=meteorites&shuffle=testtest&n=1',
   // Filtered and sorted (D-82).
   '/items?tag=iron&sort=category&view=list',
   '/collections',
@@ -611,6 +613,68 @@ test.describe('surprise me and shuffle (PUB-09/10, D-83)', () => {
     await expect(page.locator('.spin')).toHaveCount(0);
   });
 
+  test("Something completely different: away from the item's top-level categories, walking on (discovery step 2)", async ({
+    request,
+  }) => {
+    // Each item names its own top-level categories (Pallasites → Meteorites).
+    const item = await request.get(`${PUBLIC}/item/seymchan-pallasite-slice`);
+    const html = await item.text();
+    expect(html).toContain('href="/shuffle?away=meteorites"');
+    expect(html).toContain('Something completely different');
+    // So does every item in a feed.
+    const feed = await (await request.get(`${PUBLIC}/feed?offset=0&limit=5`)).text();
+    expect(feed.match(/Something completely different/g)?.length).toBe(5);
+    expect(feed).toContain('href="/shuffle?away=books"');
+
+    // Without JavaScript: a new shuffle of the "different" items only.
+    const start = await shuffleGet(request, `${PUBLIC}/shuffle?away=meteorites`);
+    expect(start.status()).toBe(302);
+    expect(start.headers()['cache-control']).toBe('no-store');
+    const first = new URL(start.headers()['location'] ?? '', PUBLIC);
+    expect(first.searchParams.getAll('away')).toEqual(['meteorites']);
+    const books = PUBLIC_SLUGS.filter((s) =>
+      ['first-edition-dune', 'signed-poetry-chapbook'].includes(s),
+    );
+    const picks: string[] = [];
+    let landed: URL | null = null;
+    for (let n = 1; n <= books.length; n++) {
+      const res = await shuffleGet(request, `${PUBLIC}${first.pathname}?away=meteorites&n=${n}`);
+      expect(res.status()).toBe(302);
+      landed = new URL(res.headers()['location'] ?? '', PUBLIC);
+      // Lands in shuffle mode, keeping the scope.
+      expect(landed.searchParams.getAll('away')).toEqual(['meteorites']);
+      expect(landed.searchParams.get('shuffle')).toBeTruthy();
+      picks.push(landed.pathname.replace('/item/', ''));
+    }
+    expect([...picks].sort()).toEqual([...books].sort());
+    // "Another surprise" keeps walking the same "different" list.
+    const page = await (await request.get(`${PUBLIC}${landed?.pathname}${landed?.search}`)).text();
+    expect(page).toMatch(/href="\/shuffle\/[a-z0-9]{8}\?away=meteorites&(amp;)?n=\d+"/);
+
+    // A collection with nothing outside the item's categories falls back to everything.
+    const all = await shuffleGet(
+      request,
+      `${PUBLIC}${first.pathname}?away=meteorites&away=books&n=1`,
+    );
+    expect(all.status()).toBe(302);
+    expect(PUBLIC_SLUGS).toContain(
+      new URL(all.headers()['location'] ?? '', PUBLIC).pathname.replace('/item/', ''),
+    );
+  });
+
+  test("with JavaScript, the button lands outside the item's collection", async ({ page }) => {
+    await page.goto(`${PUBLIC}/item/gibeon-iron-meteorite`);
+    await page
+      .locator('article[data-item]')
+      .first()
+      .getByRole('link', { name: 'Something completely different' })
+      .click();
+    await page.waitForURL(
+      /\/item\/(first-edition-dune|signed-poetry-chapbook)\?away=meteorites&shuffle=/,
+    );
+    await expect(page.locator('.back-link a[data-surprise]')).toHaveText(/Another surprise/);
+  });
+
   test('a shuffled item offers another surprise of the same shuffle', async ({ page }) => {
     await page.goto(`${PUBLIC}/item/gibeon-iron-meteorite?shuffle=testtest&n=3`);
     await expect(page.locator('.back-link a[data-surprise]')).toHaveAttribute(
@@ -620,6 +684,49 @@ test.describe('surprise me and shuffle (PUB-09/10, D-83)', () => {
   });
 });
 
+test.describe('skip to content (WCAG 2.4.1)', () => {
+  for (const url of [
+    '/',
+    '/item/gibeon-iron-meteorite',
+    '/category/meteorites',
+    '/search?q=iron',
+  ]) {
+    test(`${url}: the first stop, visible when focused, jumps to the main content`, async ({
+      page,
+      browserName,
+    }) => {
+      await page.goto(`${PUBLIC}${url}`);
+      const skip = page.getByRole('link', { name: 'Skip to content' });
+      // First focusable element on the page, pointing at <main>.
+      expect(
+        await page.evaluate(
+          () =>
+            document.querySelector('a[href], button, input, select, textarea, [tabindex]')
+              ?.textContent,
+        ),
+      ).toBe('Skip to content');
+      await expect(skip).toHaveAttribute('href', '#main');
+      await expect(page.locator('main#main')).toHaveCount(1);
+      // Off screen until focused.
+      expect((await skip.boundingBox())?.y ?? 0).toBeLessThan(0);
+      // Safari's Tab skips links unless the visitor turns that on: focus directly there.
+      if (browserName === 'webkit') await skip.focus();
+      else await page.keyboard.press('Tab');
+      await expect(skip).toBeFocused();
+      await expect(skip).toBeInViewport();
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL(/#main$/);
+      if (browserName !== 'webkit') {
+        // The next Tab starts inside the main content, past the header.
+        await page.keyboard.press('Tab');
+        expect(await page.evaluate(() => document.activeElement?.closest('main') !== null)).toBe(
+          true,
+        );
+      }
+    });
+  }
+});
+
 test.describe('browsing lists (owner feedback 2026-11-24)', () => {
   test('category pages show the feed by default, with a Grid switch', async ({ page }) => {
     await page.goto(`${PUBLIC}/category/meteorites`);
@@ -627,12 +734,20 @@ test.describe('browsing lists (owner feedback 2026-11-24)', () => {
     await expect(page.getByRole('link', { name: 'Feed' })).toHaveAttribute('aria-current', 'page');
     await page.getByRole('link', { name: 'Grid' }).click();
     await expect(page).toHaveURL(/\/category\/meteorites\?view=grid$/);
-    await expect(page.locator('.card-grid .card')).toHaveCount(3);
+    // The items' grid (the subcategory tiles above are a grid of their own).
+    await expect(page.locator('section[aria-labelledby="items-h"] .card-grid .card')).toHaveCount(
+      3,
+    );
     await expect(page.locator('[data-feed]')).toHaveCount(0);
-    // Subcategories are compact links, and keep the chosen view.
-    await expect(
-      page.getByRole('navigation', { name: 'Subcategories' }).getByRole('link'),
-    ).toHaveAttribute('href', '/category/pallasites?view=grid');
+    // Subcategories are photo tiles (discovery step 3), and keep the chosen view.
+    const tiles = page.locator('section[aria-labelledby="subcats-h"]');
+    await expect(tiles.getByRole('heading', { name: 'Subcategories' })).toBeVisible();
+    const tile = tiles.getByRole('link', { name: /Pallasites/ });
+    await expect(tile).toHaveAttribute('href', '/category/pallasites?view=grid');
+    await expect(tile).toContainText('1 item');
+    // The cover is the subcategory's public photo (decorative: the name is the label).
+    await expect(tile.locator('img')).toHaveAttribute('alt', '');
+    await expect(tile.locator('img')).toHaveAttribute('src', /\/media\//);
   });
 
   test('a list feed keeps its own address; the pill follows the item on screen', async ({

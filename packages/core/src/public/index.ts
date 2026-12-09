@@ -43,6 +43,7 @@ export {
   listContextItems,
   LIST_SORTS,
   MAX_FILTER_VALUES,
+  MAX_AWAY,
   listPublicCategories,
   listSitemap,
   type SitemapData,

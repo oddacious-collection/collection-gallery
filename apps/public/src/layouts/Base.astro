@@ -1,6 +1,6 @@
 ---
 /**
- * Every public page. Sets title, description, canonical URL and basic Open
+ * Every public page. Starts with a "Skip to content" link (WCAG 2.4.1). Sets title, description, canonical URL and basic Open
  * Graph / Twitter card tags (PUB-14), robots and structured data (D-93). No third-party anything
  * (PRV-02), no inline scripts or styles (CSP), no manifest or service worker
  * (PUB-16).
@@ -85,6 +85,10 @@ const robots = noindex || variant ? 'noindex, follow' : null;
     )}
   </head>
   <body class={bare ? 'bare' : undefined}>
+    <!-- WCAG 2.4.1: the first stop for keyboard users, shown when focused. -->
+    <a class="skip-link" href="#main">
+      Skip to content
+    </a>
     {!bare && (
       <header class="site-header">
         <a class="site-name" href="/">
