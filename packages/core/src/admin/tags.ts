@@ -12,6 +12,9 @@
  *   it). Its links to items are kept, so a restore puts it back everywhere;
  *   while in the trash it is shown nowhere and not searchable.
  *
+ * The tag guide (tag-guide.ts) follows renames and combines like the
+ * hashtag rules; deleting a tag for good removes its entry.
+ *
  * Only the admin Worker may import this module.
  */
 import { and, asc, eq, isNotNull, lt, sql } from 'drizzle-orm';
@@ -30,6 +33,7 @@ import { audit, run, type Db, type Op } from './db-util.ts';
 import { DomainError } from './domain-error.ts';
 import { itemsTagChange } from './items.ts';
 import { reindexItemsByTagOps } from './search-index.ts';
+import { guideDropOps, guideRenameOps } from './tag-guide.ts';
 import { TagName } from './validation.ts';
 
 export const TAG_TRASH_RETENTION_DAYS = 30;
@@ -184,6 +188,7 @@ export async function renameTag(
     db.update(tags).set({ name, slug }).where(eq(tags.id, tagId)),
     ...ruleOps(db, current.name, name, at),
     ...suggestionOps(db, current.name, name),
+    ...guideRenameOps(db, current.name, name, at),
     audit(db, 'tag', actor, 'tag.rename', tagId, { from: current.name, to: name }, at),
     ...reindexItemsByTagOps(db, tagId),
   );
@@ -304,6 +309,7 @@ export async function mergeTags(
     ...redirectOps(db, from.slug, fromId, intoId, at),
     ...ruleOps(db, from.name, into.name, at),
     ...suggestionOps(db, from.name, into.name),
+    ...guideRenameOps(db, from.name, into.name, at),
     db.delete(tags).where(eq(tags.id, fromId)),
     audit(db, 'tag', actor, 'tag.merge', fromId, { from: from.name, into: into.name, changed }, at),
   ]);
@@ -332,6 +338,7 @@ export async function trashTag(
     await run(db, [
       db.delete(tags).where(eq(tags.id, tagId)),
       ...dropSuggestionOps(db, row.name),
+      ...guideDropOps(db, row.name),
       audit(db, 'tag', actor, 'tag.purge', tagId, { name: row.name, reason: 'unused' }, at),
     ]);
     return 0;
@@ -374,6 +381,7 @@ export async function purgeTagNow(
   await run(db, [
     db.delete(tags).where(eq(tags.id, tagId)),
     ...dropSuggestionOps(db, row.name),
+    ...guideDropOps(db, row.name),
     audit(db, 'tag', actor, 'tag.purge', tagId, { name: row.name }, now.toISOString()),
   ]);
 }
@@ -397,6 +405,7 @@ export async function purgeExpiredTagTrash(
   await run(db, [
     ...old.map((t) => db.delete(tags).where(eq(tags.id, t.id))),
     ...old.flatMap((t) => dropSuggestionOps(db, t.name)),
+    ...old.flatMap((t) => guideDropOps(db, t.name)),
     ...old.map((t) => audit(db, 'tag', TAG_PURGE_ACTOR, 'tag.purge', t.id, { name: t.name }, at)),
   ]);
   return old.length;

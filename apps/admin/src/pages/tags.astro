@@ -5,12 +5,26 @@
  * combine the two (the typed name survives). Unused tags are marked and
  * removed outright; deleting a tag in use moves it to the 30-day trash.
  * scripts/tags.ts runs the rename/combine exchange and the search box.
+ * The Tag guide section (Suggest tags) lists the tags the AI may suggest,
+ * with their meanings; its forms go through scripts/api.ts.
  */
 import { env } from 'cloudflare:workers';
-import { listTags } from '@cg/core/admin';
+import {
+  SUGGEST_DAILY_CAP,
+  TAG_GUIDE_GROUPS,
+  TAG_GUIDE_GROUP_LABEL,
+  TAG_GUIDE_MEANING_MAX,
+  listTagGuide,
+  listTags,
+  suggestionsToday,
+} from '@cg/core/admin';
 import Admin from '../layouts/Admin.astro';
 
-const all = await listTags(env.DB);
+const [all, guide, usedToday] = await Promise.all([
+  listTags(env.DB),
+  listTagGuide(env.DB),
+  suggestionsToday(env.DB),
+]);
 const live = all.filter((t) => t.deletedAt === null);
 const trashed = all.filter((t) => t.deletedAt !== null);
 const items = (n: number) => `${n} item${n === 1 ? '' : 's'}`;
@@ -89,6 +103,113 @@ const done = (Astro.url.searchParams.get('done') ?? '').slice(0, 300);
         </ul>
       </>
     )}
+  </section>
+
+  <section class="card" aria-labelledby="guide-h">
+    <h2 id="guide-h">Tag guide ({guide.length})</h2>
+    <p class="hint">
+      The tags <strong>Suggest tags</strong> may offer, each with a one-line meaning that tells the
+      AI (and you) what the tag is for. Only these are ever suggested. An entry needs no tag yet:
+      the tag is made when you first add it to an item. Renaming or combining a tag updates its
+      entry; a tag in the trash isn't suggested.
+    </p>
+    <p class="hint">
+      Suggestions used today: {usedToday} of {SUGGEST_DAILY_CAP} (the daily limit resets at midnight
+      UTC).
+    </p>
+    {guide.length === 0 ? (
+      <p class="muted">No entries yet, so Suggest tags can only suggest categories.</p>
+    ) : (
+      TAG_GUIDE_GROUPS.filter((g) => guide.some((e) => e.group === g)).map((g) => (
+        <>
+          <h3>{TAG_GUIDE_GROUP_LABEL[g]}</h3>
+          <ul class="item-list">
+            {guide
+              .filter((e) => e.group === g)
+              .map((e) => (
+                <li data-guide-row>
+                  <span class="title">{e.name}</span>
+                  {e.hidden && <span class="badge">In the trash: not suggested</span>}
+                  <span class="hint">{e.meaning || 'No meaning yet.'}</span>
+                  <details>
+                    <summary>Change “{e.name}”</summary>
+                    <form data-api="/api/tag-guide" data-method="PUT" data-then="reload">
+                      <input type="hidden" name="name" value={e.name} />
+                      <label for={`guide-group-${guide.indexOf(e)}`}>Group</label>
+                      <select id={`guide-group-${guide.indexOf(e)}`} name="group">
+                        {TAG_GUIDE_GROUPS.map((opt) => (
+                          <option value={opt} selected={opt === e.group}>
+                            {TAG_GUIDE_GROUP_LABEL[opt]}
+                          </option>
+                        ))}
+                      </select>
+                      <label for={`guide-meaning-${guide.indexOf(e)}`}>Meaning (one line)</label>
+                      <input
+                        id={`guide-meaning-${guide.indexOf(e)}`}
+                        name="meaning"
+                        type="text"
+                        maxlength={TAG_GUIDE_MEANING_MAX}
+                        value={e.meaning}
+                      />
+                      <p data-api-message role="status" />
+                      <div class="actions">
+                        <button type="submit">Save</button>
+                        <button
+                          type="button"
+                          class="danger"
+                          data-api="/api/tag-guide/remove"
+                          data-method="POST"
+                          data-body={JSON.stringify({ name: e.name })}
+                          data-then="reload"
+                          data-confirm={`Take "${e.name}" out of the tag guide? The tag itself and its items are unchanged; it just won't be suggested.`}
+                        >
+                          Remove from guide
+                        </button>
+                      </div>
+                    </form>
+                  </details>
+                </li>
+              ))}
+          </ul>
+        </>
+      ))
+    )}
+    <h3>Add to the guide</h3>
+    <form data-api="/api/tag-guide" data-method="PUT" data-then="reload">
+      <label for="guide-new-name">Tag</label>
+      <input
+        id="guide-new-name"
+        name="name"
+        type="text"
+        required
+        maxlength="50"
+        autocomplete="off"
+        list="guide-tag-names"
+      />
+      <datalist id="guide-tag-names">
+        {live.map((t) => (
+          <option value={t.name} />
+        ))}
+      </datalist>
+      <label for="guide-new-group">Group</label>
+      <select id="guide-new-group" name="group">
+        {TAG_GUIDE_GROUPS.map((opt) => (
+          <option value={opt}>{TAG_GUIDE_GROUP_LABEL[opt]}</option>
+        ))}
+      </select>
+      <label for="guide-new-meaning">Meaning (one line)</label>
+      <input
+        id="guide-new-meaning"
+        name="meaning"
+        type="text"
+        maxlength={TAG_GUIDE_MEANING_MAX}
+        placeholder="e.g. glows under ultraviolet light"
+      />
+      <p data-api-message role="status" />
+      <div class="actions">
+        <button type="submit">Add</button>
+      </div>
+    </form>
   </section>
 
   {trashed.length > 0 && (

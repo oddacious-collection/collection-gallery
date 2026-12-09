@@ -521,6 +521,43 @@ export const categoryTagSuggestions = sqliteTable(
 );
 
 /**
+ * The tag guide (Suggest tags, Train 1): the tags the AI may suggest, each
+ * with a one-line meaning. Stored by name like category suggestions, so an
+ * entry needs no tag until an item uses it. Tag renames and combines update
+ * it; a trashed tag's entry is hidden; deleting a tag for good removes it
+ * (tags.ts). ADMIN.
+ */
+export const TAG_GUIDE_GROUPS = ['kind', 'flavour', 'theme', 'class'] as const;
+export const TAG_GUIDE_MEANING_MAX = 200;
+
+export const tagGuide = sqliteTable(
+  'tag_guide',
+  {
+    name: text('name').primaryKey(),
+    grp: text('grp', { enum: TAG_GUIDE_GROUPS }).notNull(),
+    meaning: text('meaning').notNull().default(''),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (t) => [
+    check('tag_guide_grp_check', inList(t.grp, TAG_GUIDE_GROUPS)),
+    check(
+      'tag_guide_meaning_check',
+      sql`length(${t.meaning}) <= ${sql.raw(String(TAG_GUIDE_MEANING_MAX))}`,
+    ),
+  ],
+);
+
+/**
+ * Suggest tags' daily cap: one row per UTC day, counting calls to the AI
+ * model (counted before the call, so a failed call still counts). ADMIN.
+ */
+export const aiUsage = sqliteTable('ai_usage', {
+  day: text('day').primaryKey(),
+  count: integer('count').notNull().default(0),
+});
+
+/**
  * One row per value; a single-value field uses position 0 only. Values are
  * stored as text in a canonical form: numbers as plain decimals, dates as
  * YYYY, YYYY-MM or YYYY-MM-DD, yes/no as 1 or 0.

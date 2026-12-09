@@ -169,6 +169,13 @@
       "when": 1796620410981,
       "tag": "0023_item_fix_marks",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1796794237202,
+      "tag": "0024_tag_guide",
+      "breakpoints": true
     }
   ]
 }

@@ -45,6 +45,7 @@ export const MOVE_TABLES: Record<string, { rule: MoveRule; why: string }> = {
   category_fields: { rule: 'moves', why: 'fields per category' },
   category_tag_suggestions: { rule: 'moves', why: 'tag suggestions per category' },
   item_fix_marks: { rule: 'moves', why: '"Needs fixing" marks (added after the move)' },
+  tag_guide: { rule: 'moves', why: 'the tag guide (Suggest tags)' },
   item_field_values: { rule: 'moves', why: "items' field values" },
   valuations: { rule: 'moves', why: 'collector records' },
   provenance_events: { rule: 'moves', why: 'collector records' },
@@ -66,6 +67,7 @@ export const MOVE_TABLES: Record<string, { rule: MoveRule; why: string }> = {
   like_dedupe: { rule: 'stays', why: 'like data' },
   media_uploads: { rule: 'stays', why: 'unfinished uploads (deleted after a day anyway)' },
   media_upload_chunks: { rule: 'stays', why: 'unfinished uploads' },
+  ai_usage: { rule: 'stays', why: 'Suggest tags’ daily count' },
   search_index: { rule: 'rebuilt', why: 'the search index, rebuilt after loading' },
   d1_migrations: { rule: 'rebuilt', why: 'the schema version, made by the migrations' },
 };

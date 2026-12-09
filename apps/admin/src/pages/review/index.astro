@@ -21,6 +21,7 @@ import {
   type QueueFilter,
 } from '@cg/core/admin';
 import CategoryChecks from '../../components/CategoryChecks.astro';
+import SuggestTags from '../../components/SuggestTags.astro';
 import Admin from '../../layouts/Admin.astro';
 
 const requested = Astro.url.searchParams.get('filter') ?? 'all';
@@ -174,6 +175,7 @@ const qs = (f: QueueFilter) => (f === 'all' ? '/review' : `/review?filter=${f}`)
         <input id="review-tags" name="tags" type="text" value={item.tagNames.join(', ')} />
         {/* Tags the ticked categories suggest (D-91), kept current by scripts/review.ts. */}
         <div data-category-tags={JSON.stringify(tagMap)} aria-live="polite"></div>
+        <SuggestTags itemId={item.id} hasPhoto={photos.active.some((p) => p.thumbKey !== null)} />
         {suggestions.length > 0 && (
           <>
             <p class="hint">Hashtags from the post (private; click to add):</p>

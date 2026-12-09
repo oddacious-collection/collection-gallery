@@ -9,10 +9,16 @@
  * 5. Both sites ship their third-party notices (D-95), made by the build.
  * 6. The public JavaScript budget (NFR-01): 30 KB gzip per page, the
  *    feed/carousel island excepted (60 KB).
+ * 7. Workers AI (Suggest tags) only where intended: an `ai` binding named AI
+ *    in the admin's staging and production configs and builds, none in any
+ *    local config (Workers AI has no local version, so a local run would
+ *    spend real money) or in any other Worker, and the tests' fake model
+ *    never in a build.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { readJsonc } from './lib/jsonc.ts';
 
 const root = path.join(import.meta.dirname, '..');
 
@@ -48,6 +54,9 @@ forbid(
     [/MEDIA_PRIVATE/, 'private media bucket in public bundle'],
     [/x-cg-request/i, 'admin CSRF handling in public bundle'],
     [/CG_DEV_ONLY_ACCESS_BYPASS/, 'dev-only code in public bundle'],
+    // A Workers AI model ID: the AI call (Suggest tags) is admin-only. (Table
+    // names can't be checked: the shared schema module defines them all.)
+    [/@cf\/[a-z0-9-]+\//, 'a Workers AI model in public bundle'],
   ],
 );
 
@@ -55,7 +64,10 @@ forbid(
 forbid(
   'apps/admin/dist',
   ['.mjs', '.js'],
-  [[/CG_DEV_ONLY_ACCESS_BYPASS/, 'dev-only Access bypass shipped']],
+  [
+    [/CG_DEV_ONLY_ACCESS_BYPASS/, 'dev-only Access bypass shipped'],
+    [/CG_TEST_ONLY_FAKE_AI/, 'the tests’ fake AI model shipped'],
+  ],
 );
 
 // 3. Rendered page templates: no inline scripts/styles (checked again at runtime by e2e).
@@ -136,6 +148,47 @@ if (publicJs === 0) {
   );
 } else {
   console.log(`Public JavaScript, all pages together: ${kb(publicJs)} gzip (budget 30 KB a page).`);
+}
+
+// 7. Workers AI: real binding in deployed admin configs only; no stub ever.
+type AiConfig = { ai?: { binding?: unknown }; services?: Array<{ binding?: unknown }> };
+type WithEnvs = AiConfig & { env?: Record<string, AiConfig> };
+const hasAi = (c: AiConfig | undefined) =>
+  c?.ai !== undefined || (c?.services ?? []).some((s) => s.binding === 'AI');
+const realAi = (c: AiConfig | undefined) =>
+  c?.ai?.binding === 'AI' && !(c.services ?? []).some((s) => s.binding === 'AI');
+{
+  const admin = readJsonc(path.join(root, 'apps/admin/wrangler.jsonc')) as WithEnvs;
+  if (hasAi(admin))
+    failures.push('apps/admin/wrangler.jsonc: an AI binding at the (local) top level');
+  for (const name of ['staging', 'production']) {
+    if (!realAi(admin.env?.[name])) {
+      failures.push(
+        `apps/admin/wrangler.jsonc: ${name} needs "ai": { "binding": "AI" } and nothing else named AI`,
+      );
+    }
+  }
+  if (hasAi(readJsonc(path.join(root, 'apps/admin/wrangler.dev.jsonc')) as AiConfig)) {
+    failures.push('apps/admin/wrangler.dev.jsonc: an AI binding in the dev server config');
+  }
+  for (const app of ['public', 'mail', 'backup']) {
+    const c = readJsonc(path.join(root, `apps/${app}/wrangler.jsonc`)) as WithEnvs;
+    if ([c, ...Object.values(c.env ?? {})].some(hasAi)) {
+      failures.push(`apps/${app}/wrangler.jsonc: an AI binding (Suggest tags is admin-only)`);
+    }
+  }
+  const built = path.join(root, 'apps/admin/dist/server/wrangler.json');
+  if (existsSync(built)) {
+    const c = JSON.parse(readFileSync(built, 'utf8')) as AiConfig & {
+      vars?: Record<string, unknown>;
+    };
+    const environment = c.vars?.['ENVIRONMENT'];
+    if (environment === 'local' ? hasAi(c) : !realAi(c)) {
+      failures.push(
+        `apps/admin/dist/server/wrangler.json: wrong AI binding for a ${String(environment)} build`,
+      );
+    }
+  }
 }
 
 if (failures.length > 0) {

@@ -144,6 +144,16 @@ if (form) {
           );
           return;
         }
+        if (typeof data['note'] === 'string' && message) {
+          // A tag came back from the trash (D-NEW-A-4): say so before moving
+          // on, so it's never a surprise on its other items.
+          say(`Saved. ${data['note']} `, true);
+          const next = document.createElement('a');
+          next.href = nextUrl;
+          next.textContent = 'Next draft';
+          message.appendChild(next);
+          return;
+        }
         window.location.assign(nextUrl);
       } catch {
         say('Network error. Nothing was lost; try again.', false);
