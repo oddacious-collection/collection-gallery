@@ -1,8 +1,8 @@
 /**
  * The home page is the feed (D-NEW-C-1, amending PUB-01): every public item,
  * newest first, Newest | Oldest in view, the Latest | Collections switch
- * (sidebar on wide screens, tab row on phones), `/items` the same page with
- * `/` as its canonical address. Everything works without JavaScript.
+ * (sidebar on wide screens, tab row on phones). The old `/items` is a
+ * permanent redirect to `/` (D-NEW-P-1). Everything works without JavaScript.
  */
 import type { Page } from '@playwright/test';
 import { expect, test } from './test.ts';
@@ -60,20 +60,33 @@ test.describe('home page = the feed (D-NEW-C-1)', () => {
     await expect(order.locator('[aria-current]')).toHaveCount(0);
   });
 
-  test('/items is the same page, with / as its canonical address', async ({ request }) => {
-    const home = await request.get(`${PUBLIC}/`);
-    const items = await request.get(`${PUBLIC}/items`);
-    expect(items.status()).toBe(200);
-    const canonical = /<link rel="canonical" href="([^"]+)"/;
-    const homeHtml = await home.text();
-    const itemsHtml = await items.text();
-    expect(new URL(canonical.exec(homeHtml)?.[1] ?? '').pathname).toBe('/');
-    expect(new URL(canonical.exec(itemsHtml)?.[1] ?? '').pathname).toBe('/');
-    expect(itemsHtml).toContain('aria-label="Order"');
-    // Tag links (D-165) still work there.
-    const tagged = await (await request.get(`${PUBLIC}/items?tag=iron`)).text();
-    expect(tagged).toContain('data-slug="gibeon-iron-meteorite"');
-    expect(tagged).not.toContain('data-slug="first-edition-dune"');
+  test('/items is a permanent redirect to /, keeping the query (D-NEW-P-1)', async ({
+    request,
+  }) => {
+    const plain = await request.get(`${PUBLIC}/items`, { maxRedirects: 0 });
+    expect(plain.status()).toBe(301);
+    expect(plain.headers()['location']).toBe('/');
+    expect(plain.headers()['set-cookie']).toBeUndefined();
+    const query = await request.get(`${PUBLIC}/items?tag=iron&view=list&page=1`, {
+      maxRedirects: 0,
+    });
+    expect(query.status()).toBe(301);
+    expect(query.headers()['location']).toBe('/?tag=iron&view=list&page=1');
+    // Followed, an old tag link lands on the same list.
+    const tagged = await request.get(`${PUBLIC}/items?tag=iron`);
+    expect(tagged.status()).toBe(200);
+    expect(new URL(tagged.url()).pathname).toBe('/');
+    const html = await tagged.text();
+    expect(html).toContain('data-slug="gibeon-iron-meteorite"');
+    expect(html).not.toContain('data-slug="first-edition-dune"');
+    // A renamed tag (D-84) still ends on the new tag's list, on /.
+    const renamed = await request.get(`${PUBLIC}/items?tag=space-rock`);
+    expect(renamed.status()).toBe(200);
+    const to = new URL(renamed.url());
+    expect(to.pathname).toBe('/');
+    expect(to.searchParams.getAll('tag')).toEqual(['space-rocks']);
+    // A POST is refused as before, not redirected.
+    expect((await request.post(`${PUBLIC}/items`, { form: { a: 'b' } })).status()).toBe(405);
     // One address for search engines: /items is not in the sitemap.
     const sitemap = await (await request.get(`${PUBLIC}/sitemap.xml`)).text();
     expect(sitemap).not.toMatch(/<loc>[^<]*\/items<\/loc>/);

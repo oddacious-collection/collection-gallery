@@ -180,7 +180,7 @@ const linkText = (url: string) => {
         {item.tagLinks.map((t) => (
           <li>
             {/* The items with this tag, not a word search (D-165). */}
-            <a href={`/items?tag=${encodeURIComponent(t.slug)}`}>#{t.name}</a>
+            <a href={`/?tag=${encodeURIComponent(t.slug)}`}>#{t.name}</a>
           </li>
         ))}
       </ul>

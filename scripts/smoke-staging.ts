@@ -135,10 +135,16 @@ const headersFile = await get(`${publicUrl}/_headers`, serviceToken);
 check(headersFile.status === 404, `public /_headers is not served (got ${headersFile.status})`);
 
 // M1 public pages answer, and unknown things share one 404 (PUB-15).
-for (const path of ['/items', '/search', '/search?q=test', '/feed?offset=0&limit=1']) {
+for (const path of ['/search', '/search?q=test', '/feed?offset=0&limit=1']) {
   const res = await get(`${publicUrl}${path}`, serviceToken);
   check(res.status === 200, `public ${path} → 200 (got ${res.status})`);
 }
+// The retired list address answers a permanent redirect to / with its query (D-NEW-P-1).
+const oldList = await get(`${publicUrl}/items?smoke=1`, serviceToken);
+check(
+  oldList.status === 301 && oldList.headers.get('location') === '/?smoke=1',
+  `public /items?smoke=1 → 301 to /?smoke=1 (got ${oldList.status} ${oldList.headers.get('location')})`,
+);
 const missingItem = await get(`${publicUrl}/item/smoke-no-such-item`, serviceToken);
 const missingPage = await get(`${publicUrl}/smoke-no-such-page`, serviceToken);
 check(

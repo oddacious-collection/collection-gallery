@@ -80,7 +80,7 @@ if (context.kind === 'category') {
 } else if (context.kind === 'search') {
   back = { href: `/search${contextQuery(context)}`, label: `Search: ${context.q}` };
 } else {
-  back = { href: '/items', label: 'All items' };
+  back = { href: '/', label: 'Latest' };
 }
 const og = item.media[0]?.og;
 const similar = await similarPending;

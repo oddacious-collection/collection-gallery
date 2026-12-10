@@ -193,8 +193,10 @@ describe('feature use', () => {
     expect(metrics(nav('/?sort=oldest'))).toEqual(['sort:oldest']);
     expect(metrics(nav('/'))).toEqual([]);
     // The second page of the same list isn't a new use.
-    expect(metrics(nav('/items?tag=rock&page=2'))).toEqual([]);
-    expect(metrics(nav('/items?sort=nonsense'))).toEqual([]);
+    expect(metrics(nav('/?tag=rock&page=2'))).toEqual([]);
+    expect(metrics(nav('/?sort=nonsense'))).toEqual([]);
+    // The retired /items only redirects (D-NEW-P-1): the list it lands on counts.
+    expect(metrics(nav('/items?sort=oldest'))).toEqual([]);
   });
 
   it('leaves out fetches, bots, failures and anything but GET', () => {

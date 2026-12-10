@@ -159,7 +159,7 @@ const result = await crawl({
   ...common,
   forbidden: facts.forbidden,
   must404: [...ADMIN_ONLY_404, ...facts.must404],
-  must200: ['/', '/items', '/collections', '/search', '/about', '/privacy', '/using-photos'],
+  must200: ['/', '/collections', '/search', '/about', '/privacy', '/using-photos'],
   searches: ['private', 'draft', 'wishlist', 'hidden', 'notes', 'inbox'],
   secretSearches: facts.searches,
   shuffleScopes: [''],
