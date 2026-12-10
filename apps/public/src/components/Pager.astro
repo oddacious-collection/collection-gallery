@@ -1,5 +1,7 @@
 ---
 /** Previous/next page links for a paged list (state in the URL, PUB-03). */
+import { LIST_SORTS } from '@cg/core/public';
+
 interface Props {
   page: number;
   total: number;
@@ -8,6 +10,14 @@ interface Props {
   feed?: boolean;
 }
 const { page, total, pageSize, feed = false } = Astro.props;
+// "Newer / Older" only when the list runs newest first: the default, except
+// for word searches (best match first). Any other sort pages "Previous / Next".
+const params = Astro.url.searchParams;
+const sortParam = params.get('sort') ?? '';
+const sort = (LIST_SORTS as readonly string[]).includes(sortParam) ? sortParam : null;
+const newestFirst = sort === 'newest' || (!sort && !(params.get('q') ?? '').trim());
+const prevLabel = newestFirst ? 'Newer' : 'Previous';
+const nextLabel = newestFirst ? 'Older' : 'Next';
 const pages = Math.max(1, Math.ceil(total / pageSize));
 const href = (n: number) => {
   const url = new URL(Astro.url);
@@ -21,7 +31,7 @@ const href = (n: number) => {
   <nav class="pager" aria-label="Pages" data-feed-pager={feed ? '' : undefined}>
     {page > 1 ? (
       <a href={href(page - 1)} rel="prev">
-        ← Newer
+        ← {prevLabel}
       </a>
     ) : (
       <span />
@@ -31,7 +41,7 @@ const href = (n: number) => {
     </span>
     {page < pages ? (
       <a href={href(page + 1)} rel="next">
-        Older →
+        {nextLabel} →
       </a>
     ) : (
       <span />
