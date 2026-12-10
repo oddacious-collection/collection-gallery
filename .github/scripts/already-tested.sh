@@ -36,15 +36,25 @@ trap 'echo "e2e_done=${e2e_done}" >> "${GITHUB_OUTPUT}"' EXIT
 pending="$(gh run list -R "${REPO}" --workflow ci.yml --branch main --event push \
   --commit "${SHA}" --json databaseId,status \
   --jq '[.[] | select(.status != "completed")][0].databaseId // ""' 2>/dev/null || true)"
+# Only its two test jobs matter: its staging deploy may sit queued behind
+# another run's deploy for a long time, and that doesn't change the result.
 if [ -n "${pending}" ]; then
-  echo "Main's run ${pending} for this commit is still going: waiting for it (up to 25 minutes)."
-  timeout 1500 gh run watch "${pending}" -R "${REPO}" --interval 60 > /dev/null 2>&1 || true
+  echo "Main's run ${pending} for this commit is still testing: waiting for its tests (up to 25 minutes)."
+  for _ in $(seq 1 50); do
+    left="$(gh run view "${pending}" -R "${REPO}" --json status,jobs --jq '
+      if .status == "completed" then 0 else
+        [.jobs[] | select((.name == "E2E browsers (axe)" or .name == "Privacy-leak suite (local)")
+          and .status == "completed")] | 2 - length end' 2>/dev/null || echo 2)"
+    [ "${left}" = 0 ] && break
+    sleep 30
+  done
 fi
 
-# Completed runs on main (pushes and earlier final runs), newest first.
+# Runs on main (pushes and earlier final runs), newest first. A run still
+# going counts once its two test jobs passed.
 if ! runs="$(gh run list -R "${REPO}" --workflow ci.yml --branch main --limit 60 \
   --json databaseId,event,status \
-  --jq '.[] | select((.event == "push" or .event == "workflow_dispatch") and .status == "completed") | .databaseId' \
+  --jq '.[] | select(.event == "push" or .event == "workflow_dispatch") | .databaseId' \
   2>/dev/null)"; then
   echo "Couldn't list main's runs: testing again."
   exit 0
