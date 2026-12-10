@@ -299,7 +299,9 @@ test('a large photo is capped at 4608 px with every derivative size', async ({
   expect(capture.plan?.map((p) => `${p.name} ${p.width}x${p.height}`)).toEqual([
     'original 4608x3072',
     'w400 400x267',
+    'w600 600x400',
     'w800 800x533',
+    'w1000 1000x667',
     'w1200 1200x800',
     'w1600 1600x1067',
     'w2048 2048x1365',

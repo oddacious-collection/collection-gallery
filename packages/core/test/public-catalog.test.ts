@@ -293,7 +293,7 @@ describe('item detail (PUB-04, PUB-15)', () => {
 
     const d = await getPublicItemDetail(env.DB, it.slug);
     expect(d?.media.map((m) => m.alt)).toEqual(['Denarius', 'Reverse side']);
-    expect(d?.media[0]?.sources.map((s) => s.width)).toEqual([400, 800, 1000]);
+    expect(d?.media[0]?.sources.map((s) => s.width)).toEqual([400, 600, 800, 1000]);
     expect(d?.media[0]?.og).toMatchObject({ width: 1000, height: 800 });
     expect(d?.categories).toEqual([
       {
