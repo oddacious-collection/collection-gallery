@@ -1,12 +1,16 @@
 ---
 /**
- * Collections index (owner feedback 2026-11-24): every public category as one
- * nested list with item counts, so any collection is one click away.
+ * Collections (owner feedback 2026-11-24; D-NEW-C-1): the other side of the
+ * home page's Latest | Collections switch. The top-level collections as
+ * photo tiles (moved here from the home page), then every public category as
+ * one nested list with item counts, so any collection is one click away.
  */
 import { env } from 'cloudflare:workers';
-import { listPublicCategories, type PublicCategory } from '@cg/core/public';
+import { categoryCovers, listPublicCategories, type PublicCategory } from '@cg/core/public';
 import Base from '../layouts/Base.astro';
+import BrowseSwitch from '../components/BrowseSwitch.astro';
 import CategoryList from '../components/CategoryList.astro';
+import CategoryTiles from '../components/CategoryTiles.astro';
 
 const all = await listPublicCategories(env.DB);
 const byParent = new Map<string | null, PublicCategory[]>();
@@ -15,13 +19,31 @@ for (const c of all) {
   list.push(c);
   byParent.set(c.parentSlug, list);
 }
+const top = byParent.get(null) ?? [];
+const covers = await categoryCovers(
+  env.DB,
+  top.map((c) => c.slug),
+);
 ---
 
-<Base title="Collections" description="Every collection, at a glance." canonical="/collections">
-  <h1>Collections</h1>
-  {all.length === 0 ? (
-    <p class="muted">Nothing posted yet.</p>
-  ) : (
-    <CategoryList byParent={byParent} parent={null} />
-  )}
+<Base
+  title="Collections"
+  description="Every collection, at a glance."
+  canonical="/collections"
+  switcher
+>
+  <BrowseSwitch current="collections">
+    <h1>Collections</h1>
+    {all.length === 0 ? (
+      <p class="muted">Nothing posted yet.</p>
+    ) : (
+      <>
+        <CategoryTiles categories={top} covers={covers} />
+        <section aria-labelledby="every-h">
+          <h2 id="every-h">Every collection</h2>
+          <CategoryList byParent={byParent} parent={null} />
+        </section>
+      </>
+    )}
+  </BrowseSwitch>
 </Base>

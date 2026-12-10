@@ -1,91 +1,23 @@
 ---
-/** Every public item, newest first: the vertical feed by default, or grid, list or masonry (?view=; D-81). */
-import { env } from 'cloudflare:workers';
-import {
-  listContextCards,
-  listContextItems,
-  listPublicCategories,
-  listPublicFilterFields,
-  listPublicTags,
-  publicTagRedirect,
-  type ListContext,
-} from '@cg/core/public';
+/**
+ * The old "All items" address. Since the home page became the feed of every
+ * item (D-NEW-C-1) it shows exactly the home page, so existing links (tag
+ * links, the item page's back link, shared addresses) keep working, and
+ * names `/` as its canonical address so search engines see one page. Not in
+ * the sitemap.
+ */
 import Base from '../layouts/Base.astro';
-import CardGrid from '../components/CardGrid.astro';
-import CardList from '../components/CardList.astro';
-import FilterPanel from '../components/FilterPanel.astro';
-import FeedList from '../components/FeedList.astro';
-import Pager from '../components/Pager.astro';
-import ViewSwitch from '../components/ViewSwitch.astro';
-import {
-  FEED_PAGE_SIZE,
-  PAGE_SIZE,
-  contextQuery,
-  hasListFilters,
-  listOptionsFromUrl,
-  oldTagRedirect,
-  scopeQuery,
-  pageFromUrl,
-  viewFromUrl,
-} from '../lib/context.ts';
+import HomeFeed from '../components/HomeFeed.astro';
+import { loadAllItems } from '../lib/all-items.ts';
+import { siteInfo } from '../lib/site.ts';
 
-const moved = await oldTagRedirect(Astro.url, (t) => publicTagRedirect(env.DB, t));
-if (moved) return moved;
-const context: ListContext = { kind: 'all', ...listOptionsFromUrl(Astro.url) };
-const [allCategories, allTags, filterFields] = await Promise.all([
-  listPublicCategories(env.DB),
-  listPublicTags(env.DB),
-  listPublicFilterFields(env.DB),
-]);
-const filtered = hasListFilters(context) || context.sort !== undefined;
-const view = viewFromUrl(Astro.url, 'feed');
-const page = pageFromUrl(Astro.url);
-const size = view === 'feed' ? FEED_PAGE_SIZE : PAGE_SIZE;
-const offset = (page - 1) * size;
-const grid = view !== 'feed' ? await listContextCards(env.DB, context, offset, size) : null;
-const feed = view === 'feed' ? await listContextItems(env.DB, context, offset, size) : null;
-const total = grid?.total ?? feed?.total ?? 0;
-const shown = grid?.cards.length ?? feed?.items.length ?? 0;
-if (shown === 0 && page > 1) return new Response(null, { status: 404 });
+const [site, list] = await Promise.all([siteInfo(), loadAllItems(Astro.url)]);
+if (list instanceof Response) return list;
+const description = `${site.owner}'s collection of collections.`;
 ---
 
-<Base title="All items" canonical="/items">
-  <h1>All items</h1>
-  <div class="list-head">
-    <p class="list-count muted">
-      {total} item{total === 1 ? '' : 's'}
-      {filtered ? '' : ', newest first'}.
-    </p>
-    <a class="surprise" href={`/shuffle${scopeQuery(context)}`} data-surprise>
-      Surprise me
-    </a>
-    <a class="surprise" href={`/slideshow${contextQuery(context)}`}>
-      Play slideshow
-    </a>
-    <ViewSwitch view={view} defaultView="feed" />
-  </div>
-  <FilterPanel
-    context={context}
-    categories={allCategories}
-    tags={allTags}
-    fields={filterFields}
-    keep={view === 'feed' ? {} : { view }}
-  />
-  {grid && view === 'grid' && <CardGrid cards={grid.cards} context={context} eagerCount={4} />}
-  {grid && view === 'masonry' && (
-    <CardGrid cards={grid.cards} context={context} eagerCount={4} layout="masonry" />
-  )}
-  {grid && view === 'list' && <CardList cards={grid.cards} context={context} />}
-  {feed && feed.items.length > 0 && (
-    <FeedList
-      items={feed.items}
-      context={context}
-      offset={offset}
-      total={total}
-      contextQuery={contextQuery(context)}
-    />
-  )}
-  <Pager page={page} total={total} pageSize={size} feed={view === 'feed'} />
+<Base title={site.name} description={description} canonical="/" switcher>
+  <HomeFeed list={list} name={site.name} description={description} />
 </Base>
 
 <script>

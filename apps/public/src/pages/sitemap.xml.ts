@@ -5,7 +5,8 @@ import { absolute } from '../lib/site.ts';
 import { mediaUrl } from '../lib/images.ts';
 
 /**
- * sitemap.xml (PUB-14, D-93): the home page, the lists, every public
+ * sitemap.xml (PUB-14, D-93): the home page (the list of every item;
+ * `/items` names it as canonical, D-NEW-C-1), the collections, every public
  * category and every public item with its photos. Public data only (INV-1;
  * the leak suite crawls it). Served everywhere; only production's robots.txt
  * points search engines at it.
@@ -16,7 +17,6 @@ export const GET: APIRoute = async () => {
   const entries: SitemapEntry[] = [
     page('/'),
     page('/collections'),
-    page('/items'),
     page('/about'),
     page('/using-photos'),
     page('/privacy'),

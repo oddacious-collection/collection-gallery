@@ -29,6 +29,11 @@ interface Props {
   noindex?: boolean;
   /** schema.org JSON-LD for this page (RGT-04), public data only. */
   structuredData?: unknown;
+  /**
+   * The page shows the Latest | Collections switch itself (home and
+   * Collections, D-NEW-C-1), so the header leaves out the same two links.
+   */
+  switcher?: boolean;
 }
 const {
   title,
@@ -40,9 +45,9 @@ const {
   query = '',
   noindex = false,
   structuredData,
+  switcher = false,
 } = Astro.props;
 const site = await siteInfo();
-const path = Astro.url.pathname;
 const fullTitle = title === site.name ? site.name : `${title} · ${site.name}`;
 const year = new Date().getUTCFullYear();
 // A later page of a list is its own page: its canonical keeps the number.
@@ -94,17 +99,12 @@ const robots = noindex || variant ? 'noindex, follow' : null;
         <a class="site-name" href="/">
           {site.name}
         </a>
-        <nav class="site-nav" aria-label="Site">
-          <a
-            href="/collections"
-            aria-current={path.startsWith('/collections') ? 'page' : undefined}
-          >
-            Collections
-          </a>
-          <a href="/items" aria-current={path === '/items' ? 'page' : undefined}>
-            All items
-          </a>
-        </nav>
+        {!switcher && (
+          <nav class="site-nav" aria-label="Site">
+            <a href="/">Latest</a>
+            <a href="/collections">Collections</a>
+          </nav>
+        )}
         <form class="site-search" action="/search" method="get" role="search">
           <label class="visually-hidden" for="site-q">
             Search the collection

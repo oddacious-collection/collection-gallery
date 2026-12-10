@@ -1,0 +1,30 @@
+---
+/**
+ * Newest | Oldest, in view above the list (D-NEW-C-1): two links that keep
+ * the visitor's view and filters and start from the top. Filter and sort
+ * still offers every sort; with another one chosen, neither is current.
+ */
+import type { ListSort } from '@cg/core/public';
+
+interface Props {
+  sort: ListSort | undefined;
+}
+const { sort } = Astro.props;
+const href = (to: 'newest' | 'oldest') => {
+  const url = new URL(Astro.url);
+  url.searchParams.delete('page');
+  if (to === 'newest') url.searchParams.delete('sort');
+  else url.searchParams.set('sort', to);
+  return `${url.pathname}${url.search}`;
+};
+const current = sort ?? 'newest';
+---
+
+<nav class="view-switch" aria-label="Order">
+  <a href={href('newest')} aria-current={current === 'newest' ? 'page' : undefined}>
+    Newest
+  </a>
+  <a href={href('oldest')} aria-current={current === 'oldest' ? 'page' : undefined}>
+    Oldest
+  </a>
+</nav>
