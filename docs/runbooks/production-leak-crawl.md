@@ -30,7 +30,7 @@ done on the real site with the real collection.
 
 The cheap local leak suite (`leak:local`, with planted test rows) still runs
 on every pull request and every merge, before anything can deploy. The
-staging crawl runs when a merge changes the public site (D-111, D-112).
+staging crawl runs once per train, in the train's final run, before production is offered (D-166).
 
 **The trade-off you accepted (2026-12-07):** a leak that got past the local
 suite in a deploy classed as not touching the public site could stay live
