@@ -312,6 +312,8 @@ test.describe('search (PUB-08)', () => {
       for (const slug of HIDDEN_SLUGS) expect(html, inParam).not.toContain(`/item/${slug}`);
       return {
         html,
+        // The "In" menu alone (the sort menu has its own selected option).
+        inMenu: /<select id="in"[\s\S]*?<\/select>/.exec(html)?.[0] ?? '',
         slugs: [...new Set([...html.matchAll(/href="\/item\/([a-z0-9-]+)/g)].map((m) => m[1]))],
       };
     };
@@ -319,12 +321,13 @@ test.describe('search (PUB-08)', () => {
     expect(everything.slugs.sort()).toEqual(['gibeon-iron-meteorite', 'seymchan-pallasite-slice']);
     const meteorites = await found('meteorites');
     expect(meteorites.slugs.sort()).toEqual(everything.slugs);
-    expect(meteorites.html).toMatch(/<option value="meteorites" selected/);
+    expect(meteorites.inMenu).toMatch(/<option value="meteorites" selected/);
     expect((await found('books')).html).toContain('No matches');
     for (const other of ['pallasites', 'sentinel-hidden-category']) {
       const r = await found(other);
       expect(r.slugs.sort(), other).toEqual(everything.slugs);
-      expect(r.html, other).not.toMatch(/<option value="[a-z-]+" selected/);
+      expect(r.inMenu, other).toContain('All collections');
+      expect(r.inMenu, other).not.toMatch(/ selected/);
     }
   });
 
