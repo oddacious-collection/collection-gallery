@@ -12,6 +12,10 @@ on:
         description: 'E2E in all three browsers (milestone end, behaviour changes; D-111)'
         type: boolean
         default: false
+      train_final:
+        description: 'Train final (D-166): deploy staging, run the staging leak crawl, then offer production for approval'
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -180,9 +184,12 @@ jobs:
   deploy-staging:
     name: Deploy to staging
     needs: [checks, e2e, secret-scan]
-    # Runs only for pushes to main, and only once the owner has finished the
-    # Cloudflare setup and set the repository variable STAGING_ENABLED=true.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.STAGING_ENABLED == 'true'
+    # Runs for pushes to main and for a train's final run (D-166: Run
+    # workflow on main with train_final), and only once the owner has finished
+    # the Cloudflare setup and set the repository variable STAGING_ENABLED=true.
+    if: >-
+      github.ref == 'refs/heads/main' && vars.STAGING_ENABLED == 'true'
+      && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.train_final))
     runs-on: ubuntu-24.04
     environment: staging
     concurrency:
@@ -194,6 +201,10 @@ jobs:
     outputs:
       public: ${{ steps.scope.outputs.public }}
       deployed: ${{ steps.newest.outputs.go }}
+      # D-166: 'true' only in a train's final run, once staging took this
+      # commit and the staging crawl passed (or nothing public changed since
+      # production's last deploy). The production job requires it.
+      train_final_ok: ${{ steps.train_final.outputs.ok }}
     # The Cloudflare API token is NOT set job-wide: only the two steps that
     # talk to Cloudflare get it, so `npm ci` and the build (third-party code)
     # never see it.
@@ -231,14 +242,14 @@ jobs:
           SHA: ${{ github.sha }}
           TARGET: staging
         run: bash .github/scripts/newest-deployable.sh
-      # D-111/D-112: the staging leak crawl and the ZAP baseline run only when
-      # something changed what the public site reads or shows since the last
-      # commit staging actually deployed (so a failed run's changes, or
-      # several commits in one push, are never skipped; M7 review). A change
-      # made only of images and fonts under apps/public/public/ doesn't count
-      # (D-140). They also run weekly (ZAP) and at each milestone's end. The
-      # rule is shared with the production job (.github/scripts/public-scope.sh);
-      # if it can't decide, or fails, they run.
+      # D-111/D-112: the ZAP baseline runs only when something changed what
+      # the public site reads or shows since the last commit staging actually
+      # deployed (so a failed run's changes, or several commits in one push,
+      # are never skipped; M7 review). A change made only of images and fonts
+      # under apps/public/public/ doesn't count (D-140). It also runs weekly.
+      # The rule is shared with the production job
+      # (.github/scripts/public-scope.sh); if it can't decide, or fails, it
+      # runs. The staging leak crawl has its own rule (D-166, below).
       - name: Does this change touch the public site?
         if: steps.newest.outputs.go == 'true'
         id: scope
@@ -298,8 +309,25 @@ jobs:
           STAGING_ADMIN_URL: ${{ secrets.STAGING_ADMIN_URL }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-      - name: Privacy-leak suite on staging (TST-02)
-        if: steps.newest.outputs.go == 'true' && steps.scope.outputs.public == 'true'
+      # D-166 (owner, 2026-12-10: once per train): the staging crawl runs only
+      # in a train's final run, the one that offers production. It runs when
+      # anything the public site reads or shows changed since the last
+      # PRODUCTION deploy (the whole train, compared as one change), so no
+      # public change can reach production uncrawled. If that can't be
+      # decided, or the check fails, the crawl runs. Plain merges deploy to
+      # staging without it; the local suite still runs on every PR and merge.
+      - name: Train final run - did the public site change since production's last deploy?
+        if: steps.newest.outputs.go == 'true' && github.event_name == 'workflow_dispatch' && inputs.train_final
+        id: prodscope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TARGET: production
+        run: bash .github/scripts/public-scope.sh || echo "public=true" >> "${GITHUB_OUTPUT}"
+      - name: Privacy-leak suite on staging (TST-02, once per train, D-166)
+        if: >-
+          steps.newest.outputs.go == 'true' && github.event_name == 'workflow_dispatch' && inputs.train_final
+          && steps.prodscope.outputs.public != 'false'
         run: npm run leak:staging
         env:
           STAGING_PUBLIC_URL: ${{ secrets.STAGING_PUBLIC_URL }}
@@ -307,10 +335,20 @@ jobs:
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # Reached only if every step above passed: staging took this commit and
+      # the crawl passed, or nothing public changed since production's last
+      # deploy. Fail-closed: without this, production doesn't run.
+      - name: Train final run - staging passed, production may be offered
+        if: steps.newest.outputs.go == 'true' && github.event_name == 'workflow_dispatch' && inputs.train_final
+        id: train_final
+        run: echo "ok=true" >> "${GITHUB_OUTPUT}"
 
-  # Production (M7 step 3, D-115, D-126): the same commit, only after staging
-  # took it (deploy, smoke test and, when the public site changed, the staging
-  # leak crawl) and after the e2e job's local leak suite (D-116). The
+  # Production (M7 step 3, D-115, D-126, D-166): only in a train's final run
+  # (Run workflow on main with train_final), the same commit, only after
+  # staging took it (deploy, smoke test and, when the public site changed
+  # since production's last deploy, the staging leak crawl) and after the e2e
+  # job's local leak suite (D-116). Plain pushes to main never deploy
+  # production. The
   # `production` environment makes it wait for the owner's approval. One
   # production job at a time (the job-level group below); a newer one waiting
   # its turn replaces an older one that hasn't started. After approval, the
@@ -322,8 +360,10 @@ jobs:
     name: Deploy to production
     needs: [deploy-staging]
     if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_ENABLED == 'true'
+      github.event_name == 'workflow_dispatch' && inputs.train_final
+      && github.ref == 'refs/heads/main' && vars.PRODUCTION_ENABLED == 'true'
       && needs.deploy-staging.outputs.deployed == 'true'
+      && needs.deploy-staging.outputs.train_final_ok == 'true'
     runs-on: ubuntu-24.04
     environment: production
     concurrency:
