@@ -96,12 +96,37 @@ initClamps(document);
 const feed = document.querySelector<HTMLElement>('[data-feed]');
 if (feed) initFeed(feed);
 
+/**
+ * A list's feed starts with `data-defer` (D-NEW-H-1): only the items near the
+ * screen are laid out, so the first item's photo loads alone. This lifts it,
+ * so photos further down load well ahead again, and keeps the item on screen
+ * where it is (an item never shown had a typical height until now).
+ */
+function undefer(feed: HTMLElement): void {
+  if (!feed.hasAttribute('data-defer')) return;
+  const items = Array.from(feed.querySelectorAll<HTMLElement>(':scope > article[data-item]'));
+  const anchor = items.find((a) => a.getBoundingClientRect().bottom > 0) ?? null;
+  const before = anchor?.getBoundingClientRect().top ?? 0;
+  feed.removeAttribute('data-defer');
+  const after = anchor?.getBoundingClientRect().top ?? 0;
+  if (after !== before) window.scrollBy(0, after - before);
+}
+
 function initFeed(feed: HTMLElement): void {
   const context = new URLSearchParams((feed.dataset['context'] ?? '').replace(/^\?/, ''));
   const total = Number(feed.dataset['total'] ?? '0');
   const followUrl = feed.dataset['followUrl'] !== 'false';
   // With the feed running, the no-JavaScript pager is not needed.
   document.querySelectorAll<HTMLElement>('[data-feed-pager]').forEach((p) => (p.hidden = true));
+  // The first item's photo loads alone until the visitor scrolls (D-NEW-H-1).
+  // Coming Back (or reloading), the browser puts the visitor back where they
+  // were: that needs every item at its real height, so it is lifted at once.
+  if (feed.hasAttribute('data-defer')) {
+    const nav = performance.getEntriesByType('navigation')[0] as
+      PerformanceNavigationTiming | undefined;
+    if (nav?.type === 'back_forward' || nav?.type === 'reload') undefer(feed);
+    else window.addEventListener('scroll', () => undefer(feed), { once: true, passive: true });
+  }
   let first = Number(feed.dataset['position'] ?? '0'); // list offset of the first loaded article
   // List offset of the last loaded article (a list page starts with several).
   let last = first + Math.max(feed.querySelectorAll(':scope > article[data-item]').length - 1, 0);
