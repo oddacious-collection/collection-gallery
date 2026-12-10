@@ -19,11 +19,13 @@ import {
   listContextCards,
   itemDescription,
   listPublicCategories,
+  similarItems,
   type ListContext,
 } from '@cg/core/public';
 import Base from '../../layouts/Base.astro';
 import ItemArticle from '../../components/ItemArticle.astro';
 import FeedControls from '../../components/FeedControls.astro';
+import MoreLikeThis from '../../components/MoreLikeThis.astro';
 import { contextFromUrl, contextQuery, itemHref, scopeQuery } from '../../lib/context.ts';
 import { withRememberedSearch } from '../../lib/search-memory.ts';
 import { mediaUrl } from '../../lib/images.ts';
@@ -38,6 +40,9 @@ if (!item) {
   }
   return new Response(null, { status: 404 });
 }
+// "More like this" (discovery step 1): started now, awaited below, so its
+// query runs alongside the list lookups.
+const similarPending = similarItems(env.DB, item.slug);
 
 let context: ListContext = contextFromUrl(Astro.url);
 // Search words in the address (R-14): a remembered search is reused; a new
@@ -78,6 +83,7 @@ if (context.kind === 'category') {
   back = { href: '/items', label: 'All items' };
 }
 const og = item.media[0]?.og;
+const similar = await similarPending;
 
 // Structured data (RGT-04, D-93): each photo with its licence, credit and
 // copyright (the "Licensable" badge in Google Images), and the category trail
@@ -161,6 +167,9 @@ const structuredData = {
     data-total={String(total)}
   >
     <ItemArticle item={item} context={context} headingLevel={1} eager />
+    <!-- Under this item, before the next one the feed loads (feed.ts counts
+         articles only). -->
+    <MoreLikeThis slug={item.slug} cards={similar.cards} total={similar.total} />
   </div>
   <FeedControls
     position={position}
