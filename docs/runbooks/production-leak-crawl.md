@@ -1,40 +1,35 @@
-# The production leak crawl (D-116, D-128, D-136)
+# The production leak crawl (D-116, D-128, D-180)
 
 `npm run leak:production` is the last check of INV-1 ("private never leaks"),
 done on the real site with the real collection.
 
-## When it runs (D-136, D-140)
+## When it runs (D-180)
 
-- **After a production deploy that changes what the public site reads or
-  shows.** CI's `deploy-production` job compares the deploy with the last
-  commit deployed to production. If anything changed under `apps/public/`,
-  `packages/core/` (except its admin and mail code), `tests/leak/` or
-  `scripts/leak-`, the crawl runs right after the smoke test. If not, it is
-  skipped. **Images and fonts alone don't count (D-140):** if every such file
-  is an `.ico`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.avif`, `.gif`, `.woff` or
-  `.woff2` under `apps/public/public/` (a new site icon, say), it is skipped.
-  One template, `_headers`, script, style or SVG among them and it runs. The
-  step "Does this deploy touch the public site?" says which, in one line. If
-  no earlier production deploy can be found, or the comparison fails, it
-  runs. Staging's crawl follows the same rule (the same script,
-  `.github/scripts/public-scope.sh`).
-- **Every Monday at 08:13 UTC**, from the workflow `Production leak crawl`
-  (`.github/workflows/leak-production.yml`). This covers the deploys that
-  skipped it and your own edits in production (publishing a draft, renaming
-  a tag), which no deploy crawls. It needs no approval: see "Setting up the
-  weekly crawl" below.
-- **By hand, whenever you like:** GitHub → Actions → Production leak crawl →
-  Run workflow (branch `main`). For example, after a big batch of edits in
-  the admin, or once an admin-only deploy is live.
+**Only when you ask** (owner, 2026-12-10: "turn off privacy crawls, from here
+on out we're going to run them when I ask for them to be run"). CI's
+production deploy no longer crawls, and there is no weekly run. Claude starts
+one when you ask for it:
+
+- **Production:** GitHub → Actions → Production leak crawl → Run workflow
+  (branch `main`), or `gh workflow run leak-production.yml --ref main`.
+- **Staging:** GitHub → Actions → CI → Run workflow on `main` with
+  `staging_crawl` ticked, or
+  `gh workflow run ci.yml --ref main -f staging_crawl=true`. It deploys
+  `main` to staging, then crawls it. Tick `train_final` as well to crawl
+  staging before production is offered.
 - **At launch:** launch runbook step B3, anonymously.
 
-The cheap local leak suite (`leak:local`, with planted test rows) still runs
-on every pull request and every merge, before anything can deploy. The
-staging crawl runs once per train, in the train's final run, before production is offered (D-166).
+What still runs on its own: the local leak suite (`leak:local`, with planted
+test rows) on every pull request and merge that changes anything that ships
+(D-178), before anything can deploy; and your approval of each production
+deploy.
 
-**The trade-off you accepted (2026-12-07):** a leak that got past the local
-suite in a deploy classed as not touching the public site could stay live
-until the next weekly crawl, at most a week.
+**The trade-off you chose (2026-12-10):** a leak that gets past the local
+suite, for example one that only shows with production's real data, or your
+own edits in the admin (publishing a draft, renaming a tag), stays live until
+you ask for a crawl. Claude recommended keeping the weekly production crawl
+(it costs you no waiting); you decided against it ("nope, turn them off,
+I'll tell you when to run them").
 
 ## What it does
 
@@ -101,9 +96,8 @@ collection in.
   thousands of pages and hidden addresses, so the hourly detections will
   report it (very heavy use, maybe bulk downloading: about 2 findings) in
   the next daily email; its not-found answers are summarised, not logged
-  one by one. Those findings come from a GitHub address within an hour
-  after a production deploy you approved, or on Monday morning from the
-  weekly run: a receipt that the crawl ran, with no exemption on purpose
+  one by one. Those findings come from a GitHub address after a crawl you
+  asked for: a receipt that the crawl ran, with no exemption on purpose
   (D-135).
 - It writes nothing to the content database. Its requests are noted in the
   request log like anyone's.
@@ -149,9 +143,8 @@ A failure means private data **may be visible to anyone right now**.
    `tests/leak/sentinels.sql` for the column that leaked), and record what
    happened in PROGRESS.
 
-A failed **weekly** run reaches you the way the other weekly checks do:
-GitHub emails you that the scheduled run failed. If the workflow is ever
-paused or stops running, Monday's schedule heartbeat fails and emails you.
+Claude reports a failed run to you; GitHub doesn't email you about runs
+started by hand.
 
 ## Running it by hand
 
@@ -164,9 +157,9 @@ CI also `CLOUDFLARE_API_TOKEN` (locally your `wrangler login` is used). The
 origins come from `apps/public/wrangler.jsonc`. The commands are under "When
 it fails", step 2.
 
-## Setting up the weekly crawl (you, once, about 15 minutes)
+## Setting up the crawl environment (you, once, about 15 minutes; done)
 
-The weekly run can't use the `production` environment: that one needs your
+The crawl can't use the `production` environment: that one needs your
 approval each time, and its Cloudflare token can deploy. So it gets its own
 environment, `production-crawl`, with no reviewer, holding a token that can
 only **read** the database, like `production-backups` (D-126 (7)).
