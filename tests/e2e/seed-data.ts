@@ -134,6 +134,14 @@ export const SEED_ITEMS: SeedItem[] = [
     title: 'Signed poetry chapbook',
     slug: 'signed-poetry-chapbook',
     categories: ['books'],
+    // Long enough to be cut to three lines in a feed, with a link in the
+    // cut-off part (D-181, clamp.spec.ts).
+    description: [
+      'A hand-sewn chapbook of twelve poems, signed on the title page in blue ink by the poet at a small reading in a bookshop basement.',
+      'The cover is grey card with a letterpress title; the stitching is red linen thread, still tight after all these years on the shelf.',
+      'Bought from the printer’s own table that evening, together with a broadside of the first poem.',
+      'The printer’s notes are at [the books](https://example.org/chapbook).',
+    ].join('\n\n'),
     postedAt: '2026-01-01T12:00:00.000Z',
     photos: [0],
     status: 'public',
