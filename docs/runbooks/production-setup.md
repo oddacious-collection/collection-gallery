@@ -274,6 +274,11 @@ Production is deployed only by CI, after your approval (D-115, D-76).
    the first time; afterwards migrations wait for a verified backup and a
    Time Travel restore point, OPS-03), deploys the four Workers in place of
    the placeholders, and runs `smoke:production` on every hostname.
+   **Since 2026-12-10 (D-166):** plain pushes no longer wait at Deploy to
+   production. Claude starts one **train final** run after a train's last
+   merge (Actions → CI → Run workflow on `main`, `train_final` ticked); that
+   run deploys staging, runs the staging leak crawl, and only then waits for
+   your approval, with a direct link from Claude.
 3. **Email Routing for answers (O-13, production):** Cloudflare dashboard →
    oddacioustreasures.com → **Email** → **Email Routing** → **Routing rules**
    → **Create address**: custom address `reply`, action **Send to a Worker**,
