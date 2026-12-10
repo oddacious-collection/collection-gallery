@@ -86,7 +86,13 @@ async function pick(browser: Browser, sizes: string, w: number, dpr: number): Pr
     const srcset = [300, 600, 900, 1200, 1536]
       .map((x) => `https://example.invalid/w${x}.webp ${x}w`)
       .join(', ');
-    await page.setContent(`<img alt="" srcset="${srcset}" sizes="${sizes}">`);
+    // The site's own viewport tag (layouts/Base.astro). Without it, a phone
+    // context (the mobile-webkit project's isMobile carries over to
+    // browser.newContext) lays the page out 980 px wide, as phones do for
+    // pages without one, and picks a larger file than the site gets.
+    await page.setContent(
+      `<meta name="viewport" content="width=device-width, initial-scale=1"><img alt="" srcset="${srcset}" sizes="${sizes}">`,
+    );
     const src = await page.locator('img').evaluate((i: HTMLImageElement) => i.currentSrc);
     return Number(/w(\d+)\.webp$/.exec(src)?.[1]);
   } finally {

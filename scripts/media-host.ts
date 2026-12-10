@@ -12,14 +12,46 @@
  * Worker sends a fixed answer and doesn't read Origin, so without it only
  * the Worker's headers reach the browser and the e2e tests check those.
  *
+ * And one answer of its own: the e2e tests give every request a made-up
+ * `cf-connecting-ip` (tests/e2e/test.ts: each test its own visitor), and
+ * Chromium treats that added header on a CORS request (a video, its poster
+ * and captions, `crossorigin`) as the page's own, so it first asks the media
+ * host with a preflight. Real visitors never send it (Cloudflare's edge sets
+ * it), so production never sees that preflight and the Worker rightly
+ * doesn't answer one. Only that exact preflight, from the local public site,
+ * is allowed here; the file itself still comes from the Worker, and the
+ * browser still checks the Worker's own CORS headers on it.
+ *
  * Usage: node scripts/media-host.ts
  */
 import http from 'node:http';
 
 const LISTEN = 4323;
 const TARGET = 4321;
+const PUBLIC_ORIGIN = `http://localhost:${TARGET}`;
+
+/** The preflight Chromium sends only because of the tests' own header (see above). */
+function isTestHeaderPreflight(req: http.IncomingMessage): boolean {
+  return (
+    req.method === 'OPTIONS' &&
+    req.headers.origin === PUBLIC_ORIGIN &&
+    ['GET', 'HEAD'].includes(String(req.headers['access-control-request-method'])) &&
+    String(req.headers['access-control-request-headers']).trim().toLowerCase() ===
+      'cf-connecting-ip'
+  );
+}
 
 function forward(req: http.IncomingMessage, res: http.ServerResponse): void {
+  if (isTestHeaderPreflight(req)) {
+    res.writeHead(204, {
+      'access-control-allow-origin': PUBLIC_ORIGIN,
+      'access-control-allow-methods': 'GET, HEAD',
+      'access-control-allow-headers': 'cf-connecting-ip',
+      vary: 'Origin',
+    });
+    res.end();
+    return;
+  }
   const headers = { ...req.headers };
   delete headers.origin;
   const upstream = http.request(

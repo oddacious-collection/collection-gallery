@@ -3,6 +3,7 @@
  * NFR-03 accessibility and INV-1/INV-3 on every page type. Needs
  * `npm run db:migrate:local && npm run db:seed:local` before the build runs.
  */
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
@@ -400,21 +401,26 @@ test.describe('search words in item, feed and slideshow addresses (R-14)', () =>
 
     // New words in item addresses are new searches: they count, and once
     // over the limit the item is still shown, outside any search.
+    // The words are new to this run: a search anyone ran in the last 5
+    // minutes is remembered for everyone and counts for no one (R-14,
+    // search-memory.ts), so fixed words would count only in the first
+    // browser to run this test, not in the next one (all-browser runs).
+    const run = randomBytes(4).toString('hex');
     const items = [];
     for (let i = 0; i < 12; i++)
-      items.push(await request.get(`${PUBLIC}/item/gibeon-iron-meteorite?q=etched${i}`));
+      items.push(await request.get(`${PUBLIC}/item/gibeon-iron-meteorite?q=etched${run}x${i}`));
     expect(items.every((r) => r.status() === 200)).toBe(true);
     const limited = items.at(-1);
     expect(limited?.headers()['cache-control']).toBe('no-store');
     const page = (await limited?.text()) ?? '';
-    expect(page).not.toContain('q=etched11'); // shown outside the search
+    expect(page).not.toContain(`q=etched${run}x11`); // shown outside the search
 
     // Over the limit, a new search's feed and slideshow say "try again later".
-    const feed = await request.get(`${PUBLIC}/feed?q=slice&offset=0&limit=2`);
+    const feed = await request.get(`${PUBLIC}/feed?q=slice${run}&offset=0&limit=2`);
     expect(feed.status()).toBe(429);
     expect(feed.headers()['cache-control']).toBe('no-store');
     expect(feed.headers()['x-cg-rule']).toBeUndefined();
-    const show = await request.get(`${PUBLIC}/slideshow?q=slice`);
+    const show = await request.get(`${PUBLIC}/slideshow?q=slice${run}`);
     expect(show.status()).toBe(429);
     expect(await show.text()).toContain('Too many searches right now. Please try again later.');
     expect(show.headers()['retry-after']).toBeUndefined();
