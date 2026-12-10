@@ -65,8 +65,12 @@ test.describe('which file a carousel photo fetches', () => {
     expect(await pick(browser, widths(...PORTRAIT, 'old'), 1440, 1)).toBe(900);
     expect(await pick(browser, widths(...PORTRAIT, 'new'), 1440, 1)).toBe(750);
     expect(await pick(browser, widths(...LANDSCAPE, 'new'), 1440, 1)).toBe(800);
-    // A 2× laptop: the largest file, as before.
-    expect(await pick(browser, widths(...LANDSCAPE, 'new'), 1440, 2)).toBe(2048);
-    expect(await pick(browser, widths(...PORTRAIT, 'new'), 1440, 2)).toBe(1536);
+    // A 2× laptop: the same file as with the old ladder (which one is the
+    // browser's choice: Chromium takes 2048, WebKit 1600 for a landscape photo).
+    for (const shape of [LANDSCAPE, PORTRAIT]) {
+      expect(await pick(browser, widths(...shape, 'new'), 1440, 2)).toBe(
+        await pick(browser, widths(...shape, 'old'), 1440, 2),
+      );
+    }
   });
 });
