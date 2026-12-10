@@ -41,7 +41,7 @@ import {
   type B2Session,
 } from '../packages/core/src/backup/index.ts';
 import { isJpeg, parseJpeg } from '../packages/core/src/media/jpeg.ts';
-import { ROOT, d1File, d1Migrate, d1Query, wrangler, type D1Target } from './lib/d1.ts';
+import { ROOT, d1File, d1Migrate, d1Query, hasColumn, wrangler, type D1Target } from './lib/d1.ts';
 
 function need(name: string): string {
   const v = process.env[name]?.trim();
@@ -189,9 +189,13 @@ try {
       target,
       'SELECT captions_key AS k FROM media WHERE captions_key IS NOT NULL',
     ).map((r) => ({ k: r.k, image: false })),
-    ...d1Query<{ k: string }>(
-      target,
-      'SELECT previous_captions_key AS k FROM media WHERE previous_captions_key IS NOT NULL',
+    // Previous captions (D-170), once the backup has migration 0025's column.
+    ...(hasColumn(target, 'media', 'previous_captions_key')
+      ? d1Query<{ k: string }>(
+          target,
+          'SELECT previous_captions_key AS k FROM media WHERE previous_captions_key IS NOT NULL',
+        )
+      : []
     ).map((r) => ({ k: r.k, image: false })),
     ...d1Query<{ k: string }>(
       target,

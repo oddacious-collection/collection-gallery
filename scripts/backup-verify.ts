@@ -29,7 +29,7 @@ import {
   parseExport,
   MEDIA_PREFIX,
 } from '../packages/core/src/backup/index.ts';
-import { d1Query } from './lib/d1.ts';
+import { d1Query, hasColumn } from './lib/d1.ts';
 
 const HOUR = 3600 * 1000;
 const REQUIRED_TABLES = [
@@ -143,12 +143,16 @@ if (process.env['CLOUDFLARE_API_TOKEN'] && process.env['CLOUDFLARE_ACCOUNT_ID'])
       `SELECT m.captions_key AS k FROM media m JOIN items i ON i.id = m.item_id
        WHERE m.captions_key IS NOT NULL AND i.updated_at < '${cutoff}'`,
     ),
-    // The captions a save or removal replaced, kept to restore (Train 5).
-    ...d1Query<{ k: string }>(
-      target,
-      `SELECT m.previous_captions_key AS k FROM media m JOIN items i ON i.id = m.item_id
-       WHERE m.previous_captions_key IS NOT NULL AND i.updated_at < '${cutoff}'`,
-    ),
+    // The captions a save or removal replaced, kept to restore (Train 5, D-170).
+    // Only once migration 0025 is in: this check runs before migrations
+    // (OPS-03), so on the deploy that brings the column it isn't there yet.
+    ...(hasColumn(target, 'media', 'previous_captions_key')
+      ? d1Query<{ k: string }>(
+          target,
+          `SELECT m.previous_captions_key AS k FROM media m JOIN items i ON i.id = m.item_id
+           WHERE m.previous_captions_key IS NOT NULL AND i.updated_at < '${cutoff}'`,
+        )
+      : []),
     ...d1Query<{ k: string }>(
       target,
       `SELECT json_extract(p.value, '$.key') AS k FROM inbox_photos, json_each(inbox_photos.parts) AS p
