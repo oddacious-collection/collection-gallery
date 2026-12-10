@@ -1,7 +1,9 @@
 /**
- * ISBN lookup (ADM-14, D-106 (4)(5); M6 step 6). The owner types an ISBN in
- * the item editor; the **admin Worker** asks Open Library, so the admin's
- * CSP never has to allow another site. The owner then picks what to fill.
+ * ISBN lookup (ADM-14, D-106 (4)(5); M6 step 6), and the search by title,
+ * author or Library of Congress number for books without an ISBN (Train 5).
+ * The owner types an ISBN (or a title) in the item editor; the **admin
+ * Worker** asks Open Library, so the admin's CSP never has to allow another
+ * site. The owner then picks what to fill.
  *
  * Open Library's rules: `/isbn/{isbn}.json` (it redirects to the edition's
  * `/books/…json`), then the author records; at most 1 request a second, or 3
@@ -175,6 +177,10 @@ async function getJson(path: string, o: LookupOptions, ua: string): Promise<unkn
   throw new LookupFailed('too_many_redirects');
 }
 
+/** Names the app and the site's public address, never the owner (D-106 (5)). */
+const userAgent = (o: LookupOptions) =>
+  `CollectionGallery/1.0 (+https://${o.site}${o.contact ? `; ${o.contact}` : ''})`;
+
 const pause = (ms: number) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());
 
 /**
@@ -186,7 +192,7 @@ const pause = (ms: number) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : 
 export async function lookupIsbn(input: string, o: LookupOptions): Promise<BookFound | null> {
   const isbn = normalizeIsbn(input);
   if (!isbn) throw new DomainError('invalid', { reason: 'not_an_isbn' });
-  const ua = `CollectionGallery/1.0 (+https://${o.site}${o.contact ? `; ${o.contact}` : ''})`;
+  const ua = userAgent(o);
   // 3 a second when identified with a contact, else 1 (Open Library's rules).
   const gap = o.pauseMs ?? (o.contact ? 400 : 1_100);
   try {
@@ -226,6 +232,142 @@ export async function lookupIsbn(input: string, o: LookupOptions): Promise<BookF
           ? 'bad_answer'
           : 'network';
     logEvent('warn', 'isbn_lookup_failed', { reason });
+    throw new DomainError('conflict', { reasons: ['lookup_failed'] });
+  }
+}
+
+// ------------------------------------------------------------------ title search
+
+/** At most this many candidates are shown to pick from. */
+export const SEARCH_LIMIT = 5;
+const SEARCH_TEXT_MAX = 300;
+/** Publishers named on a candidate (Open Library lists every edition's, in no useful order). */
+const CANDIDATE_PUBLISHERS = 3;
+
+/**
+ * A Library of Congress Control Number in its normalized form (LC's rules:
+ * spaces dropped, the serial after a hyphen padded to 6 digits): an optional
+ * letter prefix, a 2- or 4-digit year, a 6-digit serial. Null if it isn't one.
+ */
+export function normalizeLccn(input: string): string | null {
+  let s = input.replace(/\s/g, '').toLowerCase();
+  const dash = s.indexOf('-');
+  if (dash >= 0) {
+    const serial = s.slice(dash + 1);
+    if (!/^\d{1,6}$/.test(serial)) return null;
+    s = s.slice(0, dash) + serial.padStart(6, '0');
+  }
+  return /^[a-z]{0,3}(?:\d{2}|\d{4})\d{6}$/.test(s) ? s : null;
+}
+
+/** Characters Open Library's search reads as query syntax: never sent. */
+const searchText = (s: string) =>
+  clean(s.replace(/[:"\\()[\]{}^~*?|&!/<>=]/g, ' ').replace(/(^|\s)[+-]+/g, ' '), SEARCH_TEXT_MAX);
+
+const SearchDoc = z.object({
+  key: z.string().regex(/^(?:\/works\/)?OL\d+W$/),
+  title: z.string().max(2_000),
+  subtitle: z.string().max(2_000).optional(),
+  author_name: z.array(z.string().max(2_000)).max(200).optional(),
+  first_publish_year: z.number().int().optional(),
+  publisher: z.array(z.string().max(2_000)).max(5_000).optional(),
+  edition_count: z.number().int().nonnegative().optional(),
+});
+const SearchAnswer = z.object({ docs: z.array(z.unknown()).max(100) });
+
+/** One book Open Library suggests for a title search: a work, not a particular edition. */
+export interface BookCandidate {
+  /** Open Library's page for it (for the owner to check). */
+  url: string;
+  title: string;
+  authors: string[];
+  /** When it was first published (not necessarily the owner's copy). */
+  firstYear: string;
+  /** A few of the publishers of its editions. */
+  publishers: string[];
+  /** How many editions Open Library knows. */
+  editions: number;
+}
+
+export interface BookSearch {
+  title?: string | undefined;
+  author?: string | undefined;
+  /** A Library of Congress number: when given, the search is by it alone. */
+  lccn?: string | undefined;
+}
+
+const fieldsParam = 'key,title,subtitle,author_name,first_publish_year,publisher,edition_count';
+
+/**
+ * Searches Open Library for books by title (and author), or by Library of
+ * Congress number, for books without an ISBN. One request; only what the
+ * owner typed is sent, with the same User-Agent, limits and checks as the
+ * ISBN lookup. Returns up to SEARCH_LIMIT candidates (maybe none).
+ * Throws DomainError('invalid', search_needs_title | not_an_lccn) and
+ * DomainError('conflict', lookup_failed).
+ */
+export async function searchBooks(input: BookSearch, o: LookupOptions): Promise<BookCandidate[]> {
+  const title = searchText(input.title ?? '');
+  const author = searchText(input.author ?? '');
+  const lccnInput = (input.lccn ?? '').trim();
+  const lccn = lccnInput ? normalizeLccn(lccnInput) : null;
+  if (lccnInput && !lccn) throw new DomainError('invalid', { reason: 'not_an_lccn' });
+  if (!lccn && !title) throw new DomainError('invalid', { reason: 'search_needs_title' });
+  const params = new URLSearchParams();
+  if (lccn) {
+    params.set('q', `lccn:${lccn}`);
+  } else {
+    params.set('title', title);
+    if (author) params.set('author', author);
+  }
+  params.set('fields', fieldsParam);
+  params.set('limit', String(SEARCH_LIMIT));
+  try {
+    const raw = await getJson(`/search.json?${params.toString()}`, o, userAgent(o));
+    if (raw === null) return [];
+    const answer = SearchAnswer.parse(raw);
+    const out: BookCandidate[] = [];
+    for (const d of answer.docs) {
+      const doc = SearchDoc.safeParse(d);
+      if (!doc.success) continue;
+      const v = doc.data;
+      const main = clean(v.title, TITLE_MAX);
+      const sub = clean(v.subtitle ?? '', TITLE_MAX);
+      const authors: string[] = [];
+      for (const a of v.author_name ?? []) {
+        const name = clean(a, FIELD_TEXT_MAX);
+        if (name && !authors.includes(name)) authors.push(name);
+        if (authors.length === MAX_AUTHORS) break;
+      }
+      const publishers: string[] = [];
+      for (const p of v.publisher ?? []) {
+        const name = clean(p, FIELD_TEXT_MAX);
+        if (name && !publishers.some((q) => q.toLowerCase() === name.toLowerCase())) {
+          publishers.push(name);
+        }
+        if (publishers.length === CANDIDATE_PUBLISHERS) break;
+      }
+      const year = v.first_publish_year;
+      out.push({
+        url: `${OPEN_LIBRARY}/works/${v.key.replace(/^\/works\//, '')}`,
+        title: clean(sub ? `${main}: ${sub}` : main, TITLE_MAX),
+        authors,
+        firstYear: year !== undefined && year >= 1400 && year <= 2100 ? String(year) : '',
+        publishers,
+        editions: v.edition_count ?? 0,
+      });
+      if (out.length === SEARCH_LIMIT) break;
+    }
+    return out.filter((c) => c.title !== '');
+  } catch (err) {
+    if (err instanceof DomainError) throw err;
+    const reason =
+      err instanceof LookupFailed
+        ? err.message
+        : err instanceof z.ZodError
+          ? 'bad_answer'
+          : 'network';
+    logEvent('warn', 'book_search_failed', { reason });
     throw new DomainError('conflict', { reasons: ['lookup_failed'] });
   }
 }
