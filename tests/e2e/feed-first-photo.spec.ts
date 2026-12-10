@@ -1,9 +1,9 @@
 /**
  * On a list's feed the first item's photo loads alone (D-NEW-H-1, Train 7
- * lane H): items after the first are laid out only near the screen until the
- * visitor scrolls (`content-visibility: auto` while the feed has
- * `data-defer`), so photos further down don't take the first photo's
- * bandwidth on a phone. Once the visitor scrolls, photos load well ahead
+ * lane H): the photo carousels of items after the first are laid out only
+ * near the screen until the visitor scrolls (`content-visibility: auto` while
+ * the feed has `data-defer`), so photos further down don't take the first
+ * photo's bandwidth on a phone. The text is always laid out (D-NEW-H-2). Once the visitor scrolls, photos load well ahead
  * again; without JavaScript each item's photos load as it nears the screen.
  * Needs the seeded data (public-site.spec.ts).
  */
@@ -125,5 +125,47 @@ test.describe('feed photos without JavaScript (D-NEW-H-1)', () => {
       await article.scrollIntoViewIfNeeded();
       await expect.poll(() => loaded(page, s.slug), `${s.slug} loads`).toBe(true);
     }
+  });
+});
+
+test.describe('waiting photos never move the text (D-NEW-H-2)', () => {
+  test.use(PHONE);
+
+  test('every item’s text is laid out, and no link or button sits on another item’s', async ({
+    page,
+  }) => {
+    await page.goto(`${PUBLIC}/`);
+    await expect(page.locator('[data-feed]')).toHaveAttribute('data-defer', '');
+    // Lighthouse's target-size check failed on home when a waiting item's text
+    // spilled out of its guessed height onto the next item's links.
+    const report = await page.locator('[data-feed]').evaluate((feed) => {
+      const textSkipped = [...feed.querySelectorAll<HTMLElement>('.item-text')]
+        .filter((t) => !t.checkVisibility({ contentVisibilityAuto: true }))
+        .map((t) => t.closest<HTMLElement>('article')?.dataset['slug']);
+      const targets = [...feed.querySelectorAll<HTMLElement>('a[href], button')].filter(
+        (el) => !el.closest('[hidden]') && el.getClientRects().length > 0,
+      );
+      const overlaps: string[] = [];
+      for (const [i, a] of targets.entries()) {
+        for (const b of targets.slice(i + 1)) {
+          if (a.closest('article') === b.closest('article')) continue;
+          for (const ra of a.getClientRects()) {
+            for (const rb of b.getClientRects()) {
+              const hit =
+                ra.width > 0 &&
+                rb.width > 0 &&
+                ra.left < rb.right &&
+                rb.left < ra.right &&
+                ra.top < rb.bottom &&
+                rb.top < ra.bottom;
+              if (hit) overlaps.push(`${a.outerHTML.slice(0, 60)} × ${b.outerHTML.slice(0, 60)}`);
+            }
+          }
+        }
+      }
+      return { textSkipped, overlaps: [...new Set(overlaps)] };
+    });
+    expect(report.textSkipped).toEqual([]);
+    expect(report.overlaps).toEqual([]);
   });
 });
