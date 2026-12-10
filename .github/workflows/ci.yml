@@ -37,20 +37,28 @@ env:
 jobs:
   # D-127 (D-111 in CI): a change that touches only documentation that never
   # ships (docs/ except docs/guide/, which is built into the admin's Help, and
-  # top-level *.md) skips the e2e job and the leak suite, and so the deploys
-  # after it: nothing deployable changed. Everything else still runs.
+  # top-level *.md) skips the e2e tests and the leak suite, and so the deploys
+  # after them: nothing deployable changed. Everything else still runs. The
+  # rule lives in .github/scripts/change-scope.sh (tests in the checks job).
+  # D-177: in a train's final run, the e2e tests and the local leak suite are
+  # not run again when main's own runs already passed them on this code
+  # (.github/scripts/already-tested.sh). Fail-safe both ways: if this job
+  # fails, or can't decide, everything runs.
   scope:
     name: Change scope
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      actions: read # the train's final run looks up main's earlier runs (D-177)
     outputs:
       docs_only: ${{ steps.files.outputs.docs_only }}
+      e2e_done: ${{ steps.tested.outputs.e2e_done }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          # The final run compares with earlier commits on main (D-177).
+          fetch-depth: ${{ inputs.train_final && '0' || '2' }}
       # A pull request is checked out as its merge commit and a push to main
       # is one squashed commit, so HEAD^..HEAD is the whole change either way.
       - name: Docs only?
@@ -60,15 +68,21 @@ jobs:
         run: |
           set -euo pipefail
           changed="$(git diff --name-only HEAD^ HEAD)"
-          shipped="$(printf '%s\n' "${changed}" | grep -Ev '^(docs/|[^/]+\.md$)' || true)"
-          guide="$(printf '%s\n' "${changed}" | grep -E '^docs/guide/' || true)"
-          if [ "${EVENT}" != 'workflow_dispatch' ] && [ -n "${changed}" ] \
-            && [ -z "${shipped}" ] && [ -z "${guide}" ]; then
+          scope="$(printf '%s\n' "${changed}" | bash .github/scripts/change-scope.sh)"
+          if [ "${EVENT}" != 'workflow_dispatch' ] && [ "${scope}" = docs ]; then
             echo "docs_only=true" >> "${GITHUB_OUTPUT}"
             echo "Docs only: e2e, the leak suite and the deploys are skipped (D-127)."
           else
             echo "docs_only=false" >> "${GITHUB_OUTPUT}"
           fi
+      - name: Train final run - already tested on main? (D-177)
+        if: github.event_name == 'workflow_dispatch' && inputs.train_final && github.ref == 'refs/heads/main'
+        id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: bash .github/scripts/already-tested.sh
 
   checks:
     name: Lint, typecheck, unit tests, build
@@ -92,19 +106,27 @@ jobs:
       - run: npm run typecheck
       - name: Crawl-scope rule tests (D-140)
         run: bash .github/scripts/public-scope.test.sh
+      - name: Change-scope rule tests (D-127, D-177)
+        run: bash .github/scripts/change-scope.test.sh
       - name: Unit tests (Workers runtime)
         run: npm test
       - run: npm run build
       - name: Bundle boundary check (public bundle has no admin code)
         run: npm run check:bundle
 
+  # D-177: the browser tests and the local leak suite run side by side as
+  # two jobs (they used to run one after the other in one job, about 7
+  # minutes); the required check "E2E (Chromium + WebKit, axe)" is now the
+  # e2e-gate job below, which passes only if both passed.
   e2e:
-    name: E2E (Chromium + WebKit, axe)
+    name: E2E browsers (axe)
     needs: [scope]
-    # Skipped for docs-only changes (D-127). GitHub counts a skipped required
-    # check as passed, and the deploys that need this job are skipped too.
-    # Fail-safe: if the scope job fails, its output is empty and e2e runs.
-    if: ${{ !cancelled() && needs.scope.outputs.docs_only != 'true' }}
+    # Skipped for docs-only changes (D-127), and in a train's final run when
+    # main already passed it on this code (D-177). Fail-safe: if the scope job
+    # fails, its outputs don't count and this runs.
+    if: >-
+      ${{ !cancelled() && !(needs.scope.result == 'success'
+      && (needs.scope.outputs.docs_only == 'true' || needs.scope.outputs.e2e_done == 'true')) }}
     runs-on: ubuntu-24.04
     # Usually ~5 minutes (three browsers ~10). A hang fails fast instead of
     # holding a runner for GitHub's 6-hour default (D-112).
@@ -153,10 +175,6 @@ jobs:
       - run: npm run test:e2e -- ${{ steps.browsers.outputs.projects }}
         env:
           CI: 'true'
-      # TST-02 deploy gate: no private data on any public surface, before
-      # and after flipping items private <-> public. Deploys need this job.
-      - name: Privacy-leak suite (TST-02)
-        run: npm run leak:local
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -164,6 +182,64 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+
+  # TST-02 deploy gate (invariant 1): no private data on any public surface,
+  # before and after flipping items private <-> public. Its own job since
+  # D-177, so it runs alongside the browser tests; it needs no browser.
+  leak-local:
+    name: Privacy-leak suite (local)
+    needs: [scope]
+    if: >-
+      ${{ !cancelled() && !(needs.scope.result == 'success'
+      && (needs.scope.outputs.docs_only == 'true' || needs.scope.outputs.e2e_done == 'true')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run db:migrate:local
+      - run: npm run db:seed:local
+      - name: Privacy-leak suite (TST-02)
+        run: npm run leak:local
+
+  # The required check (the ruleset names it). Passes only if the browser
+  # tests and the local leak suite both passed, or both were skipped for a
+  # recorded reason (docs only, D-127; already passed on main, D-177). It runs
+  # even when the run is cancelled or a job failed, so a cancelled or failed
+  # test can never show up as a skipped (and so passing) required check.
+  e2e-gate:
+    name: E2E (Chromium + WebKit, axe)
+    needs: [scope, e2e, leak-local]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Browser tests and local leak suite passed?
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          DOCS: ${{ needs.scope.outputs.docs_only }}
+          DONE: ${{ needs.scope.outputs.e2e_done }}
+          E2E: ${{ needs.e2e.result }}
+          LEAK: ${{ needs.leak-local.result }}
+        run: |
+          if [ "${E2E}" = success ] && [ "${LEAK}" = success ]; then
+            echo "Both passed."
+          elif [ "${SCOPE}" = success ] && [ "${E2E}" = skipped ] && [ "${LEAK}" = skipped ] \
+            && { [ "${DOCS}" = true ] || [ "${DONE}" = true ]; }; then
+            echo "Both skipped: docs only (D-127) or already passed on main (D-177)."
+          else
+            echo "::error::E2E browsers: ${E2E}; local leak suite: ${LEAK}; scope: ${SCOPE}."
+            exit 1
+          fi
 
   secret-scan:
     name: Secret scan (gitleaks)
@@ -183,12 +259,14 @@ jobs:
 
   deploy-staging:
     name: Deploy to staging
-    needs: [checks, e2e, secret-scan]
+    needs: [scope, checks, e2e-gate, secret-scan]
     # Runs for pushes to main and for a train's final run (D-166: Run
     # workflow on main with train_final), and only once the owner has finished
     # the Cloudflare setup and set the repository variable STAGING_ENABLED=true.
+    # Not for docs-only changes (D-127): nothing deployable changed.
     if: >-
       github.ref == 'refs/heads/main' && vars.STAGING_ENABLED == 'true'
+      && needs.scope.outputs.docs_only != 'true'
       && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.train_final))
     runs-on: ubuntu-24.04
     environment: staging
@@ -346,8 +424,9 @@ jobs:
   # Production (M7 step 3, D-115, D-126, D-166): only in a train's final run
   # (Run workflow on main with train_final), the same commit, only after
   # staging took it (deploy, smoke test and, when the public site changed
-  # since production's last deploy, the staging leak crawl) and after the e2e
-  # job's local leak suite (D-116). Plain pushes to main never deploy
+  # since production's last deploy, the staging leak crawl) and after the
+  # local leak suite passed on this code (D-116; in this run or, D-177, in
+  # main's own run). Plain pushes to main never deploy
   # production. The
   # `production` environment makes it wait for the owner's approval. One
   # production job at a time (the job-level group below); a newer one waiting

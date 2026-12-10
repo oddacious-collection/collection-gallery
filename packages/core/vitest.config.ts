@@ -30,6 +30,13 @@ export default defineConfig(async () => {
     test: {
       include: ['test/**/*.test.ts'],
       setupFiles: ['./test/apply-migrations.ts'],
+      // D-177: on the owner's PC, with several sessions building at once,
+      // slow-but-correct tests ran past Vitest's 5-second default and failed,
+      // so lanes waited for CI to learn their unit tests passed. Locally a
+      // test gets 30 seconds; CI keeps the 5-second default, so a test that
+      // has really become slow still fails there.
+      testTimeout: process.env['CI'] ? 5_000 : 30_000,
+      hookTimeout: process.env['CI'] ? 10_000 : 60_000,
     },
   };
 });
