@@ -546,9 +546,9 @@ main {
  * Only the carousel waits, never the text (D-NEW-H-2): a waiting box has a
  * guessed height, and text laid out in a box too small for it spilled into
  * the next item, where Lighthouse's target-size check saw links on top of
- * links (and WebKit measured "Show more" wrongly). 80vh is the most a photo
- * can take (`.slide img` below), so a carousel's photos never spill out of
- * the guess; `auto` keeps its real height once it has been shown.
+ * links. 80vh is the most a photo can take (`.slide img` below), so a
+ * carousel's photos never spill out of the guess; `auto` keeps its real
+ * height once it has been shown.
  */
 .feed[data-defer] > .item ~ .item .carousel {
   content-visibility: auto;
