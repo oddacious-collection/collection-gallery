@@ -16,8 +16,15 @@ interface Props {
   offset: number;
   total: number;
   contextQuery: string;
+  /**
+   * The first item's first photo loads at once, with priority (NFR-01).
+   * False when other photos come first on the page (a category's
+   * subcategory tiles): then those get the priority and this one, further
+   * down, must not take their bandwidth.
+   */
+  eagerFirst?: boolean;
 }
-const { items, context, offset, total, contextQuery } = Astro.props;
+const { items, context, offset, total, contextQuery, eagerFirst = true } = Astro.props;
 const next = items[1];
 ---
 
@@ -30,7 +37,7 @@ const next = items[1];
   data-total={String(total)}
 >
   {items.map((item, i) => (
-    <ItemArticle item={item} context={context} headingLevel={2} eager={i === 0} />
+    <ItemArticle item={item} context={context} headingLevel={2} eager={eagerFirst && i === 0} />
   ))}
 </div>
 <FeedControls

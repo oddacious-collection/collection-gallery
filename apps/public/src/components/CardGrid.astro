@@ -8,6 +8,7 @@
 import type { ListContext, PublicCard } from '@cg/core/public';
 import { itemHref } from '../lib/context.ts';
 import { clock } from '../lib/images.ts';
+import { CARD_SIZES as SIZES } from '../lib/photo-sizes.ts';
 import Photo from './Photo.astro';
 
 interface Props {
@@ -18,7 +19,6 @@ interface Props {
   layout?: 'grid' | 'masonry';
 }
 const { cards, context, eagerCount = 0, layout = 'grid' } = Astro.props;
-const SIZES = '(min-width: 70rem) 16rem, (min-width: 40rem) 30vw, 50vw';
 ---
 
 <ul
