@@ -536,6 +536,20 @@ main {
   }
 }
 
+/*
+ * A list's feed (D-NEW-H-1): until the visitor scrolls, the browser lays out
+ * only the items near the screen, so photos further down don't start loading
+ * alongside the first item's photo and share its bandwidth. scripts/feed.ts
+ * removes data-defer on the first scroll; without JavaScript it stays, and
+ * each item's photos load as it nears the screen. The text is still there for
+ * find-in-page and screen readers. 56rem is a typical item's height; `auto`
+ * keeps an item's real height once it has been shown.
+ */
+.feed[data-defer] > .item ~ .item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56rem;
+}
+
 .carousel {
   position: relative;
 }

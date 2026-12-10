@@ -3,6 +3,10 @@
  * A list shown as the vertical feed (PUB-02 "Feed" layout, PUB-05): items one
  * after another with their photo carousels; scripts/feed.ts loads more as you
  * scroll. Without JavaScript the pager below gives the next page.
+ *
+ * `data-defer` (D-NEW-H-1): items after the first are laid out only near the
+ * screen until the visitor scrolls (global.css, scripts/feed.ts), so the
+ * first item's photo loads alone.
  */
 import type { ListContext, PublicItemDetail } from '@cg/core/public';
 import ItemArticle from './ItemArticle.astro';
@@ -31,6 +35,7 @@ const next = items[1];
 <div
   class="feed"
   data-feed
+  data-defer
   data-follow-url="false"
   data-context={contextQuery}
   data-position={String(offset)}
