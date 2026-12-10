@@ -23,7 +23,7 @@ export const PAGE_DEFAULTS: Readonly<Record<PageSlug, PageDefault>> = {
     title: 'About',
     body: `This is {owner}'s collection of collections: things gathered over the years, photographed and written up one by one.
 
-Browse the [collections](/collections), look through [everything](/items), or let the site pick something with **Surprise me**.`,
+Browse the [collections](/collections), look through [everything](/), or let the site pick something with **Surprise me**.`,
   },
   'using-photos': {
     title: 'Using my photos',

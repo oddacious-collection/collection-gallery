@@ -47,7 +47,7 @@ const {
   structuredData,
   switcher = false,
 } = Astro.props;
-const site = await siteInfo();
+const site = await siteInfo(Astro.locals);
 const fullTitle = title === site.name ? site.name : `${title} · ${site.name}`;
 const year = new Date().getUTCFullYear();
 // A later page of a list is its own page: its canonical keeps the number.

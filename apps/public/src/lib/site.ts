@@ -7,6 +7,7 @@ import {
   isLicense,
   type LicenseInfo,
 } from '@cg/core/public';
+import { oncePerRequest } from './per-request.ts';
 
 /** Until the owner names the site in Settings (ADM-15). */
 export const DEFAULT_SITE_NAME = 'Collection Gallery';
@@ -30,25 +31,14 @@ export interface SiteInfo {
   contactOpen: boolean;
 }
 
-/** One read of the settings per request (keyed on that request's `Astro.locals`). */
-const perRequest = new WeakMap<object, Promise<SiteInfo>>();
-
 /**
  * The public settings (only the keys in PUBLIC_SETTING_KEYS are ever read).
  * Pass `Astro.locals`: the page, its layout and its components then share
- * one database read, which the page starts alongside its own queries
- * (NFR-01), instead of each waiting for its own in turn. Without it, a
- * fresh read.
+ * one database read per request (per-request.ts), which the page starts
+ * alongside its own queries (NFR-01), instead of each waiting for its own
+ * in turn. Without it, a fresh read.
  */
-export function siteInfo(locals?: object): Promise<SiteInfo> {
-  if (!locals) return readSiteInfo();
-  let info = perRequest.get(locals);
-  if (!info) {
-    info = readSiteInfo();
-    perRequest.set(locals, info);
-  }
-  return info;
-}
+export const siteInfo: (locals?: object) => Promise<SiteInfo> = oncePerRequest(readSiteInfo);
 
 async function readSiteInfo(): Promise<SiteInfo> {
   const s = await getPublicSettings(env.DB);
