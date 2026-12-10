@@ -26,6 +26,16 @@ The first photo is the **cover**: it's shown in lists and in link previews. Use 
 
 **Remove** takes a photo off the item, and you can restore it for 30 days. A public item always keeps at least one photo.
 
+## Making the public copies again
+
+The public site shows each photo in several sizes, so a phone fetches a small file and a big screen a sharp one. In December 2026 two sizes were added (600 and 1000 pixels), which makes photos load faster on phones at the same sharpness. Photos added from then on get them straight away; older photos get them when their public copies are made again:
+
+1. On a **computer**, open **Tools → Watermark** and find **Rebuild every public file**.
+2. Choose **Start again from the beginning** (if an earlier rebuild is listed as done), or **Rebuild every public file**. It makes every photo's and video's public copies again from your originals, one at a time, in this browser tab: keep the tab open.
+3. **Stopping is safe.** **Stop after this one**, closing the tab or losing the connection loses nothing: the page shows how many are left, and **Carry on** continues from there. Until a photo's new copies are ready, its old ones stay on the site, so nothing looks broken half way.
+
+Your originals are never changed: only the public copies are made again from them. Each photo takes a few seconds (the two new sizes add about a tenth of a second); each video takes about as long as it plays, because the video itself is made again too. For about 850 photos, plan on an hour or two, plus the videos' running time. Photos already waiting in the inbox aren't rebuilt there and keep their older sizes, which still work; once you assign one to an item, **Carry on** gives it the new sizes.
+
 ## Videos
 
 - Up to **5 minutes** long. A longer clip can be trimmed when you add it (choose the start and end).

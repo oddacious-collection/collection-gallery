@@ -191,12 +191,14 @@ describe('sniffInput (MED-01)', () => {
 });
 
 describe('uploadPlan (D-43, MED-05)', () => {
-  it('a 12 MP iPhone photo: master as is, five WebP sizes and a 1200 px JPEG', () => {
+  it('a 12 MP iPhone photo: master as is, seven WebP sizes and a 1200 px JPEG', () => {
     const plan = uploadPlan(4032, 3024);
     expect(plan.map((p) => `${p.name} ${p.format} ${p.width}x${p.height}`)).toEqual([
       'original image/jpeg 4032x3024',
       'w400 image/webp 400x300',
+      'w600 image/webp 600x450',
       'w800 image/webp 800x600',
+      'w1000 image/webp 1000x750',
       'w1200 image/webp 1200x900',
       'w1600 image/webp 1600x1200',
       'w2048 image/webp 2048x1536',
@@ -225,7 +227,9 @@ describe('uploadPlan (D-43, MED-05)', () => {
     expect(uploadPlan(1080, 1350).map((p) => `${p.name} ${p.width}x${p.height}`)).toEqual([
       'original 1080x1350',
       'w400 320x400',
+      'w600 480x600',
       'w800 640x800',
+      'w1000 800x1000',
       'w1200 960x1200',
       'w1350 1080x1350',
       'og 960x1200',
@@ -243,7 +247,7 @@ describe('uploadPlan (D-43, MED-05)', () => {
 describe('verifyPart (MED-03, TST-05)', () => {
   const plan = uploadPlan(4032, 3024);
   const original = plan[0] as PlannedPart;
-  const w800 = plan[2] as PlannedPart;
+  const w800 = plan.find((p) => p.name === 'w800') as PlannedPart;
 
   it('accepts exactly the planned file', () => {
     expect(verifyPart(makeJpeg({ width: 4032, height: 3024 }), original)).toEqual({ ok: true });

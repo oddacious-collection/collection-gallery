@@ -6,14 +6,18 @@
  * - `original`: the metadata-free JPEG master, long edge ≤ 4608 px and at most
  *   16 MP (iPhone Safari's canvas limit is 16.7 MP), stored privately.
  * - `w400` … `w2048`: public WebP derivatives by long edge, never larger than
- *   the master.
+ *   the master. 600 and 1000 were added in Train 7 so phones don't jump from
+ *   400 to an 800 px file (D-NEW-M-1). Photos made before then keep the five
+ *   older sizes until "Rebuild every public file" makes them again: nothing
+ *   on the server or the public site assumes a photo has every size, only
+ *   that each upload or re-make is exactly the plan it started with.
  * - `og`: one public JPEG, long edge 1200 px, for link previews.
  */
 
 export const MASTER_MAX_EDGE = 4608;
 export const MASTER_MAX_PIXELS = 16_000_000;
 export const MIN_EDGE = 200;
-export const DERIVATIVE_EDGES = [400, 800, 1200, 1600, 2048] as const;
+export const DERIVATIVE_EDGES = [400, 600, 800, 1000, 1200, 1600, 2048] as const;
 export const OG_EDGE = 1200;
 
 /** MED-03 size limits per stored file, in bytes. */

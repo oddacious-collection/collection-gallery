@@ -99,7 +99,9 @@ describe('a full upload', () => {
     expect(parts.map((p) => p.name)).toEqual([
       'original',
       'w400',
+      'w600',
       'w800',
+      'w1000',
       'w1200',
       'w1600',
       'w2048',
@@ -146,7 +148,7 @@ describe('a full upload', () => {
       height: 3024,
       altText: 'Cut face of the slice',
     });
-    expect(await count('media_variants', 'media_id = ?', mediaId)).toBe(6);
+    expect(await count('media_variants', 'media_id = ?', mediaId)).toBe(8);
     expect(
       await count(
         'media_variants',
