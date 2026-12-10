@@ -58,7 +58,8 @@ for (const panel of document.querySelectorAll<HTMLDetailsElement>('[data-caption
     if (saved === null) block(save, LOADING);
     else if (!changed) block(save, UNCHANGED);
     else if (text.value.trim() === '') block(save, EMPTY);
-    else block(save, null);
+    // Unblocks only a blocked Save: a refusal's note beside it stays until the next edit.
+    else if (save.getAttribute('aria-disabled') === 'true') block(save, null);
   };
 
   const showTrack = (vttKey: string | null) => {
