@@ -38,7 +38,7 @@ const covers = await categoryCovers(
       <p class="muted">Nothing posted yet.</p>
     ) : (
       <>
-        <CategoryTiles categories={top} covers={covers} />
+        <CategoryTiles categories={top} covers={covers} eagerCount={2} />
         <section aria-labelledby="every-h">
           <h2 id="every-h">Every collection</h2>
           <CategoryList byParent={byParent} parent={null} />
