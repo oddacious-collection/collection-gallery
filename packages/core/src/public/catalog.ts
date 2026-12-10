@@ -88,6 +88,12 @@ export interface PublicItemDetail {
   categories: Array<{ trail: Array<{ slug: string; name: string }> }>;
   tags: string[];
   /**
+   * The same tags with their addresses, for links: a tag opens the list of
+   * public items carrying it (`/items?tag=<slug>`), not a word search
+   * (D-165), in the same order as `tags`.
+   */
+  tagLinks: Array<{ name: string; slug: string }>;
+  /**
    * Public custom fields (PUB-04, D-79): only fields that are public, not
    * retired and apply to the item, in the editor's order. Values are as
    * stored (yes/no as "1"/"0"; several values in order).
@@ -782,8 +788,8 @@ async function details(d1: D1Database, db: Db, rows: ItemRowLite[]): Promise<Pub
       SELECT ic.item_id AS itemId, c.slug AS slug
       FROM item_categories ic JOIN categories c ON c.id = ic.category_id
       WHERE ic.item_id IN (${ids}) ORDER BY c.name`),
-      db.all<{ itemId: string; name: string }>(sql`
-      SELECT it.item_id AS itemId, t.name AS name
+      db.all<{ itemId: string; name: string; slug: string }>(sql`
+      SELECT it.item_id AS itemId, t.name AS name, t.slug AS slug
       FROM item_tags it JOIN tags t ON t.id = it.tag_id AND t.deleted_at IS NULL
       WHERE it.item_id IN (${ids})`),
       listPublicCategories(d1),
@@ -873,6 +879,9 @@ async function details(d1: D1Database, db: Db, rows: ItemRowLite[]): Promise<Pub
       .map((c) => ({ trail: categoryTrail(allCats, c.slug) }))
       .filter((c) => c.trail.length > 0),
     tags: sortTagNames(tagRows.filter((t) => t.itemId === r.id).map((t) => t.name)), // D-92
+    tagLinks: sortByTagName(
+      tagRows.filter((t) => t.itemId === r.id).map((t) => ({ name: t.name, slug: t.slug })),
+    ),
     fields: fieldsOf(r.id),
     license:
       LICENSE_INFO[

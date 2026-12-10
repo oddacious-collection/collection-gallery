@@ -167,11 +167,12 @@ const linkText = (url: string) => {
         ))}
       </ul>
     )}
-    {item.tags.length > 0 && (
+    {item.tagLinks.length > 0 && (
       <ul class="item-tags" aria-label="Tags">
-        {item.tags.map((t) => (
+        {item.tagLinks.map((t) => (
           <li>
-            <a href={`/search?q=${encodeURIComponent(t)}`}>#{t}</a>
+            {/* The items with this tag, not a word search (D-165). */}
+            <a href={`/items?tag=${encodeURIComponent(t.slug)}`}>#{t.name}</a>
           </li>
         ))}
       </ul>
