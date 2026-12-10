@@ -26,12 +26,26 @@ export interface PublicPage {
   updatedAt: string | null;
 }
 
+export interface PageSite {
+  owner: string;
+  domain: string;
+  license: LicenseInfo;
+}
+
+/**
+ * The page, its tokens filled in from `site`. `site` may still be loading
+ * (the settings read): the page's own row is read at the same time, so the
+ * two cost one database round trip, not two (NFR-01).
+ */
 export async function getPublicPage(
   d1: D1Database,
   slug: PageSlug,
-  site: { owner: string; domain: string; license: LicenseInfo },
+  siteOrPending: PageSite | Promise<PageSite>,
 ): Promise<PublicPage> {
-  const [row] = await drizzle(d1).select().from(sitePages).where(eq(sitePages.slug, slug)).limit(1);
+  const [[row], site] = await Promise.all([
+    drizzle(d1).select().from(sitePages).where(eq(sitePages.slug, slug)).limit(1),
+    siteOrPending,
+  ]);
   const fallback =
     slug === 'using-photos' && site.license.url === null
       ? USING_PHOTOS_ALL_RIGHTS_RESERVED
