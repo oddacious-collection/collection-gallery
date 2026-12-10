@@ -52,6 +52,26 @@ test.describe('first photo priority', () => {
   });
 });
 
+test.describe('feed controls are crawlable (Lighthouse crawlable-anchors)', () => {
+  test('no link without an href; a swapped-in link has its rel and name', async ({ page }) => {
+    await page.goto(`${PUBLIC}/items`);
+    await expect(page.locator('[data-feed-pos]')).toHaveText('1 / 5');
+    // First item: there is no previous, so no previous link (with or without JavaScript's help).
+    await expect(page.getByRole('link', { name: 'Previous item', exact: true })).toHaveCount(0);
+    await page.getByRole('link', { name: 'Next item', exact: true }).click();
+    await expect(page.locator('[data-feed-pos]')).toHaveText('2 / 5');
+    const prev = page.getByRole('link', { name: 'Previous item', exact: true });
+    await expect(prev).toBeVisible();
+    await expect(prev).toHaveAttribute('rel', 'prev');
+    await expect(prev).toHaveAttribute('href', /^\/item\//);
+    await expect(page.locator('[data-feed-controls] a:not([href])')).toHaveCount(0);
+    await prev.click();
+    await expect(page.locator('[data-feed-pos]')).toHaveText('1 / 5');
+    await expect(prev).toBeHidden();
+    await expect(page.locator('[data-feed-controls] a:not([href])')).toHaveCount(0);
+  });
+});
+
 /**
  * Which file the browser picks with each `sizes`, for a portrait (3:4) photo's
  * files, the commonest shape here. Synthetic: no page, no network.
