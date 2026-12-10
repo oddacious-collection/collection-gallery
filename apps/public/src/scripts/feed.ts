@@ -17,6 +17,7 @@
 import './video.ts';
 import { watchViews } from './beacon.ts';
 import { initLikes } from './likes.ts';
+import { initClamps } from './clamp.ts';
 
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const behavior: ScrollBehavior = reduceMotion ? 'auto' : 'smooth';
@@ -87,6 +88,8 @@ function initCarousel(root: HTMLElement): void {
 }
 
 document.querySelectorAll<HTMLElement>('[data-carousel]').forEach(initCarousel);
+// Long descriptions in a feed: three lines, then Show more (D-181).
+initClamps(document);
 
 // ------------------------------------------------------------------ feed
 
@@ -185,6 +188,7 @@ function initFeed(feed: HTMLElement): void {
   function adopt(nodes: HTMLElement[]): void {
     for (const a of nodes) {
       a.querySelectorAll<HTMLElement>('[data-carousel]').forEach(initCarousel);
+      initClamps(a);
       observer.observe(a);
       views.observe(a);
     }

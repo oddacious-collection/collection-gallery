@@ -471,6 +471,41 @@ main {
   color: var(--text);
 }
 
+/* Long descriptions in a feed (D-181): three lines, then Show more. The
+   class and the button come from scripts/clamp.ts, so without JavaScript
+   the whole text shows. Clipping only: screen readers still read it all.
+   The prefixed form on purpose: it keeps the cut-off lines laid out (the
+   script measures them); the plain `line-clamp` may drop them. */
+.prose.is-clamped:not(.is-open) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.more-toggle {
+  min-height: 2.25rem;
+  margin: 0.4rem 0 0.75rem;
+  padding: 0.2rem 0.9rem;
+  font-size: 0.9rem;
+}
+
+.more-toggle[hidden] {
+  display: none;
+}
+
+@media print {
+  .prose.is-clamped {
+    display: block;
+    overflow: visible;
+    -webkit-line-clamp: none;
+  }
+
+  .more-toggle {
+    display: none;
+  }
+}
+
 /* ---------------------------------------------------------------- item + feed */
 
 .back-link {

@@ -30,6 +30,9 @@ const { owner, contactOpen } = await siteInfo();
 const creditYear = (item.postedAt ?? new Date().toISOString()).slice(0, 4);
 const Heading = headingLevel === 1 ? 'h1' : 'h2';
 const headingId = `t-${item.slug}`;
+// In a feed (h2), a long description shows three lines and Show more
+// (D-181, scripts/clamp.ts); the item page's own item shows it all.
+const inFeed = headingLevel === 2;
 // A photo without alt text is described by the item's title (photoAlt).
 const media = item.media.map((m) => ({ ...m, alt: photoAlt(m, item.title) }));
 const many = item.media.length > 1;
@@ -128,7 +131,12 @@ const linkText = (url: string) => {
       </p>
     )}
     {item.description && (
-      <div class="prose" set:html={renderMarkdown(item.description, { headingBase: 3 })} />
+      <div
+        class="prose"
+        id={inFeed ? `d-${item.slug}` : undefined}
+        data-clamp={inFeed ? '' : undefined}
+        set:html={renderMarkdown(item.description, { headingBase: 3 })}
+      />
     )}
     {item.fields.length > 0 && (
       <dl class="item-fields">
