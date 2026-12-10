@@ -1,73 +1,26 @@
 ---
-/** Home (PUB-01): intro, "Surprise me" (D-83), top-level categories, recently posted items. */
-import { env } from 'cloudflare:workers';
-import { categoryCovers, listContextCards, listPublicCategories } from '@cg/core/public';
+/**
+ * Home (D-NEW-C-1, amending PUB-01): every public item as the feed, newest
+ * first, with Newest / Oldest in view and the Latest | Collections switch.
+ * `/items` shows the same page (its canonical address is this one).
+ */
 import Base from '../layouts/Base.astro';
-import CardGrid from '../components/CardGrid.astro';
-import CategoryTiles from '../components/CategoryTiles.astro';
+import HomeFeed from '../components/HomeFeed.astro';
+import { loadAllItems } from '../lib/all-items.ts';
 import { siteInfo } from '../lib/site.ts';
 
-const RECENT = 12;
-const [site, categories, recent] = await Promise.all([
-  siteInfo(),
-  listPublicCategories(env.DB),
-  listContextCards(env.DB, { kind: 'all' }, 0, RECENT),
-]);
-const top = categories.filter((c) => c.parentSlug === null);
-const covers = await categoryCovers(
-  env.DB,
-  top.map((c) => c.slug),
-);
+const [site, list] = await Promise.all([siteInfo(), loadAllItems(Astro.url)]);
+if (list instanceof Response) return list;
 const description = `${site.owner}'s collection of collections.`;
 ---
 
-<Base title={site.name} description={description} canonical="/">
-  <section class="intro">
-    <h1>{site.name}</h1>
-    <p>{description}</p>
-    <p>
-      <a class="surprise" href="/shuffle" data-surprise>
-        Surprise me
-      </a>
-      <a class="surprise" href="/slideshow">
-        Play slideshow
-      </a>
-    </p>
-  </section>
-
-  {top.length > 0 && (
-    <section aria-labelledby="cats-h">
-      <h2 id="cats-h">Collections</h2>
-      <CategoryTiles categories={top} covers={covers} />
-    </section>
-  )}
-
-  <section aria-labelledby="recent-h">
-    <div class="list-head">
-      <h2 id="recent-h" class="list-count">
-        Recently posted
-      </h2>
-      {recent.cards.length > 0 && (
-        <a class="button-link" href="/items">
-          Scroll through everything ↓
-        </a>
-      )}
-    </div>
-    {recent.cards.length === 0 ? (
-      <p class="muted">Nothing posted yet.</p>
-    ) : (
-      <>
-        <CardGrid cards={recent.cards} context={{ kind: 'all' }} eagerCount={4} />
-        {recent.total > RECENT && (
-          <p>
-            <a href="/items?view=grid">All {recent.total} items as a grid →</a>
-          </p>
-        )}
-      </>
-    )}
-  </section>
+<Base title={site.name} description={description} canonical="/" switcher>
+  <HomeFeed list={list} name={site.name} description={description} />
 </Base>
 
 <script>
+  import '../scripts/feed.ts';
+  import '../scripts/masonry.ts';
+  import '../scripts/filters.ts';
   import '../scripts/surprise.ts';
 </script>

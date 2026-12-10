@@ -876,14 +876,14 @@ test.describe('browsing lists (owner feedback 2026-11-24)', () => {
     ).toHaveAttribute('href', '/item/gibeon-iron-meteorite');
   });
 
-  test('home has a way into the feed; the header links to Collections', async ({ page }) => {
+  test('home is the feed; its switch leads to Collections (D-NEW-C-1)', async ({ page }) => {
     await page.goto(`${PUBLIC}/`);
-    await page.getByRole('link', { name: /Scroll through everything/ }).click();
-    await expect(page).toHaveURL(/\/items$/);
+    await expect(page.locator('main [data-feed] article').first()).toBeVisible();
     await page
-      .getByRole('navigation', { name: 'Site' })
+      .getByRole('navigation', { name: 'Browse' })
       .getByRole('link', { name: 'Collections' })
       .click();
+    await expect(page).toHaveURL(/\/collections$/);
     const tree = page.locator('main .tree').first();
     await expect(tree).toContainText('Meteorites');
     await expect(tree.locator('.tree.sub')).toContainText('Pallasites');

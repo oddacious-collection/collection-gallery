@@ -1,0 +1,71 @@
+---
+/**
+ * The home page (D-NEW-C-1, amending PUB-01): one intro line with Surprise
+ * me and the slideshow, then every public item, newest first, as the feed
+ * (or the visitor's chosen view, filters and sort). Shared by `/` and
+ * `/items`, so they can't drift apart.
+ */
+import type { AllItems } from '../lib/all-items.ts';
+import BrowseSwitch from './BrowseSwitch.astro';
+import CardGrid from './CardGrid.astro';
+import CardList from './CardList.astro';
+import FeedList from './FeedList.astro';
+import FilterPanel from './FilterPanel.astro';
+import Pager from './Pager.astro';
+import SortSwitch from './SortSwitch.astro';
+import ViewSwitch from './ViewSwitch.astro';
+import { contextQuery, hasListFilters, scopeQuery } from '../lib/context.ts';
+
+interface Props {
+  list: AllItems;
+  name: string;
+  description: string;
+}
+const { list, name, description } = Astro.props;
+const { context, view, grid, feed, total, page, size, offset } = list;
+---
+
+<BrowseSwitch current="latest">
+  <section class="intro">
+    <h1>{name}</h1>
+    <p>{description}</p>
+    <p class="intro-actions">
+      <a class="surprise" href={`/shuffle${scopeQuery(context)}`} data-surprise>
+        Surprise me
+      </a>
+      <a class="surprise" href={`/slideshow${contextQuery(context)}`}>
+        Play slideshow
+      </a>
+    </p>
+  </section>
+  <div class="list-head">
+    <p class="list-count muted">
+      {total} item{total === 1 ? '' : 's'}
+    </p>
+    <SortSwitch sort={context.sort} />
+    <ViewSwitch view={view} defaultView="feed" />
+  </div>
+  <FilterPanel
+    context={context}
+    categories={list.categories}
+    tags={list.tags}
+    fields={list.fields}
+    keep={view === 'feed' ? {} : { view }}
+  />
+  {total === 0 && !hasListFilters(context) && <p class="muted">Nothing posted yet.</p>}
+  {grid && view === 'grid' && <CardGrid cards={grid.cards} context={context} eagerCount={4} />}
+  {grid && view === 'masonry' && (
+    <CardGrid cards={grid.cards} context={context} eagerCount={4} layout="masonry" />
+  )}
+  {grid && view === 'list' && <CardList cards={grid.cards} context={context} />}
+  {feed && feed.items.length > 0 && (
+    <FeedList
+      items={feed.items}
+      context={context}
+      offset={offset}
+      total={total}
+      contextQuery={contextQuery(context)}
+    />
+  )}
+  <Pager page={page} total={total} pageSize={size} feed={view === 'feed'} />
+</BrowseSwitch>

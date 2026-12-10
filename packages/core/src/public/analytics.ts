@@ -271,7 +271,7 @@ export function featureUse(request: Request, status: number): Count[] {
   else if (path === '/contact' && ok && p.has('photo')) out.push({ metric: 'ask_photo' });
   else if (
     ok &&
-    (path === '/items' || path === '/search' || /^\/category\/[^/]+$/.test(path)) &&
+    (path === '/' || path === '/items' || path === '/search' || /^\/category\/[^/]+$/.test(path)) &&
     (p.get('page') ?? '1') === '1'
   ) {
     if (path === '/search' && (p.get('q') ?? '').trim()) out.push({ metric: 'search' });
