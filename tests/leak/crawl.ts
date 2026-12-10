@@ -275,7 +275,7 @@ export function pageKind(path: string): string {
 /** Shorter markers are checked in page text only (see `found`). */
 const MIN_OPAQUE_MARKER = 8;
 
-const TEXT_TYPES = /^(text\/|application\/(json|xml|javascript)|image\/svg)/;
+const TEXT_TYPES = /^(text\/|application\/(json|xml|rss\+xml|javascript)|image\/svg)/;
 /**
  * Requests in flight for the staging and production crawls (D-138; a local
  * Worker keeps 3, all one process on the CI machine). Mostly
@@ -573,6 +573,8 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     '/robots.txt',
     // PUB-14: the sitemap lists public pages only; its text is scanned like any page.
     '/sitemap.xml',
+    // The RSS feed (D-NEW-P-2): public items only, scanned like any page.
+    '/rss.xml',
     ...opts.must200,
   ]) {
     enqueue(p);

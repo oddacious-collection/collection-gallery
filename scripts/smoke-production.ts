@@ -236,6 +236,15 @@ if (!accessOnly) {
       (await get(`${publicOrigin}/sitemap.xml`, auth)).status === 200,
       'apex /sitemap.xml → 200',
     );
+    const rss = await get(`${publicOrigin}/rss.xml`, auth);
+    const rssText = await rss.text();
+    check(
+      rss.status === 200 &&
+        rss.headers.get('content-type') === 'application/rss+xml; charset=utf-8' &&
+        rssText.includes(`<atom:link href="${publicOrigin}/rss.xml" rel="self"`) &&
+        rss.headers.getSetCookie().length === 0,
+      `apex /rss.xml → 200 RSS naming itself, no cookies (got ${rss.status} ${rss.headers.get('content-type')})`,
+    );
 
     // Static files carry the same headers from the generated `_headers`.
     const css = /href="(\/_astro\/[^"]+\.css)"/.exec(homeHtml)?.[1];
