@@ -37,7 +37,7 @@ Run from the repo root (Node 26, `npm ci` first).
 |---|---|
 | `npm run dev:public` / `npm run dev:admin` | Astro dev servers on :4321 / :4322 (admin skips Access locally, dev only — D-35) |
 | `npm run build` | Builds both Workers. Set `CLOUDFLARE_ENV=staging` to build for staging |
-| `npm test` | Core unit/integration tests inside workerd (Vitest) |
+| `npm test` | Core unit/integration tests inside workerd (Vitest; 30 s per test locally, 5 s in CI, D-177) |
 | `npm run test:e2e` | Playwright + axe against the **built** Workers (run `npm run build` and `npm run db:migrate:local` first) |
 | `npm run lint` | ESLint (incl. the public/admin import boundary) + Prettier check |
 | `npm run typecheck` | `tsc` for core/scripts + `astro check` for both apps |
@@ -46,7 +46,7 @@ Run from the repo root (Node 26, `npm ci` first).
 | `npm run db:generate` | Drizzle: generate a SQL migration from `packages/core/src/db/schema.ts` |
 | `npm run db:migrate:local` / `db:migrate:staging` | Apply D1 migrations locally / to staging |
 | `npm run deploy:staging` | Deploy both built Workers to staging (CI does this on every push to `main`, without the leak crawl) |
-| `gh workflow run ci.yml --ref main -f train_final=true` | A train's final run (D-166): staging deploy, the staging leak crawl, then production waits for the owner's approval. Plain pushes never deploy production |
+| `gh workflow run ci.yml --ref main -f train_final=true` | A train's final run (D-166): staging deploy, the staging leak crawl, then production waits for the owner's approval. Reuses `main`'s own pass of the e2e tests and local leak suite on the same code instead of repeating them (D-177). Plain pushes never deploy production |
 | `npm run smoke:staging` | Post-deploy checks against real staging (needs `STAGING_*` and `CF_ACCESS_*` env) |
 | `npm run db:migrate:production` / `deploy:production` / `smoke:production` / `leak:production` | Production, run by CI after approval (D-126): migrations behind the OPS-03 backup gate, the four Workers, checks on every host (`-- --access`: Access and TLS only, before anything is deployed), then the sentinel-free leak crawl when the deploy changes the public site (also weekly and by hand: `leak-production.yml`; D-116, D-128, D-136; `-- --explain` locally only) |
 | `npm run backup:verify` | Implemented in M1 (BAK-08) |
