@@ -130,7 +130,19 @@ jobs:
             echo "install=webkit" >> "${GITHUB_OUTPUT}"
             echo "projects=--project=webkit" >> "${GITHUB_OUTPUT}"
           fi
-      - run: npx playwright install --with-deps ${{ steps.browsers.outputs.install }}
+      # Normally about a minute, but once took 25 (2026-12-09) and ran the job
+      # into its limit. A stuck install gives up after 6 minutes and tries
+      # once more. No browser cache on purpose: a cached browser is a program
+      # restored into the job that builds what gets deployed.
+      - name: Install browsers
+        id: browsers_install
+        continue-on-error: true
+        timeout-minutes: 6
+        run: npx playwright install --with-deps ${{ steps.browsers.outputs.install }}
+      - name: Install browsers (second try)
+        if: steps.browsers_install.outcome == 'failure'
+        timeout-minutes: 10
+        run: npx playwright install --with-deps ${{ steps.browsers.outputs.install }}
       - run: npm run build
       - run: npm run db:migrate:local
       - run: npm run db:seed:local
