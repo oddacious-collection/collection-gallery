@@ -54,7 +54,7 @@ test.describe('first photo priority', () => {
 
 test.describe('feed controls are crawlable (Lighthouse crawlable-anchors)', () => {
   test('no link without an href; a swapped-in link has its rel and name', async ({ page }) => {
-    await page.goto(`${PUBLIC}/items`);
+    await page.goto(`${PUBLIC}/`);
     await expect(page.locator('[data-feed-pos]')).toHaveText('1 / 5');
     // First item: there is no previous, so no previous link (with or without JavaScript's help).
     await expect(page.getByRole('link', { name: 'Previous item', exact: true })).toHaveCount(0);
