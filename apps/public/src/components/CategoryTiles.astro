@@ -7,6 +7,7 @@
  * without a public photo gets a plain tile.
  */
 import type { PublicCategory, PublicImage } from '@cg/core/public';
+import { CARD_SIZES, SMALL_TILE_SIZES } from '../lib/photo-sizes.ts';
 import Photo from './Photo.astro';
 
 interface Props {
@@ -16,12 +17,19 @@ interface Props {
   suffix?: string;
   /** Smaller tiles (subcategories). */
   small?: boolean;
+  /**
+   * Load the first few covers at once, with priority (NFR-01): pass 2 (a
+   * phone's first row) when these tiles are the first photos on screen.
+   * The default, 0, is for tiles further down: lazy, so they don't take the
+   * bandwidth from the photo that is first.
+   */
+  eagerCount?: number;
 }
-const { categories, covers, suffix = '', small = false } = Astro.props;
+const { categories, covers, suffix = '', small = false, eagerCount = 0 } = Astro.props;
 ---
 
 <ul class={small ? 'card-grid small' : 'card-grid'}>
-  {categories.map((c) => {
+  {categories.map((c, i) => {
     const cover = covers.get(c.slug);
     return (
       <li class="card">
@@ -29,11 +37,8 @@ const { categories, covers, suffix = '', small = false } = Astro.props;
           {cover ? (
             <Photo
               image={{ ...cover, alt: '' }}
-              sizes={
-                small
-                  ? '(min-width: 70rem) 13rem, (min-width: 40rem) 25vw, 50vw'
-                  : '(min-width: 70rem) 16rem, (min-width: 40rem) 30vw, 50vw'
-              }
+              sizes={small ? SMALL_TILE_SIZES : CARD_SIZES}
+              eager={i < eagerCount}
               class="card-img"
             />
           ) : (

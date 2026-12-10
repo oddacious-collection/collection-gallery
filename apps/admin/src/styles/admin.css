@@ -1186,6 +1186,29 @@ a.button-link:hover {
   margin: 0;
 }
 
+/* Book lookup by title (Train 5): the fields, then the candidates to pick from. */
+.book-lookup-h {
+  font-size: 1rem;
+  margin: 1rem 0 0.25rem;
+}
+.book-search-fields input {
+  display: block;
+  width: 100%;
+  max-width: 30rem;
+}
+.book-candidates {
+  padding-left: 1.25rem;
+}
+.book-candidates li {
+  margin-bottom: 0.75rem;
+}
+.book-candidates li p {
+  margin: 0 0 0.25rem;
+}
+.book-candidates [aria-pressed='true'] {
+  font-weight: bold;
+}
+
 /* The photos chosen for a permission grant (ADM-17). */
 .grant-photos {
   margin: 0.75rem 0;

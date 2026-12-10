@@ -107,8 +107,59 @@ function initFeed(feed: HTMLElement): void {
   const siteTitle = document.title.split(' · ').slice(1).join(' · ');
 
   const controls = document.querySelector<HTMLElement>('[data-feed-controls]');
-  const prevLink = controls?.querySelector<HTMLAnchorElement>('[data-feed-prev]') ?? null;
-  const nextLink = controls?.querySelector<HTMLAnchorElement>('[data-feed-next]') ?? null;
+  // Previous/next are real links only while they have somewhere to go. With
+  // no neighbour the server renders a hidden placeholder, <span
+  // data-feed-prev>: a link without an href is no link to a crawler
+  // (Lighthouse "crawlable-anchors"). Older markup, a hidden <a> without an
+  // href, becomes the same placeholder. setLink swaps in a real <a href> with
+  // the server's rel and accessible name once a neighbour exists.
+  const LINKS = {
+    prev: { label: 'Previous item', arrow: '▲', delta: -1 },
+    next: { label: 'Next item', arrow: '▼', delta: 1 },
+  } as const;
+  type Rel = keyof typeof LINKS;
+  const slots: Record<Rel, HTMLElement | null> = {
+    prev: controls?.querySelector<HTMLElement>('[data-feed-prev]') ?? null,
+    next: controls?.querySelector<HTMLElement>('[data-feed-next]') ?? null,
+  };
+  const wire = (a: HTMLAnchorElement, rel: Rel) =>
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      void go(LINKS[rel].delta);
+    });
+  for (const rel of ['prev', 'next'] as const) {
+    const el = slots[rel];
+    if (!(el instanceof HTMLAnchorElement)) continue;
+    if (el.hasAttribute('href')) {
+      wire(el, rel);
+    } else {
+      const span = document.createElement('span');
+      span.setAttribute(`data-feed-${rel}`, '');
+      span.hidden = true;
+      el.replaceWith(span);
+      slots[rel] = span;
+    }
+  }
+  function setLink(rel: Rel, show: boolean, href: string | undefined): void {
+    let el = slots[rel];
+    if (!el) return;
+    if (!(el instanceof HTMLAnchorElement)) {
+      if (!show || !href) return; // stays a hidden placeholder
+      const a = document.createElement('a');
+      a.setAttribute(`data-feed-${rel}`, '');
+      a.rel = rel;
+      a.setAttribute('aria-label', LINKS[rel].label);
+      const arrow = document.createElement('span');
+      arrow.setAttribute('aria-hidden', 'true');
+      arrow.textContent = LINKS[rel].arrow;
+      a.appendChild(arrow);
+      el.replaceWith(a);
+      wire(a, rel);
+      slots[rel] = el = a;
+    }
+    el.hidden = !show;
+    if (href) (el as HTMLAnchorElement).href = href;
+  }
   const posLabel = controls?.querySelector<HTMLElement>('[data-feed-pos]') ?? null;
 
   const articles = () =>
@@ -182,14 +233,8 @@ function initFeed(feed: HTMLElement): void {
     if (posLabel) posLabel.textContent = `${offset + 1} / ${total}`;
     const before = list[i - 1];
     const after = list[i + 1];
-    if (prevLink) {
-      prevLink.hidden = offset <= 0;
-      if (before?.dataset['url']) prevLink.href = before.dataset['url'];
-    }
-    if (nextLink) {
-      nextLink.hidden = offset >= total - 1;
-      if (after?.dataset['url']) nextLink.href = after.dataset['url'];
-    }
+    setLink('prev', offset > 0, before?.dataset['url']);
+    setLink('next', offset < total - 1, after?.dataset['url']);
   }
 
   function setCurrent(a: HTMLElement): void {
@@ -238,15 +283,6 @@ function initFeed(feed: HTMLElement): void {
       heading.focus({ preventScroll: true });
     }
   }
-
-  prevLink?.addEventListener('click', (e) => {
-    e.preventDefault();
-    void go(-1);
-  });
-  nextLink?.addEventListener('click', (e) => {
-    e.preventDefault();
-    void go(1);
-  });
 
   document.addEventListener('keydown', (e) => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;

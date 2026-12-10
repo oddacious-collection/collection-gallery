@@ -47,12 +47,22 @@ Each entry has **Edit** and **Delete**. A deleted valuation or provenance event 
 
 ## Looking up a book by ISBN
 
-For a book, open **Look up a book by ISBN** (above Fields), type the ISBN from the back cover or the copyright page (10 or 13 digits, with or without hyphens; on an iPhone the camera's Live Text can copy it), and press **Look up**. The site asks Open Library (openlibrary.org, a free public catalogue) and shows the title, authors, publisher and year it found. Open Library is sometimes wrong, especially for older books (an author linked to the wrong person, say), so check it: correct anything in its box, untick anything you don't want (several authors are separated with a semicolon), choose which category the book fields belong on (a category called Books comes first), and press **Fill in**.
+For a book, open **Look up a book** (above Fields), type the ISBN from the back cover or the copyright page (10 or 13 digits, with or without hyphens; on an iPhone the camera's Live Text can copy it), and press **Look up**. The site asks Open Library (openlibrary.org, a free public catalogue) and shows the title, authors, publisher and year it found. Open Library is sometimes wrong, especially for older books (an author linked to the wrong person, say), so check it: correct anything in its box, untick anything you don't want (several authors are separated with a semicolon), choose which category the book fields belong on (a category called Books comes first), and press **Fill in**.
 
 - The first time, this makes four **public** fields, **Authors** (several values), **Publisher**, **Year** and **ISBN**, and adds them to that category, so every book under it gets them. Later lookups reuse them. You can rename them or make them private on the [Fields](fields.md) page.
 - Covers are never added: they belong to their publishers. Photograph your own copy instead.
 - If Open Library doesn't know the ISBN, or can't be reached, nothing changes; type the details yourself.
 - Open Library sees the ISBN and the site's public address, never yours.
+
+## Looking up an older book by title
+
+Books from before about 1970 have no ISBN. In the same **Look up a book** box, under **No ISBN? By title and author**, type the title (and, if you like, the author; a surname is enough) and press **Search**. Or type the **Library of Congress number** from the copyright page (like 63-16185); it is searched on its own.
+
+Open Library shows up to five suggestions, each with its authors, the year it was first published, how many editions it knows and a few of their publishers, and a link to its page on Open Library. **Its details for older books vary** (it has credited a book to the wrong author before), so treat them as suggestions. Press **Use this one** on the one that matches your copy: the same box as the ISBN lookup opens, to correct, untick and **Fill in**. Nothing is filled in until you press Fill in.
+
+- **Year** starts as the year the book was _first_ published: change it to your copy's year if it is a later printing.
+- **Publisher** starts empty, because Open Library lists the publishers of every edition, in no particular order. Type your copy's.
+- Open Library sees only what you typed and the site's public address, never yours.
 
 ## Fields
 

@@ -13,6 +13,8 @@ import {
   fillFromLookup,
   lookupIsbn,
   normalizeIsbn,
+  normalizeLccn,
+  searchBooks,
   type LookupOptions,
 } from '../src/admin/isbn.ts';
 import { createItem, getItem, setItemCategories } from '../src/admin/items.ts';
@@ -211,5 +213,122 @@ describe('ISBN lookup (ADM-14)', () => {
     expect(
       await failure(fillFromLookup(env.DB, second.id, { categoryId: other, year: '2000' }, ACTOR)),
     ).toEqual({ code: 'invalid', reason: 'not_items_category' });
+  });
+});
+
+describe('book search by title or Library of Congress number (Train 5)', () => {
+  const GLORY = {
+    numFound: 2,
+    docs: [
+      {
+        key: '/works/OL59730W',
+        title: 'Glory  Road',
+        author_name: ['Robert A. Heinlein', 'Robert A. Heinlein'],
+        first_publish_year: 1963,
+        publisher: ['Berkley', 'berkley', 'Avon Books', 'Gregg Press', 'Four Square'],
+        edition_count: 42,
+        cover_i: 123,
+      },
+      // An odd entry is skipped, not the whole answer.
+      { key: '../../evil', title: 'Bad' },
+      { key: 'OL43043690W', title: 'Glory Road', subtitle: 'A novel', first_publish_year: 63 },
+    ],
+  };
+
+  it('normalizes Library of Congress numbers by LC’s rules', () => {
+    expect(normalizeLccn('63-16185')).toBe('63016185');
+    expect(normalizeLccn(' 63016185 ')).toBe('63016185');
+    expect(normalizeLccn('2004-48014')).toBe('2004048014');
+    expect(normalizeLccn('n78-890351')).toBe('n78890351');
+    expect(normalizeLccn('63-1618555')).toBeNull();
+    expect(normalizeLccn('abcd63016185')).toBeNull();
+    expect(normalizeLccn('6301')).toBeNull();
+    expect(normalizeLccn('lccn:1')).toBeNull();
+  });
+
+  it('sends only what was typed, with the site’s address, and gives a few clean candidates', async () => {
+    let asked: URL | null = null;
+    const { seen, options } = fakeLibrary({
+      '/search.json': (url: URL) => {
+        asked = url;
+        return Response.json(GLORY);
+      },
+    });
+    const found = await searchBooks({ title: 'Glory Road', author: 'Heinlein' }, options);
+    expect(found).toEqual([
+      {
+        url: 'https://openlibrary.org/works/OL59730W',
+        title: 'Glory Road',
+        authors: ['Robert A. Heinlein'],
+        firstYear: '1963',
+        publishers: ['Berkley', 'Avon Books', 'Gregg Press'],
+        editions: 42,
+      },
+      {
+        url: 'https://openlibrary.org/works/OL43043690W',
+        title: 'Glory Road: A novel',
+        authors: [],
+        firstYear: '',
+        publishers: [],
+        editions: 0,
+      },
+    ]);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.ua).toBe('CollectionGallery/1.0 (+https://example.org; hello@example.org)');
+    expect(seen[0]?.redirect).toBe('manual');
+    const url = asked as unknown as URL;
+    expect(url.origin).toBe('https://openlibrary.org');
+    expect([...url.searchParams.keys()].sort()).toEqual(['author', 'fields', 'limit', 'title']);
+    expect(url.searchParams.get('title')).toBe('Glory Road');
+    expect(url.searchParams.get('author')).toBe('Heinlein');
+    expect(url.searchParams.get('limit')).toBe('5');
+    // Never asks for covers.
+    expect(url.searchParams.get('fields')).not.toContain('cover');
+  });
+
+  it('searches by Library of Congress number alone, and never passes query syntax on', async () => {
+    const asked: URL[] = [];
+    const { options } = fakeLibrary({
+      '/search.json': (url: URL) => {
+        asked.push(url);
+        return Response.json({ docs: [] });
+      },
+    });
+    expect(await searchBooks({ title: 'ignored', lccn: '63-16185' }, options)).toEqual([]);
+    expect(asked[0]?.searchParams.get('q')).toBe('lccn:63016185');
+    expect(asked[0]?.searchParams.has('title')).toBe(false);
+
+    await searchBooks({ title: 'author:"x" OR (title:y) -dune +z', author: '*' }, options);
+    expect(asked[1]?.searchParams.get('title')).toBe('author x OR title y dune z');
+    expect(asked[1]?.searchParams.has('author')).toBe(false);
+  });
+
+  it('refuses an empty search, a bad number, and odd or failed answers', async () => {
+    const { seen, options } = fakeLibrary({});
+    expect(await failure(searchBooks({ author: 'Heinlein' }, options))).toEqual({
+      code: 'invalid',
+      reason: 'search_needs_title',
+    });
+    expect(await failure(searchBooks({ title: ' :: ' }, options))).toEqual({
+      code: 'invalid',
+      reason: 'search_needs_title',
+    });
+    expect(await failure(searchBooks({ lccn: 'not a number' }, options))).toEqual({
+      code: 'invalid',
+      reason: 'not_an_lccn',
+    });
+    expect(seen).toEqual([]);
+
+    const failed = { code: 'conflict', reasons: ['lookup_failed'] };
+    const odd = fakeLibrary({ '/search.json': { docs: 'nope' } });
+    expect(await failure(searchBooks({ title: 'x' }, odd.options))).toEqual(failed);
+    const off = fakeLibrary({ '/search.json': redirect('https://evil.example/search.json') });
+    expect(await failure(searchBooks({ title: 'x' }, off.options))).toEqual(failed);
+    const big = fakeLibrary({
+      '/search.json': () => new Response('x'.repeat(300 * 1024), { status: 200 }),
+    });
+    expect(await failure(searchBooks({ title: 'x' }, big.options))).toEqual(failed);
+    const down = fakeLibrary({ '/search.json': () => new Response('', { status: 503 }) });
+    expect(await failure(searchBooks({ title: 'x' }, down.options))).toEqual(failed);
   });
 });

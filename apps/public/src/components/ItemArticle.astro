@@ -12,6 +12,7 @@
 import { renderMarkdown, type ListContext, type PublicItemDetail } from '@cg/core/public';
 import { differentHref, itemHref } from '../lib/context.ts';
 import { photoAlt } from '../lib/images.ts';
+import { CAROUSEL_SIZES as SIZES } from '../lib/photo-sizes.ts';
 import { formatDate, siteInfo } from '../lib/site.ts';
 import Photo from './Photo.astro';
 import VideoSlide from './VideoSlide.astro';
@@ -40,7 +41,6 @@ const viewHref = (i: number) => `/item/${encodeURIComponent(item.slug)}/photo/${
 // form shows all the item's photos to tick, so any can still be chosen.
 const askHref = (n: number) => `/contact?item=${encodeURIComponent(item.slug)}&photo=${n}`;
 const askText = (i: number) => `Ask to use this ${item.media[i]?.video ? 'video' : 'photo'}`;
-const SIZES = '(min-width: 46rem) 44rem, 100vw';
 /** A link field shown as its host and path, without "https://" (the href stays whole). */
 const linkText = (url: string) => {
   try {
