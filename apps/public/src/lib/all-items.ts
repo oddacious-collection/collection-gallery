@@ -2,9 +2,8 @@
  * The list of every public item, as the home page shows it (D-NEW-C-1,
  * amending PUB-01): the vertical feed by default, newest first, or grid,
  * list or masonry (?view=, D-81), with the visitor's filters and sort
- * (PUB-03). `/` and `/items` both answer with it; `/items` keeps working
- * for existing links (tag links, the item page's back link) and names `/`
- * as its canonical address. Public queries only (INV-1).
+ * (PUB-03). `/` answers with it; the old `/items` is a 301 to `/` with its
+ * query string (D-NEW-P-1). Public queries only (INV-1).
  */
 import { env } from 'cloudflare:workers';
 import {

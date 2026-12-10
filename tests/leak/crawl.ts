@@ -565,8 +565,9 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
 
   for (const p of [
     '/',
-    '/items',
-    '/items?view=grid',
+    '/?view=grid',
+    // The retired list address (D-NEW-P-1): its 301 is scanned and followed.
+    '/items?view=list',
     '/collections',
     '/search',
     '/robots.txt',

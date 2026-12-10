@@ -266,10 +266,15 @@ if (!accessOnly) {
       );
     }
 
-    for (const path of ['/items', '/search?q=test', '/feed?offset=0&limit=1']) {
+    for (const path of ['/search?q=test', '/feed?offset=0&limit=1']) {
       const res = await get(`${publicOrigin}${path}`, auth);
       check(res.status === 200, `apex ${path} → 200 (got ${res.status})`);
     }
+    const oldList = await get(`${publicOrigin}/items?smoke=1`, auth);
+    check(
+      oldList.status === 301 && oldList.headers.get('location') === '/?smoke=1',
+      `apex /items?smoke=1 → 301 to /?smoke=1 (got ${oldList.status} ${oldList.headers.get('location')})`,
+    );
     const missingItem = await get(`${publicOrigin}/item/smoke-no-such-item`, auth);
     const missingPage = await get(`${publicOrigin}/smoke-no-such-page`, auth);
     check(
@@ -284,11 +289,11 @@ if (!accessOnly) {
   }
 
   // www: only a redirect, with every security header (TST-04, D-126 (1)).
-  const www = await get(`${wwwOrigin}/items?smoke=1`, auth);
+  const www = await get(`${wwwOrigin}/collections?smoke=1`, auth);
   if (www.status < 500 || !crashed('www', www.status, await www.text())) {
     check(www.status === 301, `www → 301 (got ${www.status})`);
     check(
-      www.headers.get('location') === `${publicOrigin}/items?smoke=1`,
+      www.headers.get('location') === `${publicOrigin}/collections?smoke=1`,
       'www keeps the path and query and goes to the apex',
     );
     for (const [name, value] of Object.entries(
@@ -340,7 +345,7 @@ if (!accessOnly) {
     // A real public file, as a page links it (TST-04 for a served file). The
     // item list links the newest public items' photos; with none public yet
     // (a fresh production) there is nothing to fetch and the check says so.
-    const list = apexOk ? await (await get(`${publicOrigin}/items`, auth)).text() : '';
+    const list = apexOk ? await (await get(`${publicOrigin}/`, auth)).text() : '';
     const escaped = mediaOrigin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const file = new RegExp(`${escaped}/media/[A-Za-z0-9._/-]+`).exec(list)?.[0];
     check(file !== undefined, 'the item list links a photo on the media host');

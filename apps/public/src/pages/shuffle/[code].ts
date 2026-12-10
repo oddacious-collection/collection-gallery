@@ -33,7 +33,7 @@ export const GET: APIRoute = async (context) => {
   if (!slug) {
     // An empty list: back to where the visitor came from.
     const list = scopeQuery(scope);
-    return surpriseGo(request, `/items${list}`);
+    return surpriseGo(request, `/${list}`);
   }
   const ctx = contextQuery({ ...listScope(scope), shuffle: { code, n } });
   return surpriseGo(request, `/item/${encodeURIComponent(slug)}${ctx}`);

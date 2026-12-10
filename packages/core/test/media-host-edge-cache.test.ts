@@ -187,6 +187,8 @@ describe('edge caching of pages (M7 step 5)', () => {
     expect(pageCacheable('/contact')).toBe(false);
     expect(pageCacheable('/like')).toBe(false);
     expect(pageCacheable('/media/abc')).toBe(false);
+    // A redirect, never stored anyway (D-NEW-P-1).
+    expect(pageCacheable('/items')).toBe(false);
     expect(pageCacheable('/item/x')).toBe(true);
     const cache = await freshCache();
     for (const [url, env, method] of [

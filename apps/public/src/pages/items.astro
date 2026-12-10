@@ -1,28 +1,11 @@
 ---
 /**
- * The old "All items" address. Since the home page became the feed of every
- * item (D-NEW-C-1) it shows exactly the home page, so existing links (tag
- * links, the item page's back link, shared addresses) keep working, and
- * names `/` as its canonical address so search engines see one page. Not in
- * the sitemap.
+ * The old "All items" address, retired (D-NEW-P-1, amending D-174): since the
+ * home page became the feed of every item (D-NEW-C-1) `/` is the one list.
+ * `/items` answers a permanent redirect to `/` with the whole query string,
+ * so old links (`?tag=`, `?view=`, filters, sorts, paging) land on the same
+ * list. A renamed tag then redirects again on `/` (D-84). Nothing is read
+ * from the database here, and the edge cache never stores a 301.
  */
-import Base from '../layouts/Base.astro';
-import HomeFeed from '../components/HomeFeed.astro';
-import { loadAllItems } from '../lib/all-items.ts';
-import { siteInfo } from '../lib/site.ts';
-
-const [site, list] = await Promise.all([siteInfo(), loadAllItems(Astro.url)]);
-if (list instanceof Response) return list;
-const description = `${site.owner}'s collection of collections.`;
+return Astro.redirect(`/${Astro.url.search}`, 301);
 ---
-
-<Base title={site.name} description={description} canonical="/" switcher>
-  <HomeFeed list={list} name={site.name} description={description} />
-</Base>
-
-<script>
-  import '../scripts/feed.ts';
-  import '../scripts/masonry.ts';
-  import '../scripts/filters.ts';
-  import '../scripts/surprise.ts';
-</script>

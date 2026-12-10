@@ -72,7 +72,6 @@ export function edgeCacheFor(
  */
 const PAGE_PATHS = new Set([
   '/',
-  '/items',
   '/collections',
   '/about',
   '/privacy',

@@ -2,8 +2,8 @@
 /**
  * The home page (D-NEW-C-1, amending PUB-01): one intro line with Surprise
  * me and the slideshow, then every public item, newest first, as the feed
- * (or the visitor's chosen view, filters and sort). Shared by `/` and
- * `/items`, so they can't drift apart.
+ * (or the visitor's chosen view, filters and sort). Shown at `/`; the old
+ * `/items` redirects there (D-NEW-P-1).
  */
 import type { AllItems } from '../lib/all-items.ts';
 import BrowseSwitch from './BrowseSwitch.astro';

@@ -24,14 +24,13 @@ const manifest = JSON.parse(
 
 const PAGES = [
   '/',
-  '/items',
   '/category/meteorites',
   '/category/pallasites',
   '/category/meteorites?view=grid',
-  '/items?view=grid',
+  '/?view=grid',
   // List and Masonry (D-81).
-  '/items?view=list',
-  '/items?view=masonry',
+  '/?view=list',
+  '/?view=masonry',
   '/category/meteorites?view=masonry',
   '/search?q=olivine&view=list',
   // Shuffle mode (D-83).
@@ -39,7 +38,7 @@ const PAGES = [
   // "Something completely different" lands here (discovery step 2).
   '/item/first-edition-dune?away=meteorites&shuffle=testtest&n=1',
   // Filtered and sorted (D-82).
-  '/items?tag=iron&sort=category&view=list',
+  '/?tag=iron&sort=category&view=list',
   '/collections',
   '/about',
   '/using-photos',
@@ -256,14 +255,14 @@ test.describe('photos (MED-10)', () => {
     await page.goto(`${PUBLIC}/item/seymchan-pallasite-slice`);
     const article = page.locator('article[data-slug="seymchan-pallasite-slice"]');
     const olivine = article.locator('.item-tags a', { hasText: '#Olivine' });
-    await expect(olivine).toHaveAttribute('href', '/items?tag=olivine');
+    await expect(olivine).toHaveAttribute('href', '/?tag=olivine');
     await olivine.click();
-    await expect(page).toHaveURL(/\/items\?tag=olivine$/);
+    await expect(page).toHaveURL(`${PUBLIC}/?tag=olivine`);
     await expect(page.locator('article[data-slug="seymchan-pallasite-slice"]')).toBeVisible();
     // Gibeon is tagged Iron, not Olivine: a tag list shows only its own items.
     await expect(page.locator('[data-slug="gibeon-iron-meteorite"]')).toHaveCount(0);
 
-    await page.goto(`${PUBLIC}/items?tag=iron`);
+    await page.goto(`${PUBLIC}/?tag=iron`);
     await expect(page.locator('article[data-slug="seymchan-pallasite-slice"]')).toBeVisible();
     await expect(page.locator('article[data-slug="gibeon-iron-meteorite"]')).toBeVisible();
   });
@@ -548,7 +547,7 @@ test.describe('rights (RGT-03, RGT-04, RGT-07)', () => {
 
 test.describe('list views (PUB-02, D-81)', () => {
   test('masonry cards never overlap, and read left to right', async ({ page }) => {
-    await page.goto(`${PUBLIC}/items?view=masonry`);
+    await page.goto(`${PUBLIC}/?view=masonry`);
     const cards = page.locator('[data-masonry] > li');
     await expect(cards.first()).toBeVisible();
     const boxes = await cards.evaluateAll((els) =>
@@ -587,7 +586,7 @@ test.describe('list views (PUB-02, D-81)', () => {
 
 test.describe('filters and sorts (PUB-03, D-82)', () => {
   test('tags narrow the list, the sort applies, and item links keep both', async ({ page }) => {
-    await page.goto(`${PUBLIC}/items?view=list&tag=iron&sort=title`);
+    await page.goto(`${PUBLIC}/?view=list&tag=iron&sort=title`);
     await expect(page.locator('.card-list .card-title')).toHaveText([
       'Gibeon iron meteorite',
       'Seymchan pallasite slice',
@@ -603,20 +602,18 @@ test.describe('filters and sorts (PUB-03, D-82)', () => {
   });
 
   test('a number field range and a posted month', async ({ request }) => {
-    const html = await (await request.get(`${PUBLIC}/items?view=list&f.weight-g.min=100`)).text();
+    const html = await (await request.get(`${PUBLIC}/?view=list&f.weight-g.min=100`)).text();
     expect(html).toContain('/item/gibeon-iron-meteorite');
     expect(html).not.toContain('/item/seymchan-pallasite-slice');
-    const jan = await (
-      await request.get(`${PUBLIC}/items?view=list&from=2026-01&to=2026-01`)
-    ).text();
+    const jan = await (await request.get(`${PUBLIC}/?view=list&from=2026-01&to=2026-01`)).text();
     expect(jan).toContain('/item/gibeon-iron-meteorite');
   });
 
   test('an old tag address redirects to the renamed tag (D-84)', async ({ request }) => {
-    const res = await request.get(`${PUBLIC}/items?tag=space-rock&view=list`, { maxRedirects: 0 });
+    const res = await request.get(`${PUBLIC}/?tag=space-rock&view=list`, { maxRedirects: 0 });
     expect(res.status()).toBe(301);
     const to = new URL(res.headers()['location'] ?? '', PUBLIC);
-    expect(to.pathname).toBe('/items');
+    expect(to.pathname).toBe('/');
     expect(to.searchParams.getAll('tag')).toEqual(['space-rocks']);
     expect(to.searchParams.get('view')).toBe('list');
   });
@@ -660,7 +657,7 @@ test.describe('surprise me and shuffle (PUB-09/10, D-83)', () => {
     expect(refused.headers()['content-type']).toContain('text/html');
     const page = await refused.text();
     expect(page).toContain('Too many surprises right now. Please try again later.');
-    expect(page).toContain('href="/items"');
+    expect(page).toContain('<a href="/">browse the collection</a>');
     expect(page).not.toMatch(/\d+\s*(seconds?|minutes?|hours?)\b/i);
     expect(refused.headers()['retry-after']).toBeUndefined();
     expect(refused.headers()['cache-control']).toBe('no-store');
@@ -863,13 +860,13 @@ test.describe('browsing lists (owner feedback 2026-11-24)', () => {
   test('a list feed keeps its own address; the pill follows the item on screen', async ({
     page,
   }) => {
-    await page.goto(`${PUBLIC}/items`);
+    await page.goto(`${PUBLIC}/`);
     await expect(page.locator('[data-feed] > article')).toHaveCount(5);
     await expect(page.locator('[data-feed-pos]')).toHaveText('1 / 5');
     await expect(page.locator('[data-feed-prev]')).toBeHidden();
     await page.getByRole('link', { name: 'Next item' }).click();
     await expect(page.locator('[data-feed-pos]')).toHaveText('2 / 5');
-    await expect(page).toHaveURL(/\/items$/);
+    await expect(page).toHaveURL(`${PUBLIC}/`);
     // Each title links to its item page, in this list's context.
     await expect(
       page.getByRole('link', { name: 'Gibeon iron meteorite', exact: true }),
@@ -898,10 +895,9 @@ test.describe('reflow at 400 % zoom (WCAG 1.4.10; M7 step 8)', () => {
   for (const path of [
     '/',
     '/collections',
-    '/items',
-    '/items?view=grid',
-    '/items?view=list',
-    '/items?view=masonry',
+    '/?view=grid',
+    '/?view=list',
+    '/?view=masonry',
     '/category/meteorites',
     '/item/seymchan-pallasite-slice',
     '/search?q=iron',
