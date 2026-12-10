@@ -305,7 +305,6 @@ jobs:
       contents: read
       actions: read # the scope step looks up main's last successful run
     outputs:
-      public: ${{ steps.scope.outputs.public }}
       deployed: ${{ steps.newest.outputs.go }}
       # D-166: 'true' only in a train's final run, once staging took this
       # commit and the staging crawl passed (or nothing public changed since
@@ -415,6 +414,23 @@ jobs:
           STAGING_ADMIN_URL: ${{ secrets.STAGING_ADMIN_URL }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+      # SEC-16, D-67: the ZAP baseline (passive) scan, when this deploy
+      # changed the public site (the scope step above). Here, inside this
+      # job's concurrency group, so no other run's deploy can swap the
+      # Workers under the scan (a false 500 on 2026-12-10, run 48470093647);
+      # as its own job outside the group it could. About 2 minutes. The
+      # script is shared with the weekly zap-staging.yml.
+      - name: ZAP baseline scan of staging (SEC-16)
+        if: steps.newest.outputs.go == 'true' && steps.scope.outputs.public == 'true'
+        env:
+          TARGET: ${{ secrets.STAGING_PUBLIC_URL }}
+          # Pinned by digest; keep in step with zap-staging.yml and zap-active.yml.
+          ZAP_IMAGE: ghcr.io/zaproxy/zaproxy@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          ADMIN_URL: ${{ secrets.STAGING_ADMIN_URL }}
+          TEAM_DOMAIN: ${{ secrets.ACCESS_TEAM_DOMAIN }}
+        run: bash .github/scripts/zap-baseline.sh
       # D-180 (owner, 2026-12-10: "turn off privacy crawls, from here on out
       # we're going to run them when I ask for them to be run"): the staging
       # crawl runs only in a run started by hand with staging_crawl ticked
@@ -431,7 +447,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       # Reached only if every step above passed: staging took this commit,
-      # its smoke test passed and, if asked for, the staging crawl passed.
+      # its smoke test passed, the ZAP scan passed (when it ran) and, if asked
+      # for, the staging crawl passed.
       # Fail-closed: without this, production doesn't run.
       - name: Train final run - staging passed, production may be offered
         if: steps.newest.outputs.go == 'true' && github.event_name == 'workflow_dispatch' && inputs.train_final
@@ -532,15 +549,3 @@ jobs:
         run: npm run smoke:production
       # D-180: no production crawl after the deploy; it runs when the owner
       # asks (Actions → Production leak crawl → Run workflow).
-
-  # The scan itself lives in zap-staging.yml, which also runs weekly (D-67).
-  zap-baseline:
-    name: ZAP baseline scan (staging, SEC-16)
-    needs: [deploy-staging]
-    if: >-
-      !cancelled() && needs.deploy-staging.result == 'success'
-      && needs.deploy-staging.outputs.public == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/zap-staging.yml
-    secrets: inherit
