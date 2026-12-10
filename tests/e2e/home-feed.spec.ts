@@ -18,7 +18,7 @@ test.describe('home page = the feed (D-NEW-C-1)', () => {
   }) => {
     await page.goto(`${PUBLIC}/`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Collection Gallery');
-    await expect(page.locator('main a[data-surprise]')).toHaveAttribute('href', '/shuffle');
+    await expect(page.locator('main .intro a[data-surprise]')).toHaveAttribute('href', '/shuffle');
     await expect(page.locator('main a[href="/slideshow"]')).toBeVisible();
     await expect(page.getByText('Recently posted')).toHaveCount(0);
     const shown = await slugs(page);
@@ -84,7 +84,7 @@ test.describe('home page = the feed (D-NEW-C-1)', () => {
     page,
   }) => {
     await page.goto(`${PUBLIC}/about`);
-    const site = page.getByRole('navigation', { name: 'Site' });
+    const site = page.getByRole('navigation', { name: 'Site', exact: true });
     await expect(site.getByRole('link', { name: 'Latest' })).toHaveAttribute('href', '/');
     await expect(site.getByRole('link', { name: 'Collections' })).toHaveAttribute(
       'href',
@@ -93,7 +93,7 @@ test.describe('home page = the feed (D-NEW-C-1)', () => {
     await expect(page.getByRole('navigation', { name: 'Browse' })).toHaveCount(0);
     for (const path of ['/', '/collections']) {
       await page.goto(`${PUBLIC}${path}`);
-      await expect(page.getByRole('navigation', { name: 'Site' })).toHaveCount(0);
+      await expect(page.getByRole('navigation', { name: 'Site', exact: true })).toHaveCount(0);
       await expect(page.getByRole('navigation', { name: 'Browse' })).toBeVisible();
     }
   });
