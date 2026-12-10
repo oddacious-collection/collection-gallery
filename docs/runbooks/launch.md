@@ -190,7 +190,7 @@ item on the site, and any other page refuses to be framed (PUB-13).
 
 Cloudflare → the domain → **Security → Settings** (or **AI Crawl Control**)
 → AI crawler policies: **Training: Disallow**, **Search: Allow**,
-**Agent: Allow** (never Block, D-97). **Check:** Claude reads
+**Agent: Allow** (never Block, D-97). **Warning (D-191): Training: Block blocks Googlebot too; if Search Console shows 403, check Security Events for the rule "Block AI training crawlers".** **Check:** Claude reads
 `https://oddacioustreasures.com/robots.txt` from outside: Cloudflare's lines
 are added and ours (with its sitemap line) is still there. **Undo:** set the policies back; robots.txt follows within minutes.
 
