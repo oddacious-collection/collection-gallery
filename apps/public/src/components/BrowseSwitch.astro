@@ -1,0 +1,28 @@
+---
+/**
+ * The Latest | Collections switch (D-NEW-C-1): a sticky sidebar beside the
+ * page on wide screens, a tab row above it on phones. Plain links (works
+ * without JavaScript); the page it wraps goes in the slot. Pages that use it
+ * leave the same two links out of the header (Base `switcher`).
+ */
+import '../styles/browse.css';
+
+interface Props {
+  current: 'latest' | 'collections';
+}
+const { current } = Astro.props;
+---
+
+<div class="browse">
+  <nav class="browse-switch" aria-label="Browse">
+    <a href="/" aria-current={current === 'latest' ? 'page' : undefined}>
+      Latest
+    </a>
+    <a href="/collections" aria-current={current === 'collections' ? 'page' : undefined}>
+      Collections
+    </a>
+  </nav>
+  <div class="browse-main">
+    <slot />
+  </div>
+</div>

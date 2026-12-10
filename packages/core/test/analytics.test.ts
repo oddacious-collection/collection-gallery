@@ -189,6 +189,9 @@ describe('feature use', () => {
       'filter:date',
       'filter:field',
     ]);
+    // The home page is the feed of all items (D-NEW-C-1): its Newest / Oldest switch counts.
+    expect(metrics(nav('/?sort=oldest'))).toEqual(['sort:oldest']);
+    expect(metrics(nav('/'))).toEqual([]);
     // The second page of the same list isn't a new use.
     expect(metrics(nav('/items?tag=rock&page=2'))).toEqual([]);
     expect(metrics(nav('/items?sort=nonsense'))).toEqual([]);
