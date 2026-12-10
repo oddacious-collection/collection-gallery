@@ -7,9 +7,13 @@
  *   unknown tags) is a `captions` variant in media-public, served like every
  *   other public file: only while the item is publicly visible (MED-10).
  *
- * Replacing or removing captions deletes the old files once the database
- * points at the new state. Earlier versions of the private file stay in the
- * off-site backup for 365 days (BAK-03).
+ * Replacing or removing captions keeps the private file it replaced as the
+ * **previous version** (`media.previous_captions_key`, INV-2; amends D-65 (5),
+ * Train 5), which the owner can download or restore; the one before that is
+ * deleted once the database points at the new state, and stays in the
+ * off-site backup for 365 days (BAK-03). Restoring swaps the two through the
+ * same checks and new keys as an upload (MED-13). The previous file is never
+ * public: it has no public variant, and public pages serve only variants.
  */
 import { and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
@@ -32,6 +36,7 @@ async function videoRow(db: Db, mediaId: string) {
       kind: media.kind,
       durationS: media.durationS,
       captionsKey: media.captionsKey,
+      previousCaptionsKey: media.previousCaptionsKey,
       deletedAt: media.deletedAt,
     })
     .from(media)
@@ -260,7 +265,8 @@ export async function serveEditorVideo(
 /**
  * Adds or replaces a video's captions, from an uploaded file or the text
  * edited in place (the same checks and the same new keys either way, MED-13).
- * Returns the number of captions published and the new public file's key.
+ * The file replaced becomes the previous version. Returns the number of
+ * captions published and the new public file's key.
  */
 export async function setVideoCaptions(
   d1: D1Database,
@@ -271,7 +277,42 @@ export async function setVideoCaptions(
   now: Date = new Date(),
 ): Promise<{ cues: number; vttKey: string }> {
   const db = drizzle(d1);
+  return writeCaptions(db, buckets, await videoRow(db, mediaId), bytes, actor, now, false);
+}
+
+/**
+ * Brings the previous captions back: they are checked again and published
+ * under new keys like an upload, and the captions they replace (if any)
+ * become the previous version, so a restore can itself be undone.
+ */
+export async function restorePreviousCaptions(
+  d1: D1Database,
+  buckets: MediaBuckets,
+  mediaId: string,
+  actor: string,
+  now: Date = new Date(),
+): Promise<{ cues: number; vttKey: string }> {
+  const db = drizzle(d1);
   const row = await videoRow(db, mediaId);
+  if (!row.previousCaptionsKey) {
+    throw new DomainError('conflict', { reasons: ['no_previous_captions'] });
+  }
+  const source = await buckets.MEDIA_PRIVATE.get(row.previousCaptionsKey);
+  if (!source) throw new DomainError('conflict', { reasons: ['captions_missing'] });
+  const bytes = new Uint8Array(await source.arrayBuffer());
+  return writeCaptions(db, buckets, row, bytes, actor, now, true);
+}
+
+async function writeCaptions(
+  db: Db,
+  buckets: MediaBuckets,
+  row: Awaited<ReturnType<typeof videoRow>>,
+  bytes: Uint8Array,
+  actor: string,
+  now: Date,
+  restoring: boolean,
+): Promise<{ cues: number; vttKey: string }> {
+  const mediaId = row.id;
   let vtt: string;
   let cues: number;
   try {
@@ -285,6 +326,15 @@ export async function setVideoCaptions(
     }
     throw err;
   }
+  // Restoring: the current file (if any) becomes the previous one, and the
+  // restored file lives on under its new key. Otherwise the current file
+  // becomes the previous one; with no current file, the previous one stays.
+  const previous = restoring ? row.captionsKey : (row.captionsKey ?? row.previousCaptionsKey);
+  const dropped = restoring
+    ? row.previousCaptionsKey
+    : row.captionsKey
+      ? row.previousCaptionsKey
+      : null;
   const publicBytes = new TextEncoder().encode(vtt);
   const privateKey = randomKey();
   const publicKey = randomKey();
@@ -310,13 +360,20 @@ export async function setVideoCaptions(
         format: 'text/vtt',
         bytes: publicBytes.length,
       }),
-      db.update(media).set({ captionsKey: privateKey }).where(eq(media.id, mediaId)),
+      db
+        .update(media)
+        .set({ captionsKey: privateKey, previousCaptionsKey: previous })
+        .where(eq(media.id, mediaId)),
       db.update(items).set({ updatedAt: at }).where(eq(items.id, row.itemId)),
       audit(
         db,
         'media',
         actor,
-        row.captionsKey ? 'media.captions_replace' : 'media.captions_add',
+        restoring
+          ? 'media.captions_restore'
+          : row.captionsKey
+            ? 'media.captions_replace'
+            : 'media.captions_add',
         mediaId,
         { itemId: row.itemId, cues },
         at,
@@ -328,11 +385,14 @@ export async function setVideoCaptions(
     throw err;
   }
   await deleteQuietly(buckets.MEDIA_PUBLIC, oldPublic, 'public');
-  if (row.captionsKey) await deleteQuietly(buckets.MEDIA_PRIVATE, [row.captionsKey], 'private');
+  if (dropped) await deleteQuietly(buckets.MEDIA_PRIVATE, [dropped], 'private');
   return { cues, vttKey: publicKey };
 }
 
-/** Removes a video's captions (the public file at once; see the module note on backups). */
+/**
+ * Removes a video's captions: the public file at once; the private file
+ * becomes the previous version (see the module note).
+ */
 export async function removeVideoCaptions(
   d1: D1Database,
   buckets: MediaBuckets,
@@ -344,29 +404,35 @@ export async function removeVideoCaptions(
   const row = await videoRow(db, mediaId);
   const oldPublic = await captionVariantKeys(db, mediaId);
   if (!row.captionsKey && oldPublic.length === 0) return;
+  const previous = row.captionsKey ?? row.previousCaptionsKey;
+  const dropped = row.captionsKey ? row.previousCaptionsKey : null;
   const at = now.toISOString();
   await run(db, [
     db
       .delete(mediaVariants)
       .where(and(eq(mediaVariants.mediaId, mediaId), eq(mediaVariants.role, 'captions'))),
-    db.update(media).set({ captionsKey: null }).where(eq(media.id, mediaId)),
+    db
+      .update(media)
+      .set({ captionsKey: null, previousCaptionsKey: previous })
+      .where(eq(media.id, mediaId)),
     db.update(items).set({ updatedAt: at }).where(eq(items.id, row.itemId)),
     audit(db, 'media', actor, 'media.captions_remove', mediaId, { itemId: row.itemId }, at),
   ]);
   await deleteQuietly(buckets.MEDIA_PUBLIC, oldPublic, 'public');
-  if (row.captionsKey) await deleteQuietly(buckets.MEDIA_PRIVATE, [row.captionsKey], 'private');
+  if (dropped) await deleteQuietly(buckets.MEDIA_PRIVATE, [dropped], 'private');
 }
 
-/** The caption file as uploaded, for the owner to download. */
+/** The caption file as uploaded (or its previous version), for the owner to download. */
 export async function getCaptionsSource(
   d1: D1Database,
   buckets: MediaBuckets,
   mediaId: string,
+  which: 'current' | 'previous' = 'current',
 ): Promise<R2ObjectBody | null> {
   if (!ULID_PATTERN.test(mediaId)) return null;
   const db = drizzle(d1);
   const [row] = await db
-    .select({ key: media.captionsKey })
+    .select({ key: which === 'previous' ? media.previousCaptionsKey : media.captionsKey })
     .from(media)
     .where(eq(media.id, mediaId))
     .limit(1);

@@ -3,10 +3,13 @@
  *        them in place on the item editor.
  * PUT    /api/media/:id/captions — add or replace a video's captions: the raw
  *        .txt, .vtt or .srt file, or the edited text, as the body (MED-12, D-65).
- * DELETE /api/media/:id/captions — remove them.
+ * POST   /api/media/:id/captions {"restore":"previous"} — bring back the
+ *        captions a save or removal replaced (checked again, new keys).
+ * DELETE /api/media/:id/captions — remove them (kept as the previous version).
  */
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
+import { z } from 'zod';
 import {
   CAPTIONS_MAX_BYTES,
   DomainError,
@@ -15,9 +18,13 @@ import {
   getCaptionsForEditing,
   json,
   readBody,
+  readJson,
   removeVideoCaptions,
+  restorePreviousCaptions,
   setVideoCaptions,
 } from '@cg/core/admin';
+
+const Restore = z.strictObject({ restore: z.literal('previous') });
 
 export const GET: APIRoute = ({ params }) =>
   api(async () => json(await getCaptionsForEditing(env.DB, env, String(params['id']))));
@@ -39,4 +46,10 @@ export const DELETE: APIRoute = ({ request, params }) =>
   api(async () => {
     await removeVideoCaptions(env.DB, env, String(params['id']), actorOf(request));
     return json({ ok: true });
+  });
+
+export const POST: APIRoute = ({ request, params }) =>
+  api(async () => {
+    Restore.parse(await readJson(request));
+    return json(await restorePreviousCaptions(env.DB, env, String(params['id']), actorOf(request)));
   });

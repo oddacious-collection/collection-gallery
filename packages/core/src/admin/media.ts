@@ -363,6 +363,8 @@ export interface MediaView {
   durationS: number | null;
   /** Videos: a caption file is attached (MED-12). */
   hasCaptions: boolean;
+  /** Videos: the captions a save or removal replaced are kept (INV-2, Train 5). */
+  hasPreviousCaptions: boolean;
   /** Smallest public WebP (for thumbnails in admin; a video's poster). */
   thumbKey: string | null;
   /** Largest public WebP. */
@@ -416,6 +418,7 @@ export async function listItemMedia(
       kind: r.kind,
       durationS: r.durationS,
       hasCaptions: r.captionsKey !== null,
+      hasPreviousCaptions: r.previousCaptionsKey !== null,
       thumbKey: own[0]?.key ?? null,
       largeKey: own[own.length - 1]?.key ?? null,
       createdAt: r.createdAt,
@@ -677,6 +680,7 @@ export async function purgeRemovedMedia(
       itemId: media.itemId,
       originalKey: media.originalKey,
       captionsKey: media.captionsKey,
+      previousCaptionsKey: media.previousCaptionsKey,
     })
     .from(media)
     .where(and(isNotNull(media.deletedAt), lt(media.deletedAt, cutoff)))
@@ -699,7 +703,9 @@ export async function purgeRemovedMedia(
   await deleteKeys(buckets.MEDIA_PUBLIC, variantKeys, 'public');
   await deleteKeys(
     buckets.MEDIA_PRIVATE,
-    rows.flatMap((r) => [r.originalKey, ...(r.captionsKey ? [r.captionsKey] : [])]),
+    rows.flatMap((r) =>
+      [r.originalKey, r.captionsKey, r.previousCaptionsKey].filter((k): k is string => k !== null),
+    ),
     'private',
   );
   logEvent('info', 'removed_media_purged', { media: rows.length });

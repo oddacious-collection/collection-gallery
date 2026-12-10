@@ -696,9 +696,10 @@ two lines.</pre>
                           data-captions-text
                         ></textarea>
                         <p class="hint">
-                          Saving checks the captions like an uploaded file. Comments and styles from
-                          a caption tool aren’t shown here and aren’t kept when you save: download
-                          the captions first if you want them.
+                          Saving checks the captions like an uploaded file and keeps the ones it
+                          replaces as the previous captions, to download or bring back. Comments and
+                          styles from a caption tool aren’t shown here and aren’t kept in the new
+                          captions.
                         </p>
                         <p data-captions-edit-message role="status"></p>
                         <div class="actions">
@@ -724,9 +725,35 @@ two lines.</pre>
                         class="small danger"
                         data-api={`/api/media/${p.id}/captions`}
                         data-method="DELETE"
-                        data-confirm="Remove the captions from this video? Download them first if you might want them again."
+                        data-confirm="Remove the captions from this video? They are kept as the previous captions, so you can bring them back."
                       >
                         Remove captions
+                      </button>
+                    </div>
+                  )}
+                  {p.hasPreviousCaptions && (
+                    <div class="actions">
+                      <span class="hint">
+                        {p.hasCaptions
+                          ? 'The captions before your last change are kept:'
+                          : 'The captions you removed are kept:'}
+                      </span>
+                      <a class="small" href={`/media/captions/${p.id}?version=previous`} download>
+                        Download previous captions
+                      </a>
+                      <button
+                        type="button"
+                        class="small"
+                        data-api={`/api/media/${p.id}/captions`}
+                        data-method="POST"
+                        data-body='{"restore":"previous"}'
+                        data-confirm={
+                          p.hasCaptions
+                            ? 'Bring back the previous captions? The current ones become the previous captions, so you can switch back.'
+                            : 'Bring back the captions you removed?'
+                        }
+                      >
+                        Restore previous captions
                       </button>
                     </div>
                   )}

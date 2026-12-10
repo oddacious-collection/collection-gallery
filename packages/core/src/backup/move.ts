@@ -230,6 +230,7 @@ export function dropStatements(
 export const PRIVATE_KEY_QUERIES: readonly string[] = [
   'SELECT original_key AS k FROM media',
   'SELECT captions_key AS k FROM media WHERE captions_key IS NOT NULL',
+  'SELECT previous_captions_key AS k FROM media WHERE previous_captions_key IS NOT NULL',
   'SELECT key AS k FROM documents',
   `SELECT json_extract(p.value, '$.key') AS k FROM inbox_photos, json_each(inbox_photos.parts) AS p WHERE json_extract(p.value, '$.role') = 'original'`,
 ];
