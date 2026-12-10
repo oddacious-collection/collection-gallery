@@ -26,6 +26,9 @@ const routes = [
   // Train 4 lane H: the security log's CSV download (IP addresses).
   '/api/security/export?kind=requests&from=2026-12-01&to=2026-12-07',
   '/api/watermark/rebuild',
+  // Train 5 lane I: captions edited in place (the text, and the video beside it).
+  '/api/media/01ARZ3NDEKTSV4RRFFQ69G5FAV/captions',
+  '/media/video/01ARZ3NDEKTSV4RRFFQ69G5FAV',
 ];
 
 test.describe('admin rejects unauthenticated requests (TST-03)', () => {

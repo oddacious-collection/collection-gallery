@@ -105,6 +105,7 @@ export {
 } from './contact.ts';
 export { compareTagNames, sortByTagName, sortTagNames } from '../tag-order.ts';
 export { getPublicPage, type PublicPage } from './pages.ts';
+export { SIMILAR_MAX, SIMILAR_ROW, similarItems } from './similar.ts';
 export { PAGE_SLUGS, type PageSlug } from './page-defaults.ts';
 export {
   AI_TRAINING_CRAWLERS,

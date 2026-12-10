@@ -19,7 +19,7 @@ npx.cmd wrangler d1 time-travel restore cg-staging --timestamp=2026-12-01T03:00:
 ```
 
 Time Travel replaces the **whole** database with its state at that moment.
-Afterwards, run `npm run leak:staging` (or redeploy, which runs it) to check
+Afterwards, run `npm run leak:staging` to check
 nothing private became public, and check the admin item list.
 
 ## 2. From a Backblaze backup (older than 30 days, or Cloudflare lost the data)

@@ -143,6 +143,12 @@ if (process.env['CLOUDFLARE_API_TOKEN'] && process.env['CLOUDFLARE_ACCOUNT_ID'])
       `SELECT m.captions_key AS k FROM media m JOIN items i ON i.id = m.item_id
        WHERE m.captions_key IS NOT NULL AND i.updated_at < '${cutoff}'`,
     ),
+    // The captions a save or removal replaced, kept to restore (Train 5).
+    ...d1Query<{ k: string }>(
+      target,
+      `SELECT m.previous_captions_key AS k FROM media m JOIN items i ON i.id = m.item_id
+       WHERE m.previous_captions_key IS NOT NULL AND i.updated_at < '${cutoff}'`,
+    ),
     ...d1Query<{ k: string }>(
       target,
       `SELECT json_extract(p.value, '$.key') AS k FROM inbox_photos, json_each(inbox_photos.parts) AS p

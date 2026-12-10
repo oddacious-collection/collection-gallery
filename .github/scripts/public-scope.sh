@@ -62,13 +62,15 @@ classify() {
   fi
 }
 
-# last_deploy: the commit of the newest push to main whose deploy job for
-# TARGET succeeded with its deploy step run (docs-only runs, D-127, and a
-# superseded run's job, D-137, succeed without deploying).
+# last_deploy: the commit of the newest run on main (a push, or a train's
+# final run started by hand, D-166) whose deploy job for TARGET succeeded with
+# its deploy step run (docs-only runs, D-127, and a superseded run's job,
+# D-137, succeed without deploying).
 last_deploy() {
   local id deployed
-  for id in $(gh run list -R "${REPO}" --workflow ci.yml --branch main --event push \
-    --limit 100 --json databaseId --jq '.[].databaseId' 2>/dev/null); do
+  for id in $(gh run list -R "${REPO}" --workflow ci.yml --branch main \
+    --limit 100 --json databaseId,event \
+    --jq '.[] | select(.event == "push" or .event == "workflow_dispatch") | .databaseId' 2>/dev/null); do
     deployed="$(gh run view "${id}" -R "${REPO}" --json jobs,headSha \
       --jq "if any(.jobs[]; .name == \"Deploy to ${TARGET}\" and .conclusion == \"success\"
               and any(.steps[]?; .name == \"Deploy the four Workers\" and .conclusion == \"success\"))

@@ -706,6 +706,51 @@ A caption can have
 two lines.</pre>
                     <p class="hint">Files from caption tools (.vtt or .srt) work as they are.</p>
                   </details>
+                  <details
+                    class="captions-edit"
+                    data-captions-edit={p.id}
+                    data-has-captions={p.hasCaptions ? '1' : '0'}
+                  >
+                    <summary>
+                      {p.hasCaptions ? 'Edit captions here' : 'Write captions here'}
+                    </summary>
+                    <div class="captions-edit-body">
+                      <div class="captions-edit-video">
+                        <video controls playsinline preload="metadata" data-captions-video></video>
+                        <p class="hint">
+                          Video at <span data-captions-now>0:00.0</span>. Click a time line in the
+                          box (or move to one with the arrow keys) to jump the video there.
+                        </p>
+                      </div>
+                      <div class="captions-edit-text">
+                        <label for={`captions-text-${p.id}`}>Captions as text</label>
+                        <textarea
+                          id={`captions-text-${p.id}`}
+                          rows="16"
+                          spellcheck="true"
+                          readonly
+                          data-captions-text
+                        ></textarea>
+                        <p class="hint">
+                          Saving checks the captions like an uploaded file and keeps the ones it
+                          replaces as the previous captions, to download or bring back. Comments and
+                          styles from a caption tool aren’t shown here and aren’t kept in the new
+                          captions.
+                        </p>
+                        <p data-captions-edit-message role="status"></p>
+                        <div class="actions">
+                          <button
+                            type="button"
+                            data-captions-save
+                            aria-disabled="true"
+                            data-why="The captions are still loading."
+                          >
+                            Save captions
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </details>
                   {p.hasCaptions && (
                     <div class="actions">
                       <a class="small" href={`/media/captions/${p.id}`} download>
@@ -716,9 +761,35 @@ two lines.</pre>
                         class="small danger"
                         data-api={`/api/media/${p.id}/captions`}
                         data-method="DELETE"
-                        data-confirm="Remove the captions from this video? Download them first if you might want them again."
+                        data-confirm="Remove the captions from this video? They are kept as the previous captions, so you can bring them back."
                       >
                         Remove captions
+                      </button>
+                    </div>
+                  )}
+                  {p.hasPreviousCaptions && (
+                    <div class="actions">
+                      <span class="hint">
+                        {p.hasCaptions
+                          ? 'The captions before your last change are kept:'
+                          : 'The captions you removed are kept:'}
+                      </span>
+                      <a class="small" href={`/media/captions/${p.id}?version=previous`} download>
+                        Download previous captions
+                      </a>
+                      <button
+                        type="button"
+                        class="small"
+                        data-api={`/api/media/${p.id}/captions`}
+                        data-method="POST"
+                        data-body='{"restore":"previous"}'
+                        data-confirm={
+                          p.hasCaptions
+                            ? 'Bring back the previous captions? The current ones become the previous captions, so you can switch back.'
+                            : 'Bring back the captions you removed?'
+                        }
+                      >
+                        Restore previous captions
                       </button>
                     </div>
                   )}
@@ -926,6 +997,7 @@ two lines.</pre>
   import '../../../scripts/photos/upload.ts';
   import '../../../scripts/video/upload.ts';
   import '../../../scripts/video/captions.ts';
+  import '../../../scripts/video/captions-edit.ts';
   import '../../../scripts/new-category.ts';
   import '../../../scripts/item-tags.ts';
   import '../../../scripts/documents.ts';
