@@ -16,6 +16,7 @@
   "dependencies": {
     "@astrojs/cloudflare": "14.4.10",
     "@cg/core": "*",
+    "@fontsource/fraunces": "5.3.0",
     "astro": "7.4.14"
   },
   "devDependencies": {
