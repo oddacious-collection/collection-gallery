@@ -15,6 +15,7 @@ import {
   SUGGEST_MAX_TAGS,
   SUGGEST_MODEL,
   SuggestRequest,
+  buildInputs,
   checkAnswer,
   parseAnswer,
   suggestForItem,
@@ -305,6 +306,28 @@ describe('Suggest tags: the answer is checked, never trusted', () => {
     await expect(suggestForItem(deps(fakeAi(answer([]))), 'nope', TEXT)).rejects.toMatchObject({
       code: 'not_found',
     });
+  });
+});
+
+describe('Suggest tags: tags the owner adds only by hand', () => {
+  it('never sends or offers "Weird", in any spelling, even from the guide', () => {
+    const vocab = {
+      guide: [
+        { name: 'Weird', group: 'flavour' as const, meaning: 'Bizarre in itself.' },
+        { name: 'Antique', group: 'flavour' as const, meaning: 'Old.' },
+      ],
+      live: ['Weird', 'Olivine'],
+      trashed: [],
+    };
+    const inputs = JSON.stringify(buildInputs(vocab, [], { title: 't', description: 'd' }, null));
+    expect(inputs).toContain('Antique');
+    expect(inputs).toContain('Olivine');
+    expect(inputs).not.toMatch(/weird/i);
+    const out = checkAnswer({ tags: ['WEIRD', 'weird', 'Olivine'], categories: [] }, vocab, [], {
+      tags: [],
+      categoryIds: [],
+    });
+    expect(out.tags).toEqual([{ name: 'Olivine', state: 'existing' }]);
   });
 });
 
