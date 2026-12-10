@@ -25,7 +25,8 @@
  * rule); an existing tag or guide entry with the same address uses its own
  * spelling; one in the trash is offered marked, since adding it restores it
  * (D-146); a name that only repeats a category is dropped (D-134). A
- * category survives only if it names an existing one. Chips already on the
+ * category survives only if it names an existing one. A tag the owner adds
+ * only by hand (NEVER_SUGGEST) is neither sent nor offered. Chips already on the
  * item, and categories it already has through a subcategory, are left out.
  *
  * Caps against a runaway loop (INV-6): 20 a minute (a rate-limit binding,
@@ -53,6 +54,13 @@ export const SUGGEST_DAILY_CAP = 300;
 export const SUGGEST_MINUTE_CAP = 20;
 export const SUGGEST_TIMEOUT_MS = 15_000;
 export const SUGGEST_MAX_TAGS = 8;
+
+/**
+ * Tags the owner adds only by hand, by address: never sent to the model and
+ * never offered (owner, 2026-12-10, on "Weird": "If I feel like it needs to
+ * be there, I'll know it, and add it.").
+ */
+export const NEVER_SUGGEST: ReadonlySet<string> = new Set(['weird']);
 export const SUGGEST_MAX_CATEGORIES = 2;
 /**
  * At most this many live tag names go to the model (the most used first), so
@@ -220,7 +228,6 @@ const INSTRUCTIONS = [
   '- A new tag is fine when nothing listed fits: one to three words, each word capitalized, as the name is usually written (keep accents and codes such as "IIIAB"). A tag is a name or a short noun (a type, a material, a feature, a place, a maker), not a description, a measurement or a date.',
   '- Class names (meteorite classes and similar) are welcome whenever you can tell the class, even if the text does not name it. Give only the class the object belongs to, not related classes.',
   '- Each tag must be true of this object. Natural specimens (rocks, minerals, meteorites, fossils) are not antiques or replicas.',
-  '- "Weird" only when the object itself is bizarre or hard to identify. Never as filler, and never just because it is unusual, old or rare to own.',
   '- Do not repeat a category name as a tag.',
   `- At most ${SUGGEST_MAX_TAGS} tags, best first. Fewer is better than a poor fit.`,
   'Categories: use only paths from the CATEGORIES list, copied exactly. A category’s parents are implied, so give the most specific category that fits. Usually one; a second only when the object clearly belongs in both. An empty list is fine.',
@@ -368,7 +375,9 @@ export function buildInputs(
   photo: string | null,
 ): Record<string, unknown> {
   const guideLines = TAG_GUIDE_GROUPS.flatMap((group) => {
-    const entries = vocab.guide.filter((g) => g.group === group);
+    const entries = vocab.guide.filter(
+      (g) => g.group === group && !NEVER_SUGGEST.has(tagKey(g.name)),
+    );
     if (entries.length === 0) return [];
     return [
       `${TAG_GUIDE_GROUP_LABEL[group]}:`,
@@ -376,8 +385,9 @@ export function buildInputs(
     ];
   });
   // Live tags the guide doesn't already list, and not ones that only repeat a
-  // category (they'd be dropped anyway).
+  // category, nor ones the owner adds only by hand (they'd be dropped anyway).
   const skip = new Set([
+    ...NEVER_SUGGEST,
     ...vocab.guide.map((g) => tagKey(g.name)),
     ...categoryRepeats(vocab, tree),
   ]);
@@ -412,8 +422,8 @@ export function buildInputs(
  * One proposed name as a chip, or null to drop it. The same checks as a typed
  * tag (TagName: NFC, spaces squeezed, length, characters); then a live tag's
  * spelling, a trashed tag's (offered as a restore), the guide's, or the
- * capitals rule for a new name. A name that only repeats a category is
- * dropped.
+ * capitals rule for a new name. A name that only repeats a category, or
+ * one the owner adds only by hand, is dropped.
  */
 function tagChip(
   proposed: string,
@@ -427,7 +437,7 @@ function tagChip(
   const parsed = TagName.safeParse(proposed);
   if (!parsed.success) return null;
   const key = tagKey(parsed.data);
-  if (key === '' || lookup.repeats.has(key)) return null;
+  if (key === '' || lookup.repeats.has(key) || NEVER_SUGGEST.has(key)) return null;
   const live = lookup.live.get(key);
   if (live !== undefined) return { name: live, state: 'existing' };
   const trashed = lookup.trashed.get(key);
