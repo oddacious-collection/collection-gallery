@@ -285,8 +285,14 @@ jobs:
     # the Cloudflare setup and set the repository variable STAGING_ENABLED=true.
     # Not for docs-only changes (D-127) or changes to nothing that ships
     # (D-178): nothing deployable changed.
+    # Each job it needs is checked by name, with !cancelled() instead of the
+    # implicit success(): that one also skips this job when a job further up
+    # was skipped on purpose (a train's final run reusing main's tests, D-177,
+    # skips e2e and leak-local; e2e-gate still decides whether that is OK).
     if: >-
-      github.ref == 'refs/heads/main' && vars.STAGING_ENABLED == 'true'
+      !cancelled() && needs.scope.result == 'success' && needs.checks.result == 'success'
+      && needs.e2e-gate.result == 'success' && needs.secret-scan.result == 'success'
+      && github.ref == 'refs/heads/main' && vars.STAGING_ENABLED == 'true'
       && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.no_e2e != 'true'
       && (github.event_name == 'push'
       || (github.event_name == 'workflow_dispatch' && (inputs.train_final || inputs.staging_crawl)))
@@ -448,8 +454,11 @@ jobs:
   deploy-production:
     name: Deploy to production
     needs: [deploy-staging]
+    # Explicit, as for deploy-staging: the implicit success() would skip this
+    # when a train's final run skipped e2e on purpose (D-177).
     if: >-
-      github.event_name == 'workflow_dispatch' && inputs.train_final
+      !cancelled() && needs.deploy-staging.result == 'success'
+      && github.event_name == 'workflow_dispatch' && inputs.train_final
       && github.ref == 'refs/heads/main' && vars.PRODUCTION_ENABLED == 'true'
       && needs.deploy-staging.outputs.deployed == 'true'
       && needs.deploy-staging.outputs.train_final_ok == 'true'
@@ -528,7 +537,9 @@ jobs:
   zap-baseline:
     name: ZAP baseline scan (staging, SEC-16)
     needs: [deploy-staging]
-    if: needs.deploy-staging.outputs.public == 'true'
+    if: >-
+      !cancelled() && needs.deploy-staging.result == 'success'
+      && needs.deploy-staging.outputs.public == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/zap-staging.yml
