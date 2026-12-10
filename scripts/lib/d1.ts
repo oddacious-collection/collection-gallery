@@ -46,6 +46,21 @@ export function wrangler(args: string[]): string {
 }
 
 /** Rows of one SQL statement. */
+/**
+ * Does `table` have `column` yet? For checks that can run against a
+ * database before the migration that adds it (backup:verify runs before
+ * production's migrations, OPS-03; the restore drill reads a backup that may
+ * predate it). `table` and `column` are constants in our own scripts.
+ */
+export function hasColumn(t: D1Target, table: string, column: string): boolean {
+  if (!/^[a-z_]+$/.test(table) || !/^[a-z_]+$/.test(column)) throw new Error('bad identifier');
+  const [row] = d1Query<{ n: number }>(
+    t,
+    `SELECT count(*) AS n FROM pragma_table_info('${table}') WHERE name = '${column}'`,
+  );
+  return (row?.n ?? 0) > 0;
+}
+
 export function d1Query<T = Record<string, unknown>>(t: D1Target, sql: string): T[] {
   const out = wrangler([
     'd1',
