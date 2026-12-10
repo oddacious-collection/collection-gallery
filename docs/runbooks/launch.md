@@ -220,7 +220,7 @@ else: every other admin address must still be refused (D-142).
 - Delete the `ci-production` Access service token (Zero Trust → Service
   credentials → Service tokens): nothing needs to pass `cg-prelaunch` any
   more. Remove `CF_ACCESS_CLIENT_ID` and `_SECRET` from the GitHub
-  `production` environment. The same for the weekly crawl's
+  `production` environment. The same for the production crawl's
   `ci-production-crawl` service token and its two secrets in
   `production-crawl` (D-136).
 - Run the Lighthouse workflow again anonymously (now with edge caching).

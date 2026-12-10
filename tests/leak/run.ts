@@ -5,7 +5,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-import { crawl, pacingReport, type CrawlResult, type Forbidden } from './crawl.ts';
+import { crawl, kindsLine, pacingReport, type CrawlResult, type Forbidden } from './crawl.ts';
 import { phaseChecks, type Phase } from './config.ts';
 
 export const ROOT = path.join(import.meta.dirname, '../..');
@@ -141,6 +141,7 @@ export async function runPhase(
     searches: checks.searches,
     log: (l) => console.log(`  ${l}`),
   });
+  console.log(`  Pages by kind: ${kindsLine(result.kinds)}`);
   console.log(
     `Phase ${phase.toUpperCase()}: ${result.requests} requests (${result.pages} pages, ${result.files} files), ` +
       `${checks.forbidden.length + facts.forbidden.length} forbidden strings, ` +

@@ -277,8 +277,9 @@ Production is deployed only by CI, after your approval (D-115, D-76).
    **Since 2026-12-10 (D-166):** plain pushes no longer wait at Deploy to
    production. Claude starts one **train final** run after a train's last
    merge (Actions → CI → Run workflow on `main`, `train_final` ticked); that
-   run deploys staging, runs the staging leak crawl, and only then waits for
-   your approval, with a direct link from Claude. **Since D-177** it doesn't
+   run deploys staging (and crawls it only if you asked for a crawl, D-180),
+   and only then waits for your approval, with a direct link from Claude.
+   **Since D-177** it doesn't
    repeat the browser tests and the local leak suite when `main`'s own run
    already passed them on the same code (its "Change scope" job says so in
    the log), so the approval comes about 7 minutes sooner.

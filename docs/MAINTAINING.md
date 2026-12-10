@@ -24,7 +24,7 @@ Run from the repo root (Node 26, `npm ci` first).
 | `npm test`                                         | Core unit and integration tests, inside workerd (Vitest)                                                                         |
 | `npm run test:e2e`                                 | Playwright and axe against the built Workers (build, `db:migrate:local` and `db:seed:local` first)                               |
 | `npm run leak:local` / `npm run leak:staging`      | The privacy-leak suite (TST-02): plants markers, crawls everything, fails on any leak                                            |
-| `npm run leak:production`                          | Reads production's private values read-only, crawls for them (CI: public-site deploys, weekly, by hand; D-116, D-136)            |
+| `npm run leak:production`                          | Reads production's private values read-only, crawls for them (only when the owner asks, D-180)                                   |
 | `npm run lint`                                     | ESLint, Prettier, the handbook check (`scripts/check-help.ts`) and the template-space check (`scripts/check-template-spaces.ts`) |
 | `npm run typecheck`                                | `tsc` plus `astro check` for both apps                                                                                           |
 | `npm run check:bundle`                             | After a build: no admin code in public, no dev bypass, no inline scripts or styles                                               |
@@ -35,7 +35,7 @@ Run from the repo root (Node 26, `npm ci` first).
 
 ## Deploying
 
-**Normally (CI):** a pull request runs every check; merging to `main` builds for staging, applies migrations, deploys, runs the smoke test, the staging leak crawl and a ZAP baseline. Account-identifying values are GitHub `staging` environment secrets (D-37).
+**Normally (CI):** a pull request runs every check; merging to `main` builds for staging, applies migrations, deploys, runs the smoke test and a ZAP baseline. The staging and production leak crawls run only when the owner asks (D-180). Account-identifying values are GitHub `staging` environment secrets (D-37).
 
 **Production (CI, after your approval, D-136):** each merge's run then waits at **Deploy to production**. A run waiting for you holds up nothing: the next merge's checks and staging deploy start at once. One production deploy runs at a time, and each first checks that its commit is still the newest one on `main` that ships. So if several merges are waiting, approve any one: an older one ends in a few seconds with "Not deployed … main has a newer commit" (green, nothing changed), and the newest asks for your approval next and deploys everything. Approving the newest one first saves a click when GitHub lets you.
 

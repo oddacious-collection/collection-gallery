@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Does this deploy change what the public site reads or shows? (D-111, D-136, D-140)
+# Does this deploy change what the public site reads or shows? (D-111, D-136, D-140, D-180)
 #
-# The staging and production deploy jobs both run this, so the rule lives in
-# one place. It compares this commit with the newest push to main whose
+# The staging deploy job runs this to decide whether the ZAP baseline scans
+# staging. (Until D-180 it also decided the automatic leak crawls; those now
+# run only when the owner asks.) It compares this commit with the newest push to main whose
 # "Deploy to <target>" job actually deployed (several merges waiting behind one
 # approval, or a failed deploy, are checked together) and writes
 # public=true|false to GITHUB_OUTPUT, with one plain line in the log saying why.
@@ -83,9 +84,9 @@ last_deploy() {
 main() {
   local crawl base changed
   if [ "${TARGET}" = staging ]; then
-    crawl="the staging leak crawl and ZAP baseline run"
+    crawl="the ZAP baseline runs"
   else
-    crawl="the production leak crawl runs"
+    crawl="it counts as public"
   fi
 
   if ! base="$(last_deploy)" || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
@@ -109,11 +110,11 @@ main() {
       echo "public=true" >> "${GITHUB_OUTPUT}"
       ;;
     static)
-      echo "Static assets only (${files}) since ${base:0:7} (the last ${TARGET} deploy): no crawl. The weekly production crawl is the backstop (D-140)."
+      echo "Static assets only (${files}) since ${base:0:7} (the last ${TARGET} deploy): skipped (D-140)."
       echo "public=false" >> "${GITHUB_OUTPUT}"
       ;;
     *)
-      echo "Nothing the public site reads or shows changed since ${base:0:7} (the last ${TARGET} deploy): no crawl. The weekly production crawl is the backstop (D-136)."
+      echo "Nothing the public site reads or shows changed since ${base:0:7} (the last ${TARGET} deploy): skipped (D-136)."
       echo "public=false" >> "${GITHUB_OUTPUT}"
       ;;
   esac

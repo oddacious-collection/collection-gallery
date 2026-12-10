@@ -1,24 +1,18 @@
-# Weekly production privacy-leak crawl (TST-02, D-116, D-128, D-136). The same
-# `npm run leak:production` that CI's production deploy runs when a deploy
-# changes the public site. Weekly, it also covers deploys classed as not
-# touching the public site and the owner's own edits in production (publishing
-# a draft, renaming a tag), which no deploy crawls. Also by hand: Actions →
-# Production leak crawl → Run workflow (branch main).
+# Production privacy-leak crawl (TST-02, D-116, D-128), run only when the
+# owner asks (D-180, owner 2026-12-10: "turn off privacy crawls, from here on
+# out we're going to run them when I ask for them to be run"; no weekly
+# schedule, and CI's production deploy no longer crawls). By hand: Actions →
+# Production leak crawl → Run workflow (branch main), or
+# `gh workflow run leak-production.yml --ref main`.
 #
 # It runs in the `production-crawl` environment (main only, no required
-# reviewer, so the weekly run doesn't wait for an approval; like
-# `production-backups`, D-126 (7)). That environment holds a Cloudflare token
-# with only D1 Read, never the deploy token: this unattended job can read
-# production's database but can't deploy or change anything. Setup and what a
-# failure means: docs/runbooks/production-leak-crawl.md.
-#
-# GitHub emails the owner when a scheduled run fails; heartbeat.yml reports it
-# if this workflow is paused or stops running.
+# reviewer; like `production-backups`, D-126 (7)). That environment holds a
+# Cloudflare token with only D1 Read, never the deploy token: this job can
+# read production's database but can't deploy or change anything. Setup and
+# what a failure means: docs/runbooks/production-leak-crawl.md.
 name: Production leak crawl
 
 on:
-  schedule:
-    - cron: '13 8 * * 1' # Mondays 08:13 UTC, before the heartbeat
   workflow_dispatch:
 
 permissions: {}
@@ -55,7 +49,7 @@ jobs:
           HAS_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
         run: |
           if [ "${HAS_TOKEN}" != 'true' ] || [ "${HAS_ACCOUNT}" != 'true' ]; then
-            echo "::error::The production-crawl environment is missing its secrets: see docs/runbooks/production-leak-crawl.md, 'Setting up the weekly crawl'."
+            echo "::error::The production-crawl environment is missing its secrets: see docs/runbooks/production-leak-crawl.md, 'Setting up the crawl environment'."
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
