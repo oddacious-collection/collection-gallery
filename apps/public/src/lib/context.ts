@@ -213,14 +213,10 @@ export async function oldTagRedirect(
 ): Promise<Response | null> {
   const tags = url.searchParams.getAll('tag');
   if (tags.length === 0) return null;
-  let changed = false;
-  const next: string[] = [];
-  for (const t of tags) {
-    const to = await lookup(t);
-    if (to && to !== t) changed = true;
-    next.push(to ?? t);
-  }
-  if (!changed) return null;
+  // Every tag at once: one round trip however many there are (NFR-01).
+  const found = await Promise.all(tags.map((t) => lookup(t)));
+  const next = tags.map((t, i) => found[i] ?? t);
+  if (!next.some((to, i) => to !== tags[i])) return null;
   const target = new URL(url);
   target.searchParams.delete('tag');
   for (const t of next) target.searchParams.append('tag', t);

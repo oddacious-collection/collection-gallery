@@ -11,8 +11,15 @@ import Base from '../layouts/Base.astro';
 import BrowseSwitch from '../components/BrowseSwitch.astro';
 import CategoryList from '../components/CategoryList.astro';
 import CategoryTiles from '../components/CategoryTiles.astro';
+import { siteInfo } from '../lib/site.ts';
 
-const all = await listPublicCategories(env.DB);
+// NFR-01: the categories, the top-level covers and the layout's settings
+// (lib/site.ts) in one database round trip.
+const [all, covers] = await Promise.all([
+  listPublicCategories(env.DB),
+  categoryCovers(env.DB, { childrenOf: null }),
+  siteInfo(Astro.locals),
+]);
 const byParent = new Map<string | null, PublicCategory[]>();
 for (const c of all) {
   const list = byParent.get(c.parentSlug) ?? [];
@@ -20,10 +27,6 @@ for (const c of all) {
   byParent.set(c.parentSlug, list);
 }
 const top = byParent.get(null) ?? [];
-const covers = await categoryCovers(
-  env.DB,
-  top.map((c) => c.slug),
-);
 ---
 
 <Base

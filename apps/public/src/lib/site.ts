@@ -7,6 +7,7 @@ import {
   isLicense,
   type LicenseInfo,
 } from '@cg/core/public';
+import { oncePerRequest } from './per-request.ts';
 
 /** Until the owner names the site in Settings (ADM-15). */
 export const DEFAULT_SITE_NAME = 'Collection Gallery';
@@ -30,8 +31,16 @@ export interface SiteInfo {
   contactOpen: boolean;
 }
 
-/** The public settings (only the keys in PUBLIC_SETTING_KEYS are ever read). */
-export async function siteInfo(): Promise<SiteInfo> {
+/**
+ * The public settings (only the keys in PUBLIC_SETTING_KEYS are ever read).
+ * Pass `Astro.locals`: the page, its layout and its components then share
+ * one database read per request (per-request.ts), which the page starts
+ * alongside its own queries (NFR-01), instead of each waiting for its own
+ * in turn. Without it, a fresh read.
+ */
+export const siteInfo: (locals?: object) => Promise<SiteInfo> = oncePerRequest(readSiteInfo);
+
+async function readSiteInfo(): Promise<SiteInfo> {
   const s = await getPublicSettings(env.DB);
   const seconds = Number(s.slideshow_seconds);
   return {

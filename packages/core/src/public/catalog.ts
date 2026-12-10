@@ -180,6 +180,28 @@ function idList(ids: string[]): SQL {
 }
 
 /**
+ * Which items a query is about: a list of internal IDs, or a subquery that
+ * selects them (`SELECT items.id … WHERE publiclyVisible …`). A subquery lets
+ * the queries that need the IDs run at the same time as the one that finds
+ * them, instead of one database round trip after another (NFR-01). Every
+ * query that takes one still applies `publiclyVisible` itself (INV-1).
+ */
+type ItemIds = string[] | SQL;
+
+function idsIn(ids: ItemIds): SQL {
+  return Array.isArray(ids) ? idList(ids) : ids;
+}
+
+function noIds(ids: ItemIds): boolean {
+  return Array.isArray(ids) && ids.length === 0;
+}
+
+/** The columns of `ItemRowLite`, from `items`. */
+const ITEM_ROW_COLUMNS = sql.raw(`items.id AS id, items.slug AS slug, items.title AS title,
+           items.description AS description, items.posted_at AS postedAt,
+           items.license_override AS licenseOverride`);
+
+/**
  * The FTS5 query for visitor input: words only, each matched as a prefix,
  * all required. No FTS syntax from the visitor ever reaches the engine.
  */
@@ -450,6 +472,43 @@ async function liveIds(db: Db, ids: readonly string[]): Promise<string[]> {
   return list.filter((id) => live.has(id));
 }
 
+function pageBounds(offset: number, limit: number): { lim: number; off: number } {
+  return {
+    lim: Math.min(Math.max(Math.trunc(limit), 1), 100),
+    off: Math.min(Math.max(Math.trunc(offset), 0), SEARCH_MAX_RESULTS),
+  };
+}
+
+/**
+ * One page of an ordinary list (everything, or a category; not a search or
+ * a shuffle, whose order is worked out in code): the query for its rows in
+ * display order, its count, and the page's IDs as a subquery, so the page's
+ * photos and details load in the same round trip (NFR-01). Same conditions,
+ * order and bounds as `contextIds`, so the same items. Null for other lists.
+ *
+ * D1 allows 100 bound values a query: a subquery repeats the list's (at most
+ * about 75 with every filter at its limit) plus a few of its own.
+ */
+function plainPage(
+  ctx: ListContext,
+  offset: number,
+  limit: number,
+): { rows: SQL; count: SQL; ids: SQL } | null {
+  if (ctx.shuffle || ctx.kind === 'search') return null;
+  const cond = contextCondition(ctx);
+  if (!cond) return null;
+  const { lim, off } = pageBounds(offset, limit);
+  const { with: prefix, order } = orderOf(ctx);
+  const where = sql`WHERE ${publiclyVisible} AND ${cond}`;
+  return {
+    rows: sql`${prefix} SELECT ${ITEM_ROW_COLUMNS} FROM items ${where}
+      ORDER BY ${order} LIMIT ${lim} OFFSET ${off}`,
+    count: sql`SELECT count(*) AS n FROM items ${where}`,
+    ids: sql`${prefix} SELECT items.id FROM items ${where}
+      ORDER BY ${order} LIMIT ${lim} OFFSET ${off}`,
+  };
+}
+
 /** Internal ids of a context's items, in display order. */
 async function contextIds(
   db: Db,
@@ -459,8 +518,7 @@ async function contextIds(
 ): Promise<{ ids: string[]; total: number }> {
   const cond = contextCondition(ctx);
   if (!cond) return { ids: [], total: 0 };
-  const lim = Math.min(Math.max(Math.trunc(limit), 1), 100);
-  const off = Math.min(Math.max(Math.trunc(offset), 0), SEARCH_MAX_RESULTS);
+  const { lim, off } = pageBounds(offset, limit);
 
   if (ctx.shuffle) {
     const order = await shuffledIds(db, ctx);
@@ -492,22 +550,20 @@ interface ItemRowLite {
 async function itemRows(db: Db, ids: string[]): Promise<ItemRowLite[]> {
   if (ids.length === 0) return [];
   const rows = await db.all<ItemRowLite>(sql`
-    SELECT items.id AS id, items.slug AS slug, items.title AS title,
-           items.description AS description, items.posted_at AS postedAt,
-           items.license_override AS licenseOverride
+    SELECT ${ITEM_ROW_COLUMNS}
     FROM items WHERE items.id IN (${idList(ids)}) AND ${publiclyVisible}`);
   const byId = new Map(rows.map((r) => [r.id, r]));
   return ids.flatMap((id) => byId.get(id) ?? []);
 }
 
 /**
- * Public photos and videos of the given (public) items, in order. Alt falls
- * back to the title. Only public variants are read (never a master), under
- * the same visibility rule as everything else here.
+ * Public photos and videos of the given items (only those publicly visible),
+ * in order. Alt falls back to the title. Only public variants are read (never
+ * a master), under the same visibility rule as everything else here.
  */
-async function mediaFor(db: Db, rows: ItemRowLite[]): Promise<Map<string, PublicImage[]>> {
+async function mediaFor(db: Db, ids: ItemIds): Promise<Map<string, PublicImage[]>> {
   const out = new Map<string, PublicImage[]>();
-  for (const [itemId, list] of await mediaEntries(db, rows)) {
+  for (const [itemId, list] of await mediaEntries(db, ids)) {
     out.set(
       itemId,
       list.map((e) => e.image),
@@ -523,13 +579,14 @@ async function mediaFor(db: Db, rows: ItemRowLite[]): Promise<Map<string, Public
  */
 async function mediaEntries(
   db: Db,
-  rows: ItemRowLite[],
+  ids: ItemIds,
 ): Promise<Map<string, Array<{ mediaId: string; image: PublicImage }>>> {
   const out = new Map<string, Array<{ mediaId: string; image: PublicImage }>>();
-  if (rows.length === 0) return out;
+  if (noIds(ids)) return out;
   const variants = await db.all<{
     mediaId: string;
     itemId: string;
+    title: string;
     alt: string;
     width: number;
     height: number;
@@ -541,16 +598,15 @@ async function mediaEntries(
     vw: number;
     vh: number;
   }>(sql`
-    SELECT m.id AS mediaId, m.item_id AS itemId, m.alt_text AS alt, m.width AS width,
-           m.height AS height, m.kind AS kind, m.duration_s AS durationS,
+    SELECT m.id AS mediaId, m.item_id AS itemId, items.title AS title, m.alt_text AS alt,
+           m.width AS width, m.height AS height, m.kind AS kind, m.duration_s AS durationS,
            m.has_audio AS hasAudio, v.key AS key, v.role AS role, v.width AS vw, v.height AS vh
     FROM media m
     JOIN media_variants v ON v.media_id = m.id
     JOIN items ON items.id = m.item_id
-    WHERE m.item_id IN (${idList(rows.map((r) => r.id))})
+    WHERE m.item_id IN (${idsIn(ids)})
       AND m.deleted_at IS NULL AND ${publiclyVisible}
     ORDER BY m.item_id, m.position, m.id, v.width`);
-  const title = new Map(rows.map((r) => [r.id, r.title]));
   const images = new Map<
     string,
     PublicImage & { itemId: string; kind: string; captions: string | null }
@@ -560,7 +616,7 @@ async function mediaEntries(
     if (!img) {
       img = {
         itemId: v.itemId,
-        alt: v.alt.trim() || (title.get(v.itemId) ?? ''),
+        alt: v.alt.trim() || v.title,
         width: v.width,
         height: v.height,
         sources: [],
@@ -612,14 +668,17 @@ function cardsOf(
   }));
 }
 
-/** Category names of these (public) items, by item id, alphabetical. */
-async function categoryNamesOf(db: Db, rows: ItemRowLite[]): Promise<Map<string, string[]>> {
+/**
+ * Category names of these items, by item id, alphabetical. Only read for
+ * items the caller shows (cardsOf takes the rows, which are public only).
+ */
+async function categoryNamesOf(db: Db, ids: ItemIds): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
-  if (rows.length === 0) return out;
+  if (noIds(ids)) return out;
   const names = await db.all<{ itemId: string; name: string }>(sql`
     SELECT ic.item_id AS itemId, c.name AS name
     FROM item_categories ic JOIN categories c ON c.id = ic.category_id
-    WHERE ic.item_id IN (${idList(rows.map((r) => r.id))})
+    WHERE ic.item_id IN (${idsIn(ids)})
     ORDER BY c.name`);
   for (const n of names) out.set(n.itemId, [...(out.get(n.itemId) ?? []), n.name]);
   return out;
@@ -676,16 +735,30 @@ export function categoryTrail(
   return trail;
 }
 
-/** A cover photo per category: the cover of its newest public item. */
+/**
+ * A cover photo per category: the cover of its newest public item. For the
+ * given category slugs, or for every subcategory of one (`childrenOf`; null:
+ * the top-level categories), so a page needn't list its categories first.
+ * Categories without a public item have no cover either way.
+ */
 export async function categoryCovers(
   d1: D1Database,
-  slugs: string[],
+  which: string[] | { childrenOf: string | null },
 ): Promise<Map<string, PublicImage>> {
   const out = new Map<string, PublicImage>();
-  const valid = slugs.filter(validSlug);
-  if (valid.length === 0) return out;
+  let scope: SQL;
+  if (Array.isArray(which)) {
+    const valid = which.filter(validSlug);
+    if (valid.length === 0) return out;
+    scope = sql`c.slug IN (${idList(valid)})`;
+  } else if (which.childrenOf === null) {
+    scope = sql`c.parent_id IS NULL`;
+  } else {
+    if (!validSlug(which.childrenOf)) return out;
+    scope = sql`c.parent_id IN (SELECT p.id FROM categories p WHERE p.slug = ${which.childrenOf})`;
+  }
   const db = drizzle(d1);
-  const picks = await db.all<{ slug: string; itemId: string }>(sql`
+  const pickSql = sql`
     SELECT slug, itemId FROM (
       SELECT c.slug AS slug, items.id AS itemId,
              row_number() OVER (PARTITION BY c.id ORDER BY items.posted_at DESC, items.slug DESC) AS rn
@@ -693,14 +766,14 @@ export async function categoryCovers(
       JOIN category_closure cc ON cc.ancestor_id = c.id
       JOIN item_categories ic ON ic.category_id = cc.descendant_id
       JOIN items ON items.id = ic.item_id
-      WHERE c.slug IN (${idList(valid)}) AND ${publiclyVisible}
+      WHERE ${scope} AND ${publiclyVisible}
         AND EXISTS (SELECT 1 FROM media m WHERE m.item_id = items.id AND m.deleted_at IS NULL)
-    ) WHERE rn = 1`);
-  const rows = await itemRows(
-    db,
-    picks.map((p) => p.itemId),
-  );
-  const media = await mediaFor(db, rows);
+    ) WHERE rn = 1`;
+  // The picks and their photos in one round trip (NFR-01).
+  const [picks, media] = await Promise.all([
+    db.all<{ slug: string; itemId: string }>(pickSql),
+    mediaFor(db, sql`SELECT itemId FROM (${pickSql})`),
+  ]);
   for (const p of picks) {
     const cover = media.get(p.itemId)?.[0];
     if (cover) out.set(p.slug, cover);
@@ -723,22 +796,62 @@ export async function listContextCards(
   limit: number,
 ): Promise<CardPage> {
   const db = drizzle(d1);
+  const plain = plainPage(ctx, offset, limit);
+  if (plain) {
+    // One round trip: the page, its count, photos and category names together.
+    const [rows, count, media, names] = await Promise.all([
+      db.all<ItemRowLite>(plain.rows),
+      db.get<{ n: number }>(plain.count),
+      mediaFor(db, plain.ids),
+      categoryNamesOf(db, plain.ids),
+    ]);
+    return { cards: cardsOf(rows, media, names), total: count?.n ?? 0 };
+  }
   const { ids, total } = await contextIds(db, ctx, offset, limit);
-  const rows = await itemRows(db, ids);
-  const [media, names] = await Promise.all([mediaFor(db, rows), categoryNamesOf(db, rows)]);
-  return { cards: cardsOf(rows, media, names), total };
+  return { cards: await cardsFor(db, ids, true), total };
 }
 
-/** Full public items of a context, for the feed (PUB-05). */
+/**
+ * Full public items of a context, for the feed (PUB-05). `categories`: the
+ * page's own `listPublicCategories` answer, when it has one, so it isn't
+ * read twice.
+ */
 export async function listContextItems(
   d1: D1Database,
   ctx: ListContext,
   offset: number,
   limit: number,
+  options: { categories?: Promise<PublicCategory[]> } = {},
 ): Promise<{ items: PublicItemDetail[]; total: number }> {
   const db = drizzle(d1);
+  const plain = plainPage(ctx, offset, limit);
+  if (plain) {
+    // One round trip: the page, its count and every detail of its items.
+    const [rows, count, parts] = await Promise.all([
+      db.all<ItemRowLite>(plain.rows),
+      db.get<{ n: number }>(plain.count),
+      detailParts(d1, db, plain.ids, options.categories),
+    ]);
+    return { items: assembleDetails(rows, parts), total: count?.n ?? 0 };
+  }
   const { ids, total } = await contextIds(db, ctx, offset, limit);
-  return { items: await details(d1, db, await itemRows(db, ids)), total };
+  if (ids.length === 0) return { items: [], total };
+  const [rows, parts] = await Promise.all([
+    itemRows(db, ids),
+    detailParts(d1, db, ids, options.categories),
+  ]);
+  return { items: assembleDetails(rows, parts), total };
+}
+
+/** Cards for these IDs, in this order; rows, photos and names in one round trip. */
+async function cardsFor(db: Db, ids: string[], withCategories: boolean): Promise<PublicCard[]> {
+  if (ids.length === 0) return [];
+  const [rows, media, names] = await Promise.all([
+    itemRows(db, ids),
+    mediaFor(db, ids),
+    withCategories ? categoryNamesOf(db, ids) : Promise.resolve(new Map<string, string[]>()),
+  ]);
+  return cardsOf(rows, media, names);
 }
 
 /**
@@ -752,13 +865,7 @@ export async function publicCardsFor(
   ids: string[],
   withCategories = false,
 ): Promise<PublicCard[]> {
-  const db = drizzle(d1);
-  const rows = await itemRows(db, ids);
-  const [media, names] = await Promise.all([
-    mediaFor(db, rows),
-    withCategories ? categoryNamesOf(db, rows) : Promise.resolve(new Map<string, string[]>()),
-  ]);
-  return cardsOf(rows, media, names);
+  return cardsFor(drizzle(d1), ids, withCategories);
 }
 
 /** Where an item sits in a context (0-based), or null if it isn't in it. */
@@ -769,20 +876,19 @@ export async function contextPosition(
 ): Promise<number | null> {
   if (!validSlug(slug)) return null;
   const db = drizzle(d1);
-  if (ctx.shuffle) {
-    const order = await shuffledIds(db, ctx);
-    const row = await db.get<{ id: string }>(
+  // The list and the item's ID at the same time (NFR-01).
+  const findId = () =>
+    db.get<{ id: string }>(
       sql`SELECT items.id AS id FROM items WHERE items.slug = ${slug} AND ${publiclyVisible}`,
     );
+  const listed = ctx.shuffle
+    ? shuffledIds(db, ctx)
+    : ctx.kind === 'search'
+      ? searchList(db, ctx)
+      : null;
+  if (listed) {
+    const [order, row] = await Promise.all([listed, findId()]);
     const index = row ? order.indexOf(row.id) : -1;
-    return index === -1 ? null : index;
-  }
-  if (ctx.kind === 'search') {
-    const all = await searchList(db, ctx);
-    const rows = await db.all<{ id: string }>(
-      sql`SELECT items.id AS id FROM items WHERE items.slug = ${slug} AND ${publiclyVisible}`,
-    );
-    const index = rows[0] ? all.indexOf(rows[0].id) : -1;
     return index === -1 ? null : index;
   }
   const cond = contextCondition(ctx);
@@ -798,12 +904,24 @@ export async function contextPosition(
 
 // ------------------------------------------------------------------ items
 
-async function details(d1: D1Database, db: Db, rows: ItemRowLite[]): Promise<PublicItemDetail[]> {
-  if (rows.length === 0) return [];
-  const ids = idList(rows.map((r) => r.id));
+type DetailParts = Awaited<ReturnType<typeof detailParts>>;
+
+/**
+ * Everything an item page shows beyond its row, for these items, read at the
+ * same time (and, with a subquery for `itemIds`, at the same time as the rows
+ * themselves). Keyed by internal ID; `assembleDetails` keeps only the items
+ * whose (public) rows it is given, so nothing of any other item leaves.
+ */
+async function detailParts(
+  d1: D1Database,
+  db: Db,
+  itemIds: ItemIds,
+  categories?: Promise<PublicCategory[]>,
+) {
+  const ids = idsIn(itemIds);
   const [media, cats, tagRows, allCats, fieldRows, picks, catLicenses, siteLicense] =
     await Promise.all([
-      mediaFor(db, rows),
+      mediaFor(db, itemIds),
       db.all<{ itemId: string; slug: string }>(sql`
       SELECT ic.item_id AS itemId, c.slug AS slug
       FROM item_categories ic JOIN categories c ON c.id = ic.category_id
@@ -812,7 +930,7 @@ async function details(d1: D1Database, db: Db, rows: ItemRowLite[]): Promise<Pub
       SELECT it.item_id AS itemId, t.name AS name, t.slug AS slug
       FROM item_tags it JOIN tags t ON t.id = it.tag_id AND t.deleted_at IS NULL
       WHERE it.item_id IN (${ids})`),
-      listPublicCategories(d1),
+      categories ?? listPublicCategories(d1),
       // INV-1: public, live fields that apply to the item (one of its
       // categories, or one above, picks the field). Nothing else is selected.
       db.all<{
@@ -861,6 +979,13 @@ async function details(d1: D1Database, db: Db, rows: ItemRowLite[]): Promise<Pub
       WHERE ic.item_id IN (${ids})`),
       db.get<{ value: string }>(sql`SELECT value FROM settings WHERE key = 'default_license'`),
     ]);
+  return { media, cats, tagRows, allCats, fieldRows, picks, catLicenses, siteLicense };
+}
+
+/** Item pages from public rows (in their order) and their `detailParts`. */
+function assembleDetails(rows: ItemRowLite[], parts: DetailParts): PublicItemDetail[] {
+  if (rows.length === 0) return [];
+  const { media, cats, tagRows, allCats, fieldRows, picks, catLicenses, siteLicense } = parts;
   const order = categoryOrder(allCats);
   const fieldsOf = (itemId: string): PublicField[] => {
     const byField = new Map<string, PublicField>();
@@ -930,19 +1055,25 @@ function categoryOrder(all: PublicCategory[]): Map<string, number> {
   return order;
 }
 
-/** One public item's page data, or null (PUB-15: callers answer 404 or redirect). */
+/**
+ * One public item's page data, or null (PUB-15: callers answer 404 or
+ * redirect). One round trip: the row and its details are read together,
+ * each selecting the item by its slug and visibility. `categories`: the
+ * page's own `listPublicCategories` answer, if it has one.
+ */
 export async function getPublicItemDetail(
   d1: D1Database,
   slug: string,
+  options: { categories?: Promise<PublicCategory[]> } = {},
 ): Promise<PublicItemDetail | null> {
   if (!validSlug(slug)) return null;
   const db = drizzle(d1);
-  const found = await db.all<{ id: string }>(
-    sql`SELECT items.id AS id FROM items WHERE items.slug = ${slug} AND ${publiclyVisible}`,
-  );
-  const [first] = found;
-  if (!first) return null;
-  const [detail] = await details(d1, db, await itemRows(db, [first.id]));
+  const where = sql`WHERE items.slug = ${slug} AND ${publiclyVisible}`;
+  const [rows, parts] = await Promise.all([
+    db.all<ItemRowLite>(sql`SELECT ${ITEM_ROW_COLUMNS} FROM items ${where} LIMIT 1`),
+    detailParts(d1, db, sql`SELECT items.id FROM items ${where}`, options.categories),
+  ]);
+  const [detail] = assembleDetails(rows, parts);
   return detail ?? null;
 }
 
@@ -968,7 +1099,7 @@ export async function publicPhotoIds(
   );
   const [row] = rows;
   if (!row) return null;
-  const entries = (await mediaEntries(db, rows)).get(row.id) ?? [];
+  const entries = (await mediaEntries(db, [row.id])).get(row.id) ?? [];
   return {
     itemId: row.id,
     slug: row.slug,
