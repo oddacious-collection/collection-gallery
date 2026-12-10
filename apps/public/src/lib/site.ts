@@ -30,8 +30,27 @@ export interface SiteInfo {
   contactOpen: boolean;
 }
 
-/** The public settings (only the keys in PUBLIC_SETTING_KEYS are ever read). */
-export async function siteInfo(): Promise<SiteInfo> {
+/** One read of the settings per request (keyed on that request's `Astro.locals`). */
+const perRequest = new WeakMap<object, Promise<SiteInfo>>();
+
+/**
+ * The public settings (only the keys in PUBLIC_SETTING_KEYS are ever read).
+ * Pass `Astro.locals`: the page, its layout and its components then share
+ * one database read, which the page starts alongside its own queries
+ * (NFR-01), instead of each waiting for its own in turn. Without it, a
+ * fresh read.
+ */
+export function siteInfo(locals?: object): Promise<SiteInfo> {
+  if (!locals) return readSiteInfo();
+  let info = perRequest.get(locals);
+  if (!info) {
+    info = readSiteInfo();
+    perRequest.set(locals, info);
+  }
+  return info;
+}
+
+async function readSiteInfo(): Promise<SiteInfo> {
   const s = await getPublicSettings(env.DB);
   const seconds = Number(s.slideshow_seconds);
   return {

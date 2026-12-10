@@ -9,7 +9,7 @@ import HomeFeed from '../components/HomeFeed.astro';
 import { loadAllItems } from '../lib/all-items.ts';
 import { siteInfo } from '../lib/site.ts';
 
-const [site, list] = await Promise.all([siteInfo(), loadAllItems(Astro.url)]);
+const [site, list] = await Promise.all([siteInfo(Astro.locals), loadAllItems(Astro.url)]);
 if (list instanceof Response) return list;
 const description = `${site.owner}'s collection of collections.`;
 ---

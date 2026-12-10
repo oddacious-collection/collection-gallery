@@ -4,6 +4,9 @@
  * list or masonry (?view=, D-81), with the visitor's filters and sort
  * (PUB-03). `/` answers with it; the old `/items` is a 301 to `/` with its
  * query string (D-NEW-P-1). Public queries only (INV-1).
+ *
+ * Every query starts at once, so the page waits for one database round trip
+ * on an edge-cache miss (NFR-01), not one after another.
  */
 import { env } from 'cloudflare:workers';
 import {
@@ -28,17 +31,21 @@ export type AllItems = Awaited<ReturnType<typeof load>>;
 
 async function load(url: URL) {
   const context: ListContext = { kind: 'all', ...listOptionsFromUrl(url) };
-  const [categories, tags, fields] = await Promise.all([
-    listPublicCategories(env.DB),
-    listPublicTags(env.DB),
-    listPublicFilterFields(env.DB),
-  ]);
   const view = viewFromUrl(url, 'feed');
   const page = pageFromUrl(url);
   const size = view === 'feed' ? FEED_PAGE_SIZE : PAGE_SIZE;
   const offset = (page - 1) * size;
-  const grid = view !== 'feed' ? await listContextCards(env.DB, context, offset, size) : null;
-  const feed = view === 'feed' ? await listContextItems(env.DB, context, offset, size) : null;
+  // The feed's items need the categories too (their trails): one read for both.
+  const categoriesPending = listPublicCategories(env.DB);
+  const [categories, tags, fields, grid, feed] = await Promise.all([
+    categoriesPending,
+    listPublicTags(env.DB),
+    listPublicFilterFields(env.DB),
+    view !== 'feed' ? listContextCards(env.DB, context, offset, size) : null,
+    view === 'feed'
+      ? listContextItems(env.DB, context, offset, size, { categories: categoriesPending })
+      : null,
+  ]);
   const total = grid?.total ?? feed?.total ?? 0;
   const shown = grid?.cards.length ?? feed?.items.length ?? 0;
   return { context, categories, tags, fields, view, page, size, offset, grid, feed, total, shown };
@@ -46,12 +53,15 @@ async function load(url: URL) {
 
 /**
  * The list for this address, or the answer to give instead: a 301 for a
- * renamed tag (D-84), a 404 for a page past the end.
+ * renamed tag (D-84), a 404 for a page past the end. The list loads while
+ * the tags are checked (a renamed tag is rare; its list is then unused).
  */
 export async function loadAllItems(url: URL): Promise<AllItems | Response> {
-  const moved = await oldTagRedirect(url, (t) => publicTagRedirect(env.DB, t));
+  const [moved, list] = await Promise.all([
+    oldTagRedirect(url, (t) => publicTagRedirect(env.DB, t)),
+    load(url),
+  ]);
   if (moved) return moved;
-  const list = await load(url);
   if (list.shown === 0 && list.page > 1) return new Response(null, { status: 404 });
   return list;
 }

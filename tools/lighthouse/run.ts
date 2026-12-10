@@ -53,12 +53,15 @@ const firstLink = (page: string, prefix: string) =>
   new RegExp(`href="(${prefix}[a-z0-9-]+)"`).exec(page)?.[1];
 
 // ---- the pages: found from the site itself, so no address is written down
+// The category is the first collection on Collections (a top-level category,
+// in the owner's order), so every run measures the same page; the home
+// feed's first category link changes whenever something new is posted.
+// The item is the newest one (the home page is the feed; `/items` is retired).
 const home = await html('/', 'home');
 const category =
-  firstLink(home, '/category/') ??
-  firstLink(await html('/collections', 'collections'), '/category/');
-const items = await html('/items', 'all items');
-const item = firstLink(items, '/item/');
+  firstLink(await html('/collections', 'collections'), '/category/') ??
+  firstLink(home, '/category/');
+const item = firstLink(home, '/item/');
 // A search that finds something: a word from that item's title.
 const title = item
   ? (/<h1[^>]*>([^<]+)</.exec(await html(item, 'item with photos'))?.[1] ?? '')
@@ -144,10 +147,32 @@ function diagnose(lhr: Lhr): string[] {
 
 // ---- run
 /**
+ * Why a run threw, safe for a public log: the error's name, its message with
+ * any address taken out, and where in Lighthouse (or Chrome's launcher) it
+ * was thrown, by package file and line. Run 48616420342 kept only "TypeError"
+ * for the category feed, three times, which said nothing about the cause.
+ */
+function thrownReason(err: unknown): string {
+  if (!(err instanceof Error)) return 'error';
+  const message = err.message
+    .replace(/https?:\/\/\S+/g, '[address]')
+    .replace(/\/(?:item|category|media)\/\S*/g, '[address]')
+    .replace(/[\s|]+/g, ' ')
+    .trim()
+    .slice(0, 160);
+  const frame = (err.stack ?? '')
+    .split('\n')
+    .map((l) => /node_modules[\\/]((?:lighthouse|chrome-launcher)[\\/][^\s:)]+:\d+)/.exec(l)?.[1])
+    .find((f) => f !== undefined)
+    ?.replace(/\\/g, '/');
+  return [err.name, message && `"${message}"`, frame && `at ${frame}`].filter(Boolean).join(' ');
+}
+
+/**
  * One Lighthouse run in a fresh browser (a browser reused between pages once
  * lost track of a page load: NO_NAVSTART, 2026-12-07). A run that ends in one
  * of Lighthouse's own errors is tried again, up to three times; the error
- * code is all that's reported (it never quotes the address).
+ * code (or `thrownReason`) is all that's reported (it never quotes the address).
  */
 type Lhr = NonNullable<Awaited<ReturnType<typeof lighthouse>>>['lhr'];
 async function audit(url: string): Promise<Lhr | string> {
@@ -172,7 +197,7 @@ async function audit(url: string): Promise<Lhr | string> {
       if (lhr && !lhr.runtimeError) return lhr;
       last = lhr?.runtimeError?.code ?? 'no result';
     } catch (err) {
-      last = err instanceof Error ? err.name : 'error';
+      last = thrownReason(err);
     } finally {
       chrome.kill();
     }

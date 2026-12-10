@@ -32,7 +32,25 @@ import { mediaUrl } from '../../lib/images.ts';
 import { absolute, siteInfo } from '../../lib/site.ts';
 
 const slug = String(Astro.params['slug']);
-const item = await getPublicItemDetail(env.DB, slug);
+let context: ListContext = contextFromUrl(Astro.url);
+// NFR-01: on an edge-cache miss, everything that needs only the address
+// starts at once: the item, the category list (its trails and the back link),
+// "More like this" (discovery step 1), where the item sits in its list and
+// the layout's settings. Each applies the public rules itself (INV-1); for an
+// unknown or hidden slug their answers are simply not used. A search's
+// position waits for the item, as before: a new search counts against the
+// visitor's limit (R-14), and a missing item must not spend it.
+const categoriesPending = listPublicCategories(env.DB);
+const similarPending = similarItems(env.DB, slug);
+const listedPending = context.kind === 'search' ? null : contextPosition(env.DB, context, slug);
+// Not awaited when the item is missing: keep a failure there from going unhandled.
+categoriesPending.catch(() => undefined);
+similarPending.catch(() => undefined);
+listedPending?.catch(() => undefined);
+const [item] = await Promise.all([
+  getPublicItemDetail(env.DB, slug, { categories: categoriesPending }),
+  siteInfo(Astro.locals),
+]);
 if (!item) {
   const lookup = await getPublicItemBySlug(env.DB, slug);
   if (lookup.kind === 'redirect') {
@@ -40,11 +58,7 @@ if (!item) {
   }
   return new Response(null, { status: 404 });
 }
-// "More like this" (discovery step 1): started now, awaited below, so its
-// query runs alongside the list lookups.
-const similarPending = similarItems(env.DB, item.slug);
 
-let context: ListContext = contextFromUrl(Astro.url);
 // Search words in the address (R-14): a remembered search is reused; a new
 // one counts against the visitor's search limit. Over the limit, the item
 // is shown on its own (never stored at the edge for anyone else).
@@ -54,7 +68,10 @@ else {
   context = { kind: 'all' };
   Astro.response.headers.set('Cache-Control', 'no-store');
 }
-let position = await contextPosition(env.DB, context, slug);
+let position =
+  listedPending && remembered.ok
+    ? await listedPending
+    : await contextPosition(env.DB, context, slug);
 if (position === null) {
   context = { kind: 'all' };
   position = (await contextPosition(env.DB, context, slug)) ?? 0;
@@ -72,7 +89,7 @@ const nextSurprise = context.shuffle
 let back: { href: string; label: string };
 if (context.kind === 'category') {
   const ctx = context;
-  const cat = (await listPublicCategories(env.DB)).find((c) => c.slug === ctx.slug);
+  const cat = (await categoriesPending).find((c) => c.slug === ctx.slug);
   back = {
     href: `/category/${encodeURIComponent(ctx.slug)}${ctx.descendants ? '' : '?sub=0'}`,
     label: cat?.name ?? 'Category',
@@ -88,7 +105,7 @@ const similar = await similarPending;
 // Structured data (RGT-04, D-93): each photo with its licence, credit and
 // copyright (the "Licensable" badge in Google Images), and the category trail
 // as breadcrumbs. Public data only: what this page already shows.
-const site = await siteInfo();
+const site = await siteInfo(Astro.locals);
 const year = (item.postedAt ?? new Date().toISOString()).slice(0, 4);
 const domain = new URL(absolute('/')).host;
 const usePage = absolute('/using-photos');

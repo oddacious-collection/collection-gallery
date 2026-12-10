@@ -40,41 +40,48 @@ import {
   viewFromUrl,
 } from '../../lib/context.ts';
 import { mediaUrl } from '../../lib/images.ts';
+import { siteInfo } from '../../lib/site.ts';
 
 const slug = String(Astro.params['slug']);
-const all = await listPublicCategories(env.DB);
-const category = all.find((c) => c.slug === slug);
-if (!category) return new Response(null, { status: 404 });
-
 const descendants = Astro.url.searchParams.get('sub') !== '0';
-const moved = await oldTagRedirect(Astro.url, (t) => publicTagRedirect(env.DB, t));
-if (moved) return moved;
 const context: ListContext = {
   kind: 'category',
   slug,
   descendants,
   ...listOptionsFromUrl(Astro.url),
 };
-const [allTags, filterFields] = await Promise.all([
-  listPublicTags(env.DB),
-  listPublicFilterFields(env.DB),
-]);
-// Subcategories to filter by (this category itself is the page).
-const below = all.filter(
-  (c) => c.slug !== slug && categoryTrail(all, c.slug).some((step) => step.slug === slug),
-);
 const view = viewFromUrl(Astro.url, 'feed');
 const page = pageFromUrl(Astro.url);
 const size = view === 'feed' ? FEED_PAGE_SIZE : PAGE_SIZE;
 const offset = (page - 1) * size;
-const children = all.filter((c) => c.parentSlug === slug);
-const covers = await categoryCovers(
-  env.DB,
-  children.map((c) => c.slug),
+// NFR-01: every query starts at once, so an edge-cache miss waits for one
+// database round trip, not one after another. None of them needs another's
+// answer (the list and covers select by this slug; the feed's items reuse the
+// category list), and each applies the public rules itself (INV-1). For an
+// unknown or hidden category their answers are simply not used.
+const allPending = listPublicCategories(env.DB);
+const [all, moved, allTags, filterFields, covers, grid, feed] = await Promise.all([
+  allPending,
+  oldTagRedirect(Astro.url, (t) => publicTagRedirect(env.DB, t)),
+  listPublicTags(env.DB),
+  listPublicFilterFields(env.DB),
+  categoryCovers(env.DB, { childrenOf: slug }),
+  view !== 'feed' ? listContextCards(env.DB, context, offset, size) : null,
+  view === 'feed'
+    ? listContextItems(env.DB, context, offset, size, { categories: allPending })
+    : null,
+  // The layout's settings (lib/site.ts), read alongside.
+  siteInfo(Astro.locals),
+]);
+const category = all.find((c) => c.slug === slug);
+if (!category) return new Response(null, { status: 404 });
+if (moved) return moved;
+// Subcategories to filter by (this category itself is the page).
+const below = all.filter(
+  (c) => c.slug !== slug && categoryTrail(all, c.slug).some((step) => step.slug === slug),
 );
+const children = all.filter((c) => c.parentSlug === slug);
 
-const grid = view !== 'feed' ? await listContextCards(env.DB, context, offset, size) : null;
-const feed = view === 'feed' ? await listContextItems(env.DB, context, offset, size) : null;
 const total = grid?.total ?? feed?.total ?? 0;
 const shown = grid?.cards.length ?? feed?.items.length ?? 0;
 if (shown === 0 && page > 1) return new Response(null, { status: 404 });
