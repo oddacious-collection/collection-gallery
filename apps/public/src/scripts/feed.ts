@@ -97,10 +97,11 @@ const feed = document.querySelector<HTMLElement>('[data-feed]');
 if (feed) initFeed(feed);
 
 /**
- * A list's feed starts with `data-defer` (D-NEW-H-1): only the items near the
- * screen are laid out, so the first item's photo loads alone. This lifts it,
- * so photos further down load well ahead again, and keeps the item on screen
- * where it is (an item never shown had a typical height until now).
+ * A list's feed starts with `data-defer` (D-NEW-H-1, D-NEW-H-2): only the photo
+ * carousels near the screen are laid out, so the first item's photo loads
+ * alone. This lifts it, so photos further down load well ahead again, and
+ * keeps the item on screen where it is (a carousel never shown had the
+ * tallest possible height until now).
  */
 function undefer(feed: HTMLElement): void {
   if (!feed.hasAttribute('data-defer')) return;

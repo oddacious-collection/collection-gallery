@@ -538,16 +538,21 @@ main {
 
 /*
  * A list's feed (D-NEW-H-1): until the visitor scrolls, the browser lays out
- * only the items near the screen, so photos further down don't start loading
- * alongside the first item's photo and share its bandwidth. scripts/feed.ts
- * removes data-defer on the first scroll; without JavaScript it stays, and
- * each item's photos load as it nears the screen. The text is still there for
- * find-in-page and screen readers. 56rem is a typical item's height; `auto`
- * keeps an item's real height once it has been shown.
+ * the photos of items after the first only near the screen, so photos further
+ * down don't start loading alongside the first item's photo and share its
+ * bandwidth. scripts/feed.ts removes data-defer on the first scroll; without
+ * JavaScript it stays, and each item's photos load as they near the screen.
+ *
+ * Only the carousel waits, never the text (D-NEW-H-2): a waiting box has a
+ * guessed height, and text laid out in a box too small for it spilled into
+ * the next item, where Lighthouse's target-size check saw links on top of
+ * links (and WebKit measured "Show more" wrongly). 80vh is the most a photo
+ * can take (`.slide img` below), so a carousel's photos never spill out of
+ * the guess; `auto` keeps its real height once it has been shown.
  */
-.feed[data-defer] > .item ~ .item {
+.feed[data-defer] > .item ~ .item .carousel {
   content-visibility: auto;
-  contain-intrinsic-size: auto 56rem;
+  contain-intrinsic-height: auto 80vh;
 }
 
 .carousel {
@@ -586,7 +591,7 @@ main {
 .slide img {
   display: block;
   width: 100%;
-  max-height: 80vh;
+  max-height: 80vh; /* also the feed's guess for a waiting carousel (D-NEW-H-2) */
   object-fit: contain;
 }
 
