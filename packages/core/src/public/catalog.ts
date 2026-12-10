@@ -741,6 +741,26 @@ export async function listContextItems(
   return { items: await details(d1, db, await itemRows(db, ids)), total };
 }
 
+/**
+ * Cards for these items, in the order given ("More like this", similar.ts).
+ * The card loader rechecks `publiclyVisible`, so an ID that is no longer
+ * public is left out rather than shown. Category names only when asked (the
+ * List view needs them; the row doesn't).
+ */
+export async function publicCardsFor(
+  d1: D1Database,
+  ids: string[],
+  withCategories = false,
+): Promise<PublicCard[]> {
+  const db = drizzle(d1);
+  const rows = await itemRows(db, ids);
+  const [media, names] = await Promise.all([
+    mediaFor(db, rows),
+    withCategories ? categoryNamesOf(db, rows) : Promise.resolve(new Map<string, string[]>()),
+  ]);
+  return cardsOf(rows, media, names);
+}
+
 /** Where an item sits in a context (0-based), or null if it isn't in it. */
 export async function contextPosition(
   d1: D1Database,

@@ -233,6 +233,7 @@ describe('production facts: a small collection', () => {
     for (const p of [
       '/item/campo-del-cielo',
       '/item/campo-del-cielo/photo/1',
+      '/item/campo-del-cielo/similar',
       '/embed/item/campo-del-cielo',
       '/item/moon-rock-old',
       '/item/a-pallasite',

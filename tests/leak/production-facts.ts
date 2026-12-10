@@ -320,7 +320,7 @@ export function publicCorpus(texts: readonly string[]): string {
 
 /** Paths every production run checks for a hidden item (as the sentinel suite does). */
 function hiddenItemPaths(slug: string): string[] {
-  return [`/item/${slug}`, `/item/${slug}/photo/1`, `/embed/item/${slug}`];
+  return [`/item/${slug}`, `/item/${slug}/photo/1`, `/item/${slug}/similar`, `/embed/item/${slug}`];
 }
 /** A slug as it appears in a link, a sitemap entry or JSON: never inside a longer slug. */
 function slugNeedles(slug: string): string[] {
