@@ -43,7 +43,7 @@ for (const origin of [PUBLIC, 'https://oddacioustreasures.com']) {
             .join(' | ')
             .slice(0, 600),
           related: [...n.any, ...n.all, ...n.none].flatMap((c) =>
-            c.relatedNodes.map((x) => x.html.slice(0, 120)),
+            (c.relatedNodes ?? []).map((x) => x.html.slice(0, 120)),
           ),
         })),
       );
