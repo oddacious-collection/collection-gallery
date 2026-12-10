@@ -78,6 +78,19 @@ export function phaseChecks(
       { label: 'old slug of a private item', path: '/item/sentinel-sql-private-old-slug' },
       { label: 'category with only hidden items', path: '/category/sentinel-sql-hidden-category' },
       { label: `private toggle item page (phase ${phase})`, path: `/item/${hidden.slug}` },
+      // Train 5: "More like this" of anything non-public.
+      ...['draft', 'private', 'wishlist', 'trashed'].map((k) => ({
+        label: `sentinel ${k} item, more like this`,
+        path: `/item/sentinel-sql-${k}/similar`,
+      })),
+      {
+        label: `private toggle item, more like this (phase ${phase})`,
+        path: `/item/${hidden.slug}/similar`,
+      },
+      {
+        label: 'old slug of a private item, more like this',
+        path: '/item/sentinel-sql-private-old-slug/similar',
+      },
       // M5: embeds (PUB-13) and the slideshow (PUB-11) of anything non-public.
       ...['draft', 'private', 'wishlist', 'trashed'].map((k) => ({
         label: `sentinel ${k} item embed`,
@@ -115,6 +128,13 @@ export function phaseChecks(
       // be this tile's cover.
       '/category/leak-test-sub',
       `/item/${shown.slug}`,
+      // Train 5, "More like this": the full lists (the item pages link them
+      // only past 6 matches). The hidden items share the tag and category
+      // tree; only the public toggle item may be listed (the row on the item
+      // pages above is scanned with them).
+      '/item/leak-test-public-item/similar',
+      '/item/leak-test-public-item/similar?view=list',
+      `/item/${shown.slug}/similar`,
       // Train 2, "Something completely different" (away=): the crawl never
       // follows /shuffle links, so the walk is checked where it lands: the
       // feed fragments of the "different" lists (their items' pages, in

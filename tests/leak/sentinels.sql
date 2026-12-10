@@ -88,6 +88,18 @@ INSERT OR IGNORE INTO tags (id, name, slug, created_at) VALUES
 INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES
   ('01SENTP0000000000000000001', '01SENTG0000000000000000001'),
   ('01SENTV0000000000000000001', '01SENTG0000000000000000002');
+-- Train 5 ("More like this", discovery step 1): every hidden item and both
+-- toggle items carry the public item's tag "Leak test", and all of them share
+-- its category tree, so each is as "like" the public item as can be. The
+-- row and the full list (/item/leak-test-public-item/similar) must list the
+-- toggle item that is public in this phase and never a hidden one.
+INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES
+  ('01SENTA0000000000000000001', '01SENTG0000000000000000001'),
+  ('01SENTB0000000000000000001', '01SENTG0000000000000000001'),
+  ('01SENTD0000000000000000001', '01SENTG0000000000000000001'),
+  ('01SENTV0000000000000000001', '01SENTG0000000000000000001'),
+  ('01SENTW0000000000000000001', '01SENTG0000000000000000001'),
+  ('01SENTX0000000000000000001', '01SENTG0000000000000000001');
 -- D-84: a tag in the trash, still linked to the PUBLIC item: it must appear
 -- nowhere (page, tag list, search). Its own row, so older runs get it too.
 INSERT OR IGNORE INTO tags (id, name, slug, created_at, deleted_at) VALUES

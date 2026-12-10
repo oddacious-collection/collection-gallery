@@ -1,0 +1,43 @@
+---
+/**
+ * "More like this" under an item (discovery step 1): up to SIMILAR_ROW
+ * public items that share its tags or category tree, best match first
+ * (core similar.ts). "See more like this" only when the full list has more
+ * than the row shows. Nothing at all when nothing matches: the row is never
+ * padded with unrelated items. Plain links and server-rendered cards, so it
+ * works without JavaScript.
+ */
+import type { PublicCard } from '@cg/core/public';
+import CardGrid from './CardGrid.astro';
+
+interface Props {
+  slug: string;
+  cards: PublicCard[];
+  /** How many match in all (the full list's length). */
+  total: number;
+}
+const { slug, cards, total } = Astro.props;
+---
+
+{cards.length > 0 && (
+  <section class="more-like-this" aria-labelledby="similar-h">
+    <div class="list-head">
+      <h2 id="similar-h" class="list-count">
+        More like this
+      </h2>
+      {total > cards.length && (
+        <a class="button-link" href={`/item/${encodeURIComponent(slug)}/similar`}>
+          See more like this
+        </a>
+      )}
+    </div>
+    <CardGrid cards={cards} context={{ kind: 'all' }} />
+  </section>
+)}
+
+<style>
+  /* Between this item and the next one the feed loads. */
+  .more-like-this {
+    margin: 0 0 2rem;
+  }
+</style>
