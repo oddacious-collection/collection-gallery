@@ -55,6 +55,8 @@ Trains 1 and 2 went live in production on 2026-12-10 (run 48403607454, main 04b4
   - RFC 4180 quoting with protection against formula injection. **A downloaded file is outside the automatic deletion:** keep it out of synced folders and delete it when done.
 - **Coordinator:** in #104, the Include-photo box keeps #107's default tick _and_ #104's "say why" when there's no photo.
 
+**Tag links (D-165, owner 2026-12-10):** a tag on an item page now opens the list of items with that tag (`/items?tag=<slug>`), not a word search. Found because the Train 4 production crawl took 62 minutes (run 48433559738, no leaks): after the keyword tags came back, the crawler followed about 340 tag searches, and the site allows any visitor, the crawler included, 300 searches an hour, so it spent 59 minutes waiting its turn. The crawls of Trains 1–2 took 3.7 minutes. Also more accurate (only tagged items) and no search limit for visitors clicking tags.
+
 **Tags (D-164, owner 2026-12-10):** you restored most of the keyword tags the 2026-12-07 clean-up trashed. Tags are now descriptive keywords as well as kinds, flavours and themes. **Offered, not done:** a one-off capitals pass over the restored lower-case tags (slugs unchanged, with a restore point first). Say if you want it.
 
 **Tag guide in production:** the preview is clean: 52 entries (18 tags with meanings, 34 meteorite classes), none clashing with a trashed or renamed tag. **Waiting for your "go" in the coordinator session** (the write needs your own approval there), or run `node .wrangler/tag-guide/seed-tag-guide.ts --production --write` from the coordinator's worktree.

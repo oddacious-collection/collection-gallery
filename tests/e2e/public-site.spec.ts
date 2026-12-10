@@ -252,6 +252,22 @@ test.describe('photos (MED-10)', () => {
     expect((await ogAlt())?.trim()).toBeTruthy();
   });
 
+  test('a tag opens the items with that tag, not a word search (D-165)', async ({ page }) => {
+    await page.goto(`${PUBLIC}/item/seymchan-pallasite-slice`);
+    const article = page.locator('article[data-slug="seymchan-pallasite-slice"]');
+    const olivine = article.locator('.item-tags a', { hasText: '#Olivine' });
+    await expect(olivine).toHaveAttribute('href', '/items?tag=olivine');
+    await olivine.click();
+    await expect(page).toHaveURL(/\/items\?tag=olivine$/);
+    await expect(page.locator('article[data-slug="seymchan-pallasite-slice"]')).toBeVisible();
+    // Gibeon is tagged Iron, not Olivine: a tag list shows only its own items.
+    await expect(page.locator('[data-slug="gibeon-iron-meteorite"]')).toHaveCount(0);
+
+    await page.goto(`${PUBLIC}/items?tag=iron`);
+    await expect(page.locator('article[data-slug="seymchan-pallasite-slice"]')).toBeVisible();
+    await expect(page.locator('article[data-slug="gibeon-iron-meteorite"]')).toBeVisible();
+  });
+
   test('a photo waiting in the inbox is never public (D-55)', async ({ request }) => {
     const { variants, original } = manifest.inbox;
     expect(variants.length).toBeGreaterThan(0);

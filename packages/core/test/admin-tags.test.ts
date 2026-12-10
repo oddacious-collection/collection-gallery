@@ -154,6 +154,11 @@ describe('the tag trash', () => {
 
     expect((await getItem(env.DB, item.id)).tagNames).toEqual([keep]);
     expect((await getPublicItemDetail(env.DB, item.slug))?.tags).toEqual([keep]);
+    // The item page links each tag to its list by address (D-165): the
+    // trashed one isn't there either.
+    expect((await getPublicItemDetail(env.DB, item.slug))?.tagLinks).toEqual([
+      { name: keep, slug: keep.toLowerCase() },
+    ]);
     expect(await found(t)).toEqual([]);
     const row = (await exportSheet(env.DB)).find((r) => r.id === item.id);
     expect(row?.tags).toEqual([keep]);
