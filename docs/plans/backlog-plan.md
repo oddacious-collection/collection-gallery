@@ -22,7 +22,7 @@ The owner asked (2026-12-06) for a plan that isn't serial: several things built 
 - **A train** is a group of changes that reaches production in **one** production deploy, after **one** owner check on staging.
 - **A lane** is one builder session on its own branch and worktree, on files no other lane in the same train touches. At most **3 lanes** run at the same time.
 - **One coordinator session**:
-  - merges the lanes' PRs to `main` one after another;
+  - merges each lane's PR to `main` as soon as it is green, in any order but the migrations' (D-179);
   - writes PROGRESS and §13 and hands out decision numbers;
   - puts database migrations in order;
   - runs the owner's staging check;
@@ -32,7 +32,7 @@ The owner asked (2026-12-06) for a plan that isn't serial: several things built 
 
 Why this is safe with today's CI (`.github/workflows/ci.yml`):
 
-- Every merge to `main` runs the full checks and deploys to staging, one deploy after another.
+- Every merge to `main` runs the full checks on the combined code and deploys to staging, one deploy after another. PRs don't have to be up to date to merge (D-179): `main`'s own run is where two lanes are first tested together.
 - The production job waits for approval, and **a newer push replaces a production run that's still waiting**. So merging a train's PRs back to back leaves one production deploy to approve, carrying all of them.
 - The production leak crawl runs on every production deploy (D-111 (1), D-128).
 
@@ -50,8 +50,8 @@ Why this is safe with today's CI (`.github/workflows/ci.yml`):
 
 - **Money:** none. GitHub Actions minutes are free for this public repository.
 - **Claude usage:** each lane reads the rules and its code before starting. Roughly 20–40 % more of your Claude allowance in total, for about half the calendar time.
-- **Moving parts:** more PRs in flight. Each merge makes the other open PRs update and rerun CI (about 10 minutes each).
-- **What can break:** two changes that each pass alone but clash together. Guard: the combined staging deploy runs every check before the owner looks, and production waits for it.
+- **Moving parts:** more PRs in flight. Since D-179 a merge no longer makes the other open PRs update and rerun CI; they merge as they are once green.
+- **What can break:** two changes that each pass alone but clash together. Guard: `main`'s own run tests them together before its staging deploy, and production deploys only from the train's final run (D-166). A clash is fixed by a follow-up PR before that run.
 
 ## Why the order changed (revision 2, after reading production)
 

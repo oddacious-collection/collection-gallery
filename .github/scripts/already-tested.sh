@@ -27,7 +27,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${here}/change-scope.sh"
 
 # Scopes the e2e and leak jobs skip (keep in step with the scope job in ci.yml).
-E2E_SKIPS='docs'
+E2E_SKIPS='docs none'
 
 e2e_done=false
 trap 'echo "e2e_done=${e2e_done}" >> "${GITHUB_OUTPUT}"' EXIT

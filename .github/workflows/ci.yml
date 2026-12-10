@@ -52,6 +52,7 @@ jobs:
       actions: read # the train's final run looks up main's earlier runs (D-177)
     outputs:
       docs_only: ${{ steps.files.outputs.docs_only }}
+      no_e2e: ${{ steps.files.outputs.no_e2e }}
       e2e_done: ${{ steps.tested.outputs.e2e_done }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -74,6 +75,15 @@ jobs:
             echo "Docs only: e2e, the leak suite and the deploys are skipped (D-127)."
           else
             echo "docs_only=false" >> "${GITHUB_OUTPUT}"
+          fi
+          # D-178: nothing that reaches a Worker or that the tests load (ops
+          # scripts, other workflows, CI helpers, tools): the checks job still
+          # runs; e2e, the leak suite and the staging deploy don't.
+          if [ "${EVENT}" != 'workflow_dispatch' ] && [ "${scope}" = none ]; then
+            echo "no_e2e=true" >> "${GITHUB_OUTPUT}"
+            echo "Nothing that ships or that the tests load changed: e2e, the leak suite and the deploys are skipped (D-178)."
+          else
+            echo "no_e2e=false" >> "${GITHUB_OUTPUT}"
           fi
       - name: Train final run - already tested on main? (D-177)
         if: github.event_name == 'workflow_dispatch' && inputs.train_final && github.ref == 'refs/heads/main'
@@ -121,12 +131,14 @@ jobs:
   e2e:
     name: E2E browsers (axe)
     needs: [scope]
-    # Skipped for docs-only changes (D-127), and in a train's final run when
+    # Skipped for docs-only changes (D-127), for changes to nothing it tests
+    # (D-178, .github/scripts/change-scope.sh), and in a train's final run when
     # main already passed it on this code (D-177). Fail-safe: if the scope job
     # fails, its outputs don't count and this runs.
     if: >-
       ${{ !cancelled() && !(needs.scope.result == 'success'
-      && (needs.scope.outputs.docs_only == 'true' || needs.scope.outputs.e2e_done == 'true')) }}
+      && (needs.scope.outputs.docs_only == 'true' || needs.scope.outputs.no_e2e == 'true'
+      || needs.scope.outputs.e2e_done == 'true')) }}
     runs-on: ubuntu-24.04
     # Usually ~5 minutes (three browsers ~10). A hang fails fast instead of
     # holding a runner for GitHub's 6-hour default (D-112).
@@ -191,7 +203,8 @@ jobs:
     needs: [scope]
     if: >-
       ${{ !cancelled() && !(needs.scope.result == 'success'
-      && (needs.scope.outputs.docs_only == 'true' || needs.scope.outputs.e2e_done == 'true')) }}
+      && (needs.scope.outputs.docs_only == 'true' || needs.scope.outputs.no_e2e == 'true'
+      || needs.scope.outputs.e2e_done == 'true')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -227,6 +240,7 @@ jobs:
         env:
           SCOPE: ${{ needs.scope.result }}
           DOCS: ${{ needs.scope.outputs.docs_only }}
+          NONE: ${{ needs.scope.outputs.no_e2e }}
           DONE: ${{ needs.scope.outputs.e2e_done }}
           E2E: ${{ needs.e2e.result }}
           LEAK: ${{ needs.leak-local.result }}
@@ -234,8 +248,8 @@ jobs:
           if [ "${E2E}" = success ] && [ "${LEAK}" = success ]; then
             echo "Both passed."
           elif [ "${SCOPE}" = success ] && [ "${E2E}" = skipped ] && [ "${LEAK}" = skipped ] \
-            && { [ "${DOCS}" = true ] || [ "${DONE}" = true ]; }; then
-            echo "Both skipped: docs only (D-127) or already passed on main (D-177)."
+            && { [ "${DOCS}" = true ] || [ "${NONE}" = true ] || [ "${DONE}" = true ]; }; then
+            echo "Both skipped: docs only (D-127), nothing they test changed (D-178), or already passed on main (D-177)."
           else
             echo "::error::E2E browsers: ${E2E}; local leak suite: ${LEAK}; scope: ${SCOPE}."
             exit 1
@@ -263,10 +277,11 @@ jobs:
     # Runs for pushes to main and for a train's final run (D-166: Run
     # workflow on main with train_final), and only once the owner has finished
     # the Cloudflare setup and set the repository variable STAGING_ENABLED=true.
-    # Not for docs-only changes (D-127): nothing deployable changed.
+    # Not for docs-only changes (D-127) or changes to nothing that ships
+    # (D-178): nothing deployable changed.
     if: >-
       github.ref == 'refs/heads/main' && vars.STAGING_ENABLED == 'true'
-      && needs.scope.outputs.docs_only != 'true'
+      && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.no_e2e != 'true'
       && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.train_final))
     runs-on: ubuntu-24.04
     environment: staging
