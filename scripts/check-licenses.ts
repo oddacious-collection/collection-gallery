@@ -52,6 +52,14 @@ const EXCEPTIONS: Array<{ prefix: string; reason: string }> = [
     prefix: 'sentry',
     reason: 'tools/lighthouse only (CI audit tool), never shipped; FSL permits this use',
   },
+  {
+    // Fonts under the SIL Open Font License 1.1 (Fraunces for headings,
+    // D-167). OFL allows using, bundling and serving the font with any
+    // software; it only forbids selling the font on its own and reusing its
+    // reserved name for a modified version. We serve it unmodified.
+    prefix: '@fontsource/',
+    reason: 'font (OFL-1.1): free to embed and serve unmodified',
+  },
 ];
 
 /** Every lockfile checked: the project's, and the separate Lighthouse tool's (M7 step 8). */
