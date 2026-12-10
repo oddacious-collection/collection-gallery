@@ -33,7 +33,7 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 
 ## After Train 5 (2026-12-10)
 
-- **Show more on long descriptions in a feed, #PRNUM (D-181, owner 2026-12-10):** in the vertical feed a description longer than three lines shows its first three, then **Show more** (which becomes **Show less**). Short ones look as before; the item page's own item and visitors without JavaScript see the whole text. Only the description is cut; fields, tags and the buttons stay where they were.
+- **Show more on long descriptions in a feed, #125 (D-181, owner 2026-12-10):** in the vertical feed a description longer than three lines shows its first three, then **Show more** (which becomes **Show less**). Short ones look as before; the item page's own item and visitors without JavaScript see the whole text. Only the description is cut; fields, tags and the buttons stay where they were.
 
 ## Less waiting in CI (2026-12-10, D-177 to D-179)
 
