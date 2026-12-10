@@ -79,6 +79,20 @@ check(
   (await get(`${publicUrl}/sitemap.xml`, serviceToken)).status === 200,
   'public /sitemap.xml → 200',
 );
+// The RSS feed (D-NEW-P-2): served as RSS, and every page links it.
+const rss = await get(`${publicUrl}/rss.xml`, serviceToken);
+const rssText = await rss.text();
+check(
+  rss.status === 200 &&
+    rss.headers.get('content-type') === 'application/rss+xml; charset=utf-8' &&
+    rssText.includes('<rss version="2.0"') &&
+    rss.headers.getSetCookie().length === 0,
+  `public /rss.xml → 200 RSS, no cookies (got ${rss.status} ${rss.headers.get('content-type')})`,
+);
+check(
+  homeHtml.includes('<link rel="alternate" type="application/rss+xml"'),
+  'public / links the RSS feed',
+);
 for (const [name, value] of Object.entries(
   securityHeaders({ host: 'public', environment: 'staging' }),
 )) {

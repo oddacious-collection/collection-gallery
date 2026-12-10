@@ -77,6 +77,7 @@ const PAGE_PATHS = new Set([
   '/privacy',
   '/using-photos',
   '/robots.txt',
+  '/rss.xml',
   '/.well-known/security.txt',
 ]);
 const PAGE_PREFIXES = ['/item/', '/category/'];

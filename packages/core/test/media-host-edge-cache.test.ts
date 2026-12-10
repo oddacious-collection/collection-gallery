@@ -190,6 +190,8 @@ describe('edge caching of pages (M7 step 5)', () => {
     // A redirect, never stored anyway (D-NEW-P-1).
     expect(pageCacheable('/items')).toBe(false);
     expect(pageCacheable('/item/x')).toBe(true);
+    // The RSS feed (D-NEW-P-2), like a page: at most 60 s.
+    expect(pageCacheable('/rss.xml')).toBe(true);
     const cache = await freshCache();
     for (const [url, env, method] of [
       [`${PUBLIC_ORIGIN}/search?q=iron`, cachingEnv, 'GET'],

@@ -391,3 +391,13 @@ export {
   type RememberedSearch,
   type SearchMemoryDeps,
 } from './search-memory.ts';
+export {
+  RSS_ITEMS,
+  listRssItems,
+  rssDate,
+  rssXml,
+  xmlText,
+  type RssChannel,
+  type RssEntry,
+  type RssItem,
+} from './rss.ts';
