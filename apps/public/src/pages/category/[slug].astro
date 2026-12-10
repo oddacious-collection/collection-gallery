@@ -90,6 +90,12 @@ const ogAlt =
 const trail = categoryTrail(all, slug);
 const self = `/category/${encodeURIComponent(slug)}`;
 const keep = view === 'feed' ? '' : `?view=${view}`;
+// NFR-01: only the photos first on screen load at once, with priority. With
+// subcategory tiles, those are the tiles (CategoryTiles eagerCount): the
+// items' photos below then load lazily, so they don't take the tiles'
+// bandwidth on a phone (Lighthouse: the feed's first photo, below the fold
+// but high priority, was most of this page's 3 s).
+const itemsEager = children.length > 0 ? 0 : 4;
 const description = category.description
   ? summarize(markdownToText(category.description))
   : `${category.name}: ${category.itemCount} item${category.itemCount === 1 ? '' : 's'}.`;
@@ -126,7 +132,7 @@ const description = category.description
   {children.length > 0 && (
     <section aria-labelledby="subcats-h">
       <h2 id="subcats-h">Subcategories</h2>
-      <CategoryTiles categories={children} covers={covers} suffix={keep} small />
+      <CategoryTiles categories={children} covers={covers} suffix={keep} small eagerCount={2} />
     </section>
   )}
 
@@ -168,9 +174,11 @@ const description = category.description
       </p>
     )}
     {shown === 0 && <p class="muted">No items filed directly here.</p>}
-    {grid && view === 'grid' && <CardGrid cards={grid.cards} context={context} eagerCount={4} />}
+    {grid && view === 'grid' && (
+      <CardGrid cards={grid.cards} context={context} eagerCount={itemsEager} />
+    )}
     {grid && view === 'masonry' && (
-      <CardGrid cards={grid.cards} context={context} eagerCount={4} layout="masonry" />
+      <CardGrid cards={grid.cards} context={context} eagerCount={itemsEager} layout="masonry" />
     )}
     {grid && view === 'list' && <CardList cards={grid.cards} context={context} />}
     {feed && feed.items.length > 0 && (
@@ -180,6 +188,7 @@ const description = category.description
         offset={offset}
         total={total}
         contextQuery={contextQuery(context)}
+        eagerFirst={itemsEager > 0}
       />
     )}
     <Pager page={page} total={total} pageSize={size} feed={view === 'feed'} />
