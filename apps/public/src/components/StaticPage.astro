@@ -14,12 +14,17 @@ interface Props {
   slug: PageSlug;
 }
 const { slug } = Astro.props;
-const site = await siteInfo();
-const page = await getPublicPage(env.DB, slug, {
-  owner: site.owner,
-  domain: new URL(absolute('/')).host,
-  license: site.license,
-});
+// NFR-01: the settings (shared with the layout through Astro.locals) and the
+// page's own text are read together: one database round trip.
+const page = await getPublicPage(
+  env.DB,
+  slug,
+  siteInfo(Astro.locals).then((site) => ({
+    owner: site.owner,
+    domain: new URL(absolute('/')).host,
+    license: site.license,
+  })),
+);
 ---
 
 <Base title={page.title} description={page.description} canonical={`/${slug}`}>

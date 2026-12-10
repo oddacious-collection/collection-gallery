@@ -34,10 +34,18 @@ import Base from '../layouts/Base.astro';
 import { photoAlt, sourceFor } from '../lib/images.ts';
 import { contactConfigured, siteInfo } from '../lib/site.ts';
 
-const site = await siteInfo();
+const url = new URL(Astro.request.url);
+// NFR-01: the settings (read once, shared with the layout through
+// Astro.locals) and, when a photo's link opened the form, its item are read
+// together: one database round trip. Only a publicly visible item comes back.
+const linkedSlug =
+  Astro.request.method === 'POST' ? '' : (url.searchParams.get('item') ?? '').slice(0, 200);
+const linkedPending = linkedSlug ? getPublicItemDetail(env.DB, linkedSlug) : null;
+// Not awaited if the settings read fails: keep a failure here from going unhandled.
+linkedPending?.catch(() => undefined);
+const site = await siteInfo(Astro.locals);
 const open = site.contactOpen;
 const sent = Astro.url.searchParams.get('sent') === '1';
-const url = new URL(Astro.request.url);
 // Pasted links must be to this site; locally any host will do.
 const hostname = env.ENVIRONMENT === 'local' ? null : url.hostname;
 let values: Record<string, string> = {};
@@ -124,10 +132,19 @@ if (!slug && values['photoLink']) {
     if (linked.photo !== null && ticked.length === 0) ticked = [linked.photo];
   }
 }
-const lookup = slug ? await getPublicItemBySlug(env.DB, slug) : null;
-const current =
-  lookup?.kind === 'item' ? lookup.item.slug : lookup?.kind === 'redirect' ? lookup.slug : null;
-const item = current ? await getPublicItemDetail(env.DB, current) : null;
+// The item itself (already on its way for a GET); an old address is looked
+// up only when that finds nothing.
+let item = !slug
+  ? null
+  : linkedPending && slug === linkedSlug
+    ? await linkedPending
+    : await getPublicItemDetail(env.DB, slug);
+if (slug && !item) {
+  const lookup = await getPublicItemBySlug(env.DB, slug);
+  const current =
+    lookup.kind === 'item' ? lookup.item.slug : lookup.kind === 'redirect' ? lookup.slug : null;
+  item = current ? await getPublicItemDetail(env.DB, current) : null;
+}
 const photos = item?.media ?? [];
 const about =
   values['about'] === 'photo' || values['about'] === 'message'

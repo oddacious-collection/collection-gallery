@@ -480,24 +480,39 @@ function pageBounds(offset: number, limit: number): { lim: number; off: number }
 }
 
 /**
- * One page of an ordinary list (everything, or a category; not a search or
- * a shuffle, whose order is worked out in code): the query for its rows in
+ * One page of an ordinary list (everything, or a category) or of a search
+ * whose result list is known (`searchIds`, R-14): the query for its rows in
  * display order, its count, and the page's IDs as a subquery, so the page's
  * photos and details load in the same round trip (NFR-01). Same conditions,
- * order and bounds as `contextIds`, so the same items. Null for other lists.
+ * order and bounds as `contextIds`, so the same items. Null for other lists
+ * (a shuffle, or a search not yet run, whose order is worked out in code).
  *
  * D1 allows 100 bound values a query: a subquery repeats the list's (at most
- * about 75 with every filter at its limit) plus a few of its own.
+ * about 75 with every filter at its limit) plus a few of its own. A search's
+ * list is one bound value (a JSON array), as in `liveIds`.
  */
 function plainPage(
   ctx: ListContext,
   offset: number,
   limit: number,
 ): { rows: SQL; count: SQL; ids: SQL } | null {
-  if (ctx.shuffle || ctx.kind === 'search') return null;
+  if (ctx.shuffle) return null;
   const cond = contextCondition(ctx);
   if (!cond) return null;
   const { lim, off } = pageBounds(offset, limit);
+  if (ctx.kind === 'search') {
+    if (!ctx.searchIds) return null;
+    // The remembered list in its own order, keeping only items still public
+    // (INV-1: as `liveIds`, rechecked on every use), then the page of that.
+    const list = JSON.stringify(ctx.searchIds.slice(0, SEARCH_MAX_RESULTS));
+    const from = sql`FROM json_each(${list}) AS j JOIN items ON items.id = j.value
+      WHERE ${publiclyVisible}`;
+    return {
+      rows: sql`SELECT ${ITEM_ROW_COLUMNS} ${from} ORDER BY j.key LIMIT ${lim} OFFSET ${off}`,
+      count: sql`SELECT count(*) AS n ${from}`,
+      ids: sql`SELECT items.id ${from} ORDER BY j.key LIMIT ${lim} OFFSET ${off}`,
+    };
+  }
   const { with: prefix, order } = orderOf(ctx);
   const where = sql`WHERE ${publiclyVisible} AND ${cond}`;
   return {

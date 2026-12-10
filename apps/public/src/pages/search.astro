@@ -26,6 +26,7 @@ import {
 } from '@cg/core/public';
 import Base from '../layouts/Base.astro';
 import { withRememberedSearch } from '../lib/search-memory.ts';
+import { siteInfo } from '../lib/site.ts';
 import CardGrid from '../components/CardGrid.astro';
 import CardList from '../components/CardList.astro';
 import FilterPanel from '../components/FilterPanel.astro';
@@ -43,45 +44,93 @@ import {
   viewFromUrl,
 } from '../lib/context.ts';
 
+/** A category's URL name, as the list addresses use them. */
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
 const q = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, SEARCH_MAX_QUERY);
 const inCategory = Astro.url.searchParams.get('in') ?? '';
-const moved = await oldTagRedirect(Astro.url, (t) => publicTagRedirect(env.DB, t));
-if (moved) return moved;
-const [allCategories, allTags, filterFields] = await Promise.all([
+const options = listOptionsFromUrl(Astro.url);
+const page = pageFromUrl(Astro.url, 42);
+const view = viewFromUrl(Astro.url, 'grid');
+const size = view === 'feed' ? FEED_PAGE_SIZE : PAGE_SIZE;
+const offset = (page - 1) * size;
+const searchIn = (category: string | undefined): ListContext =>
+  category ? { kind: 'search', q, category, ...options } : { kind: 'search', q, ...options };
+
+type Found =
+  | { limited: true }
+  | {
+      limited: false;
+      results: CardPage;
+      feed: { items: PublicItemDetail[]; total: number } | null;
+    };
+
+/**
+ * One search's page of results. Limited per visitor, escalating (D-105); a
+ * remembered search (R-14) doesn't count again.
+ */
+async function search(context: ListContext): Promise<Found> {
+  const remembered = await withRememberedSearch(Astro.request, context);
+  if (!remembered.ok) return { limited: true };
+  if (view === 'feed') {
+    const feed = await listContextItems(env.DB, remembered.context, offset, size);
+    return { limited: false, results: { cards: [], total: feed.total }, feed };
+  }
+  return {
+    limited: false,
+    results: await listContextCards(env.DB, remembered.context, offset, size),
+    feed: null,
+  };
+}
+
+// NFR-01: everything that needs only the address starts at once: an old tag
+// name's redirect, the category, tag and field lists, the layout's settings
+// (shared through Astro.locals) and the search itself, so a search waits for
+// two database round trips (the search, then its page), and a remembered one
+// for one. The search goes by the address's `in`; if that turns out not to
+// be a collection the form offers, it runs again over everything, as before
+// (only a hand-made or out-of-date address does that). A search counts
+// against the visitor's limit, so with tags in the address it waits until
+// they are known not to redirect.
+const movedPending = oldTagRedirect(Astro.url, (t) => publicTagRedirect(env.DB, t));
+const listsPending = Promise.all([
   listPublicCategories(env.DB),
   listPublicTags(env.DB),
   listPublicFilterFields(env.DB),
 ]);
+const sitePending = siteInfo(Astro.locals);
+const guess = SLUG.test(inCategory) ? inCategory : undefined;
+const searchPending = q
+  ? Astro.url.searchParams.has('tag')
+    ? movedPending.then((moved) => (moved ? null : search(searchIn(guess))))
+    : search(searchIn(guess))
+  : Promise.resolve(null);
+// Not awaited on a redirect: keep a failure there from going unhandled.
+listsPending.catch(() => undefined);
+sitePending.catch(() => undefined);
+searchPending.catch(() => undefined);
+const moved = await movedPending;
+if (moved) return moved;
+const [allCategories, allTags, filterFields] = await listsPending;
 const categories = allCategories.filter((c) => c.parentSlug === null);
-const options = listOptionsFromUrl(Astro.url);
 const scope = categories.find((c) => c.slug === inCategory);
-const page = pageFromUrl(Astro.url, 42);
+const context = searchIn(scope?.slug);
 
 let limited = false;
 let results: CardPage | null = null;
 let feed: { items: PublicItemDetail[]; total: number } | null = null;
-const view = viewFromUrl(Astro.url, 'grid');
-const size = view === 'feed' ? FEED_PAGE_SIZE : PAGE_SIZE;
-const offset = (page - 1) * size;
-const context: ListContext = scope
-  ? { kind: 'search', q, category: scope.slug, ...options }
-  : { kind: 'search', q, ...options };
 if (q) {
-  // Limited per visitor, escalating (D-105); a remembered search (R-14)
-  // doesn't count again.
-  const remembered = await withRememberedSearch(Astro.request, context);
-  if (!remembered.ok) {
+  const found = scope?.slug === guess ? await searchPending : await search(context);
+  if (!found || found.limited) {
     limited = true;
     // No Retry-After and no time in the text: limits are never described
     // to whoever hits them (D-103).
     Astro.response.status = 429;
     // For the security log only; the pipeline takes it off (M7 step 2).
     Astro.response.headers.set(RULE_HEADER, 'limit:search');
-  } else if (view === 'feed') {
-    feed = await listContextItems(env.DB, remembered.context, offset, size);
-    results = { cards: [], total: feed.total };
   } else {
-    results = await listContextCards(env.DB, remembered.context, offset, size);
+    results = found.results;
+    feed = found.feed;
   }
   // Searches that found nothing (D-106): the words only, counted per day,
   // when they alone found nothing (no category or filters), from a browser.

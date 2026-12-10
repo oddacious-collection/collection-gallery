@@ -28,7 +28,10 @@ import {
   listPublicCategories,
   type ListContext,
 } from '../src/public/index.ts';
-import { publicCardsFor } from '../src/public/catalog.ts';
+import { publicCardsFor, searchResultIds } from '../src/public/catalog.ts';
+import { getPublicSettings } from '../src/public/index.ts';
+import { getPublicPage } from '../src/public/pages.ts';
+import { LICENSE_INFO } from '../src/licenses.ts';
 import type { PlannedPart } from '../src/media/index.ts';
 import { ACTOR } from './db-helpers.ts';
 import { makeJpeg, makeWebp } from './image-fixtures.ts';
@@ -222,6 +225,79 @@ describe('sequential database round trips (NFR-01)', () => {
     expect(shared.sequential()).toBe(1);
     expect(b).toEqual(await listContextItems(env.DB, ctx, 0, 3));
     expect(a).toEqual(await listPublicCategories(env.DB));
+  });
+});
+
+describe('static pages and search (NFR-01, Train 7)', () => {
+  const SITE = { owner: 'Pen Name', domain: 'example.org', license: LICENSE_INFO['cc-by-nc'] };
+
+  it('a static page reads its text alongside the settings: one round trip', async () => {
+    const r = recorder(env.DB);
+    const page = await getPublicPage(
+      r.db,
+      'about',
+      getPublicSettings(r.db).then(() => SITE),
+    );
+    expect([r.sequential(), r.queries()]).toEqual([1, 2]);
+    expect(page).toEqual(await getPublicPage(env.DB, 'about', SITE));
+  });
+
+  it("a search's page takes one round trip once its list is known, and two with the search", async () => {
+    const ctx: ListContext = { kind: 'search', q: 'about', category: c.top.slug };
+    const searchIds = await searchResultIds(env.DB, ctx);
+    expect(searchIds.length).toBe(c.shown.length);
+    for (const run of [
+      (db: D1Database) => listContextCards(db, { ...ctx, searchIds }, 0, 3),
+      (db: D1Database) => listContextItems(db, { ...ctx, searchIds }, 0, 3),
+    ]) {
+      const r = recorder(env.DB);
+      await run(r.db);
+      expect(r.sequential()).toBe(1);
+    }
+    const r = recorder(env.DB);
+    const ids = await searchResultIds(r.db, ctx);
+    await listContextCards(r.db, { ...ctx, searchIds: ids }, 0, 3);
+    expect(r.sequential()).toBe(2);
+  });
+
+  it("a remembered search's pages are the search's own, hidden items left out (INV-1)", async () => {
+    const secrets = c.hidden.flatMap((h) => [h.slug, h.id, h.mediaId]);
+    for (const sort of LIST_SORTS) {
+      const ctx: ListContext = { kind: 'search', q: 'about', category: c.top.slug, sort };
+      const found = await searchResultIds(env.DB, ctx);
+      // As if remembered a while ago: the hidden items were public then, in
+      // among the others, and one has since been deleted outright.
+      const hiddenIds = c.hidden.map((h) => h.id);
+      const remembered = [hiddenIds[0] ?? '', ...found.slice(0, 2), ...hiddenIds.slice(1)]
+        .concat(found.slice(2))
+        .concat(['no-such-item']);
+      // The search run afresh (no list): the code path from before this change.
+      const fresh = await listContextCards(env.DB, ctx, 0, 100);
+      expect(fresh.cards.map((x) => x.slug)).toEqual(
+        (await publicCardsFor(env.DB, found)).map((x) => x.slug),
+      );
+      for (const list of [found, remembered]) {
+        const withList: ListContext = { ...ctx, searchIds: list };
+        const cards: string[] = [];
+        const feed: string[] = [];
+        for (let offset = 0; offset < found.length + 2; offset += 2) {
+          const [page, items] = await Promise.all([
+            listContextCards(env.DB, withList, offset, 2),
+            listContextItems(env.DB, withList, offset, 2),
+          ]);
+          const freshPage = await listContextCards(env.DB, ctx, offset, 2);
+          expect([sort, page]).toEqual([sort, freshPage]);
+          expect([page.total, items.total]).toEqual([found.length, found.length]);
+          cards.push(...page.cards.map((x) => x.slug));
+          feed.push(...items.items.map((x) => x.slug));
+          for (const x of items.items) expect(x).toEqual(await getPublicItemDetail(env.DB, x.slug));
+          const json = JSON.stringify([page, items]);
+          for (const secret of secrets) expect(json).not.toContain(secret);
+        }
+        expect([sort, cards]).toEqual([sort, fresh.cards.map((x) => x.slug)]);
+        expect(feed).toEqual(cards);
+      }
+    }
   });
 });
 

@@ -299,6 +299,38 @@ test.describe('search (PUB-08)', () => {
     expect(res.status()).toBe(200);
   });
 
+  test('within a collection: only that one; any other "in" searches everything (NFR-01, Train 7)', async ({
+    request,
+  }) => {
+    // The search starts before the collections are known, by the address's
+    // `in`; one the form doesn't offer (a subcollection, a hidden one) must
+    // still search everything, as before.
+    const found = async (inParam: string) => {
+      const res = await request.get(`${PUBLIC}/search?q=iron${inParam ? `&in=${inParam}` : ''}`);
+      expect(res.status(), inParam).toBe(200);
+      const html = await res.text();
+      for (const slug of HIDDEN_SLUGS) expect(html, inParam).not.toContain(`/item/${slug}`);
+      return {
+        html,
+        // The "In" menu alone (the sort menu has its own selected option).
+        inMenu: /<select id="in"[\s\S]*?<\/select>/.exec(html)?.[0] ?? '',
+        slugs: [...new Set([...html.matchAll(/href="\/item\/([a-z0-9-]+)/g)].map((m) => m[1]))],
+      };
+    };
+    const everything = await found('');
+    expect(everything.slugs.sort()).toEqual(['gibeon-iron-meteorite', 'seymchan-pallasite-slice']);
+    const meteorites = await found('meteorites');
+    expect(meteorites.slugs.sort()).toEqual(everything.slugs);
+    expect(meteorites.inMenu).toMatch(/<option value="meteorites" selected/);
+    expect((await found('books')).html).toContain('No matches');
+    for (const other of ['pallasites', 'sentinel-hidden-category']) {
+      const r = await found(other);
+      expect(r.slugs.sort(), other).toEqual(everything.slugs);
+      expect(r.inMenu, other).toContain('All collections');
+      expect(r.inMenu, other).not.toMatch(/ selected/);
+    }
+  });
+
   test('public custom fields are on the item page and searchable; admin ones never (D-79)', async ({
     page,
     request,
