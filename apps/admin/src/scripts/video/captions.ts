@@ -4,39 +4,9 @@
  * WebVTT copy. Messages use textContent only (Trusted Types).
  */
 
+import { MAX_BYTES, message } from './caption-text.ts';
+
 const CSRF = { 'x-cg-request': '1' };
-const MAX_BYTES = 256 * 1024;
-
-function at(data: Record<string, unknown>): string {
-  return typeof data['block'] === 'number' ? ` (caption ${data['block']} in the file)` : '';
-}
-
-function message(status: number, data: Record<string, unknown>): string {
-  if (status === 403) return 'Your session has expired. Reload the page to sign in again.';
-  const reason = typeof data['reason'] === 'string' ? data['reason'] : '';
-  switch (reason) {
-    case 'captions_too_large':
-      return 'That file is too big for captions (256 KB at most).';
-    case 'captions_not_utf8':
-      return 'That file isn’t plain UTF-8 text. Save it as UTF-8 and try again.';
-    case 'captions_empty':
-      return 'No captions were found in that file.';
-    case 'captions_bad_block':
-      return `Part of the file isn’t a caption${at(data)}. Each caption needs a time line like 0:01 - 0:03, then its words, and an empty line between captions.`;
-    case 'captions_bad_timing':
-      return `A timing line can’t be read, or ends before it starts${at(data)}. Use minutes:seconds, like 0:01 - 0:03.5.`;
-    case 'captions_starts_after_end':
-      return `A caption starts after the video ends${at(data)}. Were these captions made for the untrimmed video?`;
-    case 'captions_too_many_cues':
-      return 'That file has too many captions (2,000 at most).';
-    case 'captions_line_too_long':
-      return `A caption line is too long${at(data)} (500 characters at most).`;
-    case 'not_a_video':
-      return 'Captions can only be added to a video.';
-    default:
-      return 'The captions couldn’t be added. Nothing was changed.';
-  }
-}
 
 for (const box of document.querySelectorAll<HTMLElement>('[data-captions]')) {
   const input = box.querySelector<HTMLInputElement>('[data-captions-input]');

@@ -1,6 +1,8 @@
 /**
+ * GET    /api/media/:id/captions — the captions as plain text, for editing
+ *        them in place on the item editor.
  * PUT    /api/media/:id/captions — add or replace a video's captions: the raw
- *        .vtt or .srt file as the body (MED-12, D-65).
+ *        .txt, .vtt or .srt file, or the edited text, as the body (MED-12, D-65).
  * DELETE /api/media/:id/captions — remove them.
  */
 import type { APIRoute } from 'astro';
@@ -10,11 +12,15 @@ import {
   DomainError,
   actorOf,
   api,
+  getCaptionsForEditing,
   json,
   readBody,
   removeVideoCaptions,
   setVideoCaptions,
 } from '@cg/core/admin';
+
+export const GET: APIRoute = ({ params }) =>
+  api(async () => json(await getCaptionsForEditing(env.DB, env, String(params['id']))));
 
 export const PUT: APIRoute = ({ request, params }) =>
   api(async () => {

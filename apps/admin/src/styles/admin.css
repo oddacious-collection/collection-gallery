@@ -803,6 +803,33 @@ p.warning {
   padding: 0.5rem;
   overflow-x: auto;
 }
+/* Editing captions in place: the video beside the text (stacked on phones). */
+.captions-edit-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 1rem;
+  margin-top: 0.5rem;
+}
+.captions-edit-video {
+  align-self: start;
+}
+@media (min-width: 48rem) {
+  .captions-edit-video {
+    position: sticky;
+    top: 0.5rem;
+  }
+}
+.captions-edit-video video {
+  display: block;
+  width: 100%;
+  max-height: 60vh;
+  border-radius: 8px;
+  background: #000;
+}
+.captions-edit-text textarea {
+  width: 100%;
+  font-family: ui-monospace, monospace;
+}
 
 /* Instagram import (M2, D-70). */
 .import input[type='number'] {
