@@ -239,6 +239,37 @@ export interface CrawlResult {
   pages: number;
   files: number;
   failures: string[];
+  /** Pages per kind of address (`pageKind`), most first: shapes, never slugs. */
+  kinds: [string, number][];
+}
+
+/** The kinds for a log line: the 15 commonest, then how many more. */
+export function kindsLine(kinds: [string, number][]): string {
+  const shown = kinds.slice(0, 15).map(([k, n]) => `${k} ${n}`);
+  if (kinds.length > 15) shown.push(`${kinds.length - 15} more kinds`);
+  return shown.join(', ') || 'none';
+}
+
+/** Address parts kept as they are when they follow a slug (`/item/x/similar`). */
+const KNOWN_TAILS = new Set(['similar']);
+
+/**
+ * The kind of a page's address, for the crawl's summary: the first path
+ * segment, `*` for the rest (slugs, category paths), a known tail kept, and
+ * the query's parameter names without their values. For example
+ * `/item/ammonite/similar` is the kind "/item/{slug}/similar" (written with
+ * `*` for the slug), and `/?sort=oldest&offset=5` is `/?offset&sort`.
+ */
+export function pageKind(path: string): string {
+  const u = new URL(path, 'http://x');
+  const parts = u.pathname.split('/').filter(Boolean);
+  let kind = '/' + (parts[0] ?? '');
+  if (parts.length > 1) kind += '/*';
+  const tail = parts.at(-1);
+  if (parts.length > 2 && tail && KNOWN_TAILS.has(tail)) kind += '/' + tail;
+  const keys = [...new Set(u.searchParams.keys())].sort();
+  if (keys.length) kind += '?' + keys.join('&');
+  return kind;
 }
 
 /** Shorter markers are checked in page text only (see `found`). */
@@ -296,7 +327,11 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
   /** Files are fetched from the media host, everything else from the site. */
   const urlOf = (path: string) => new URL(path, path.startsWith('/media/') ? mediaBase : base);
   const log = opts.log ?? (() => {});
-  const max = opts.maxRequests ?? 3000;
+  // D-180: 3,000 until Train 5, whose More like this pages and home-page
+  // sort and view switches took production's crawl past it (2,776 pages,
+  // 188 files, 2026-12-10). 12,000 leaves room for about four times that
+  // site; the cap only exists to stop a crawler that loops.
+  const max = opts.maxRequests ?? 12_000;
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
   const limit = Math.max(1, opts.concurrency ?? (local ? 3 : REMOTE_CONCURRENCY));
   const failures: string[] = [];
@@ -304,6 +339,12 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
   const queue: string[] = [];
   let requests = 0;
   let pages = 0;
+  const kinds = new Map<string, number>();
+  const countPage = (path: string) => {
+    pages++;
+    const k = pageKind(path);
+    kinds.set(k, (kinds.get(k) ?? 0) + 1);
+  };
   let files = 0;
   const needles = opts.forbidden;
   const matches = markerMatcher(needles);
@@ -615,7 +656,7 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
       return;
     }
     if (!type.startsWith('text/html')) return;
-    pages++;
+    countPage(path);
     for (const link of linksIn(text)) enqueue(link);
     // Every list this page belongs to gets its feed fragments crawled too.
     const u = new URL(path, base);
@@ -649,7 +690,7 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     scan(show(path), res, text, path);
     if (refused(path, res)) fail(`${show(path)}: limited (${res.status})`);
     if (path.startsWith('/media/')) files++;
-    else pages++;
+    else countPage(path);
   });
   if (requests >= max) fail(`stopped at ${max} requests; raise maxRequests`);
 
@@ -665,5 +706,6 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     const { res } = await get(path);
     if (res.status !== 200) fail(`${show(path)}: answered ${res.status}, expected 200`);
   });
-  return { requests, pages, files, failures };
+  const byCount = [...kinds].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  return { requests, pages, files, failures, kinds: byCount };
 }

@@ -17,7 +17,7 @@
  * Needs: CLOUDFLARE_ACCOUNT_ID, and in CI CLOUDFLARE_API_TOKEN (locally your own
  * `wrangler login` works). Origins come from the committed configs.
  */
-import { crawl, pacingReport, type CrawlOptions } from '../tests/leak/crawl.ts';
+import { crawl, kindsLine, pacingReport, type CrawlOptions } from '../tests/leak/crawl.ts';
 import { ADMIN_ONLY_404 } from '../tests/leak/config.ts';
 import { readProductionFacts, type ProductionFacts } from '../tests/leak/production-facts.ts';
 import { robotsTxt } from '../packages/core/src/public/seo.ts';
@@ -175,6 +175,7 @@ if (result.pages < 5) {
   failures++;
 }
 failures += result.failures.length;
+console.log(`  Pages by kind: ${kindsLine(result.kinds)}`);
 console.log(
   `Production crawl: ${result.requests} requests (${result.pages} pages, ${result.files} files), ` +
     `${facts.forbidden.length} private values, ${ADMIN_ONLY_404.length + facts.must404.length} must-404 addresses, ` +
