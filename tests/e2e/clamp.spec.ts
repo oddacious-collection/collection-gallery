@@ -80,11 +80,21 @@ test.describe('Show more on long descriptions in a feed (D-181)', () => {
   });
 
   test('a short description has no button and is not cut', async ({ page }) => {
+    // Three lines (a sentence and two list items) only where the sentence
+    // fits on one line. At an iPhone's 393 px it just fits with Windows'
+    // and Apple's fonts, but not with Linux's wider fallback font (CI's
+    // mobile-webkit), where it is four lines and Show more is right. So:
+    // checked at a width where it fits in any font, then at 320 px, where it
+    // wraps in any font and the button appears (checked again on resize).
+    await page.setViewportSize({ width: 768, height: 900 });
     await page.goto(FEED);
     const item = article(page, SHORT);
     await expect(item.locator('.prose')).toContainText('Magadan, Russia');
     await expect(item.locator('.more-toggle')).toBeHidden();
     await expect(item.locator('.prose')).not.toHaveClass(/is-clamped/);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expect(item.locator('.more-toggle')).toBeVisible();
+    await expect(item.locator('.prose')).toHaveClass(/is-clamped/);
   });
 
   test('the item page shows its own item in full', async ({ page }) => {
