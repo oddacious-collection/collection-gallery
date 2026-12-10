@@ -129,6 +129,8 @@ const REASONS: Record<string, string> = {
   unknown_message: 'that message was deleted',
   unknown_provenance_event: 'that provenance event was deleted; reload the page',
   limiter_unreachable: "the visitor's limit couldn't be reached; try again in a moment",
+  no_previous_captions: 'there are no previous captions any more; reload the page',
+  captions_missing: "the captions file is missing from storage (it's in the backup; ask for help)",
 };
 
 function describeError(

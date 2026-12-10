@@ -108,6 +108,7 @@ interface MediaRow {
   kind: string;
   original_key: string;
   captions_key: string | null;
+  previous_captions_key: string | null;
   content_hash: string | null;
   media_deleted: string | null;
   slug: string;
@@ -178,7 +179,7 @@ export async function planArchive(
     d1
       .prepare(
         `SELECT m.id, m.item_id, m.position, m.kind, m.original_key, m.captions_key,
-                m.content_hash, m.deleted_at AS media_deleted, i.slug, i.deleted_at AS item_deleted
+                m.previous_captions_key, m.content_hash, m.deleted_at AS media_deleted, i.slug, i.deleted_at AS item_deleted
            FROM media m JOIN items i ON i.id = m.item_id`,
       )
       .all<MediaRow>(),
@@ -221,6 +222,16 @@ export async function planArchive(
         mediaId: m.id,
         trashed,
         base: `${dir}/${label}-captions`,
+      });
+    }
+    if (m.previous_captions_key) {
+      known.set(m.previous_captions_key, {
+        key: m.previous_captions_key,
+        role: 'captions',
+        itemId: m.item_id,
+        mediaId: m.id,
+        trashed,
+        base: `${dir}/${label}-captions-previous`,
       });
     }
   }

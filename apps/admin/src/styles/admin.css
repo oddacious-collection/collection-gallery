@@ -803,6 +803,33 @@ p.warning {
   padding: 0.5rem;
   overflow-x: auto;
 }
+/* Editing captions in place: the video beside the text (stacked on phones). */
+.captions-edit-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 1rem;
+  margin-top: 0.5rem;
+}
+.captions-edit-video {
+  align-self: start;
+}
+@media (min-width: 48rem) {
+  .captions-edit-video {
+    position: sticky;
+    top: 0.5rem;
+  }
+}
+.captions-edit-video video {
+  display: block;
+  width: 100%;
+  max-height: 60vh;
+  border-radius: 8px;
+  background: #000;
+}
+.captions-edit-text textarea {
+  width: 100%;
+  font-family: ui-monospace, monospace;
+}
 
 /* Instagram import (M2, D-70). */
 .import input[type='number'] {
@@ -1157,6 +1184,29 @@ a.button-link:hover {
 .isbn-found li .hint {
   grid-column: 3;
   margin: 0;
+}
+
+/* Book lookup by title (Train 5): the fields, then the candidates to pick from. */
+.book-lookup-h {
+  font-size: 1rem;
+  margin: 1rem 0 0.25rem;
+}
+.book-search-fields input {
+  display: block;
+  width: 100%;
+  max-width: 30rem;
+}
+.book-candidates {
+  padding-left: 1.25rem;
+}
+.book-candidates li {
+  margin-bottom: 0.75rem;
+}
+.book-candidates li p {
+  margin: 0 0 0.25rem;
+}
+.book-candidates [aria-pressed='true'] {
+  font-weight: bold;
 }
 
 /* The photos chosen for a permission grant (ADM-17). */

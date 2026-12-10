@@ -1,0 +1,59 @@
+---
+/**
+ * The full "More like this" list (discovery step 1): up to SIMILAR_MAX
+ * public items like this one, best match first, as a grid or a list
+ * (?view=list). The item page links here only when there are more than its
+ * row shows. Kept out of search results: it's a view of other pages.
+ *
+ * PUB-15: a draft, private, wishlist, trashed or unknown item gets the same
+ * 404 as its other pages.
+ */
+import { env } from 'cloudflare:workers';
+import { SIMILAR_MAX, getPublicItemBySlug, similarItems } from '@cg/core/public';
+import Base from '../../../layouts/Base.astro';
+import CardGrid from '../../../components/CardGrid.astro';
+import CardList from '../../../components/CardList.astro';
+
+const slug = String(Astro.params['slug']);
+const lookup = await getPublicItemBySlug(env.DB, slug);
+if (lookup.kind !== 'item') return new Response(null, { status: 404 });
+const item = lookup.item;
+const list = Astro.url.searchParams.get('view') === 'list';
+const { cards } = await similarItems(env.DB, item.slug, {
+  limit: SIMILAR_MAX,
+  withCategories: list,
+});
+const itemPath = `/item/${encodeURIComponent(item.slug)}`;
+const viewHref = (v: 'grid' | 'list') => `${itemPath}/similar${v === 'list' ? '?view=list' : ''}`;
+---
+
+<Base title={`More like ${item.title}`} description={`More like ${item.title}.`} noindex>
+  <p class="back-link">
+    <a href={itemPath}>← {item.title}</a>
+  </p>
+  <h1>More like this</h1>
+  {cards.length === 0 ? (
+    <p class="muted">Nothing else is quite like this one yet.</p>
+  ) : (
+    <section aria-labelledby="similar-h">
+      <div class="list-head">
+        <h2 id="similar-h" class="list-count">
+          {cards.length} {cards.length === 1 ? 'item' : 'items'} like {item.title}
+        </h2>
+        <nav class="view-switch" aria-label="View">
+          <a href={viewHref('grid')} aria-current={list ? undefined : 'page'}>
+            Grid
+          </a>
+          <a href={viewHref('list')} aria-current={list ? 'page' : undefined}>
+            List
+          </a>
+        </nav>
+      </div>
+      {list ? (
+        <CardList cards={cards} context={{ kind: 'all' }} />
+      ) : (
+        <CardGrid cards={cards} context={{ kind: 'all' }} eagerCount={4} />
+      )}
+    </section>
+  )}
+</Base>

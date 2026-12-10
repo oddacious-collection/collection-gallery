@@ -29,7 +29,11 @@ async function storageKeys(db: Db, itemIds: string[]) {
   if (itemIds.length === 0) return { publicKeys: [], privateKeys: [] };
   const [mediaRows, variantRows, docRows] = await db.batch([
     db
-      .select({ originalKey: media.originalKey, captionsKey: media.captionsKey })
+      .select({
+        originalKey: media.originalKey,
+        captionsKey: media.captionsKey,
+        previousCaptionsKey: media.previousCaptionsKey,
+      })
       .from(media)
       .where(inArray(media.itemId, itemIds)),
     db
@@ -44,7 +48,11 @@ async function storageKeys(db: Db, itemIds: string[]) {
   return {
     publicKeys: [...variantRows.map((v) => v.key), ...pending.publicKeys],
     privateKeys: [
-      ...mediaRows.flatMap((m) => [m.originalKey, ...(m.captionsKey ? [m.captionsKey] : [])]),
+      ...mediaRows.flatMap((m) =>
+        [m.originalKey, m.captionsKey, m.previousCaptionsKey].filter(
+          (k): k is string => k !== null,
+        ),
+      ),
       ...docRows.map((d) => d.key),
       ...pending.privateKeys,
     ],

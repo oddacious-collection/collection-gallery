@@ -233,6 +233,7 @@ describe('production facts: a small collection', () => {
     for (const p of [
       '/item/campo-del-cielo',
       '/item/campo-del-cielo/photo/1',
+      '/item/campo-del-cielo/similar',
       '/embed/item/campo-del-cielo',
       '/item/moon-rock-old',
       '/item/a-pallasite',
@@ -454,5 +455,30 @@ describe('private words are marked as words', () => {
       'master key #1': false,
       'internal ID #1': false,
     });
+  });
+});
+
+describe('a private column from a newer migration (Train 5, #113)', () => {
+  const column = async () =>
+    (
+      await env.DB.prepare(
+        "SELECT count(*) AS n FROM pragma_table_info('media') WHERE name = 'previous_captions_key'",
+      ).first<{ n: number }>()
+    )?.n ?? 0;
+
+  it('is skipped while the column does not exist, and checked once it does', async () => {
+    const video = await media(await item('previous-captions-test', 'Previous captions test'));
+    if ((await column()) === 0) {
+      // Not migrated yet: nothing to read, and the run must not fail.
+      await expect(readProductionFacts(select)).resolves.toBeDefined();
+      await env.DB.exec('ALTER TABLE media ADD COLUMN previous_captions_key TEXT');
+    }
+    const key = randomKey();
+    await env.DB.prepare('UPDATE media SET previous_captions_key = ? WHERE original_key = ?')
+      .bind(key, video.original)
+      .run();
+    const facts = await readProductionFacts(select);
+    expect(facts.must404.map((m) => m.path)).toContain(`/media/${key}`);
+    expect(facts.forbidden.map((f) => f.value)).toContain(key);
   });
 });

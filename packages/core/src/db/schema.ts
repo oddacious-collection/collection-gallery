@@ -183,6 +183,8 @@ export const media = sqliteTable(
     posterTimeS: real('poster_time_s'),
     hasAudio: integer('has_audio', { mode: 'boolean' }).notNull().default(false),
     captionsKey: text('captions_key'), // media-private (MED-12, M4)
+    // The captions file this one replaced or removed, kept to download or restore (INV-2, Train 5).
+    previousCaptionsKey: text('previous_captions_key'), // media-private
     altText: text('alt_text').notNull().default(''), // PUBLIC
     /** SHA-256 of the master, for import de-duplication (IMP-03). ADMIN. */
     contentHash: text('content_hash'),

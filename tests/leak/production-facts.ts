@@ -85,13 +85,30 @@ const cols = (...names: string[]) => `json_each(json_array(${names.join(', ')}))
  * Wrangler call (`--file` returns no rows remotely), so each is a single
  * SELECT without a semicolon.
  */
-export const FACT_QUERIES: ReadonlyArray<{ kind: string; check: Check; sql: string }> = [
+export const FACT_QUERIES: ReadonlyArray<{
+  kind: string;
+  check: Check;
+  sql: string;
+  /**
+   * Run only once this column exists (a migration that may not have reached
+   * the database yet). Without the column there is nothing to leak.
+   */
+  needsColumn?: { table: string; column: string };
+}> = [
   // Private storage keys (as the staging and local suites read them).
   { kind: 'master', check: 'key', sql: 'SELECT original_key AS v FROM media' },
   {
     kind: 'captions',
     check: 'key',
     sql: 'SELECT captions_key AS v FROM media WHERE captions_key IS NOT NULL',
+  },
+  {
+    // Train 5 lane I (#113, migration 0025): the captions file a video had
+    // before its last edit, kept private for recovery.
+    kind: 'previous captions',
+    check: 'key',
+    sql: 'SELECT previous_captions_key AS v FROM media WHERE previous_captions_key IS NOT NULL',
+    needsColumn: { table: 'media', column: 'previous_captions_key' },
   },
   {
     kind: 'hidden photo',
@@ -320,7 +337,7 @@ export function publicCorpus(texts: readonly string[]): string {
 
 /** Paths every production run checks for a hidden item (as the sentinel suite does). */
 function hiddenItemPaths(slug: string): string[] {
-  return [`/item/${slug}`, `/item/${slug}/photo/1`, `/embed/item/${slug}`];
+  return [`/item/${slug}`, `/item/${slug}/photo/1`, `/item/${slug}/similar`, `/embed/item/${slug}`];
 }
 /** A slug as it appears in a link, a sitemap entry or JSON: never inside a longer slug. */
 function slugNeedles(slug: string): string[] {
@@ -443,6 +460,23 @@ export function deriveFacts(input: DeriveInput): ProductionFacts {
   };
 }
 
+/** Does the database have this column yet? Names are fixed in FACT_QUERIES, never input. */
+async function hasColumn(
+  run: SelectRows,
+  { table, column }: { table: string; column: string },
+): Promise<boolean> {
+  if (!/^[a-z_]+$/.test(table) || !/^[a-z_]+$/.test(column)) {
+    throw new Error('production facts: bad column guard');
+  }
+  const [row] = await run(
+    `SELECT count(*) AS n FROM pragma_table_info('${table}') WHERE name = '${column}'`,
+  );
+  if (!row || typeof row['n'] !== 'number') {
+    throw new Error('production facts: the column check returned no row; the query path is broken');
+  }
+  return row['n'] > 0;
+}
+
 /** Reads production's private facts (read-only) and derives the crawl's checks. */
 export async function readProductionFacts(
   select: SelectRows,
@@ -465,6 +499,7 @@ export async function readProductionFacts(
   };
   const rows: DeriveInput['rows'] = [];
   for (const q of FACT_QUERIES) {
+    if (q.needsColumn && !(await hasColumn(run, q.needsColumn))) continue;
     for (const r of await run(q.sql)) rows.push({ kind: q.kind, v: r['v'] });
   }
   const publicTexts: string[] = [];
