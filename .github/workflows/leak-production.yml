@@ -14,6 +14,13 @@ name: Production leak crawl
 
 on:
   workflow_dispatch:
+    inputs:
+      full:
+        # D-192: by default hidden addresses and private files are sampled
+        # (every kind each run, then random ones); this checks every one.
+        description: 'Check every hidden address and private file (slower; default is a sample)'
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -64,7 +71,9 @@ jobs:
       # Logs print labels and counts, never values (D-128 (6)). A failure
       # means a leak may be live: follow docs/runbooks/production-leak-crawl.md.
       - name: Privacy-leak crawl of production
-        run: npm run leak:production
+        run: |
+          if [ "${FULL}" = 'true' ]; then npm run leak:production -- --full; else npm run leak:production; fi
         env:
+          FULL: ${{ inputs.full }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

@@ -10,12 +10,23 @@
  *
  * Besides the sentinels it checks staging's real private storage keys and
  * internal IDs (read from D1); reports print labels only, never values.
+ * Those real private files are sampled (D-192, tests/leak/sample.ts): every
+ * kind present, then a random fill; `--full` checks all, `--seed N` repeats
+ * a run's sample. Every planted (sentinel) check runs every time.
  *
  * Needs: STAGING_PUBLIC_URL, CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET
  * (public-site service token, D-24), CLOUDFLARE_API_TOKEN and
  * CLOUDFLARE_ACCOUNT_ID (D1 access for the SQL steps).
  */
 import { applySql, privateFacts, runPhase, selfCheck } from '../tests/leak/run.ts';
+import {
+  SAMPLE_PLAN,
+  sampleArgs,
+  sampleLine,
+  sampleMust404,
+  seededRandom,
+  type Must404,
+} from '../tests/leak/sample.ts';
 
 function env(name: string): string {
   const v = process.env[name];
@@ -37,16 +48,33 @@ if (process.env['CI']) env('CLOUDFLARE_API_TOKEN');
 env('CLOUDFLARE_ACCOUNT_ID');
 const staging = { kind: 'staging' } as const;
 
+let sampling: ReturnType<typeof sampleArgs>;
+try {
+  sampling = sampleArgs(process.argv);
+} catch (err) {
+  console.error(err instanceof Error ? err.message : 'bad arguments');
+  process.exit(2);
+}
+const sample = (must404: Must404[]): Must404[] => {
+  if (sampling.full) return must404;
+  const { chosen, report } = sampleMust404(must404, SAMPLE_PLAN, seededRandom(sampling.seed));
+  console.log(`  Real private files: ${sampleLine(report)} (sample seed ${sampling.seed}).`);
+  return chosen;
+};
+
 let failures = 0;
 try {
   applySql(staging, 'sentinels.sql');
   applySql(staging, 'toggle-a.sql');
   if (!(await selfCheck(base, headers))) failures++;
   const factsA = privateFacts(staging);
-  failures += (await runPhase('a', base, factsA, headers)).failures.length;
+  failures += (await runPhase('a', base, factsA, headers, new Set(), undefined, sample)).failures
+    .length;
   applySql(staging, 'toggle-b.sql');
   const checkedA = new Set(factsA.must404.map((m) => m.path));
-  failures += (await runPhase('b', base, privateFacts(staging), headers, checkedA)).failures.length;
+  failures += (
+    await runPhase('b', base, privateFacts(staging), headers, checkedA, undefined, sample)
+  ).failures.length;
 } finally {
   applySql(staging, 'toggle-rest.sql'); // both private between runs
 }

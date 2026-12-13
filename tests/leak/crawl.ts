@@ -19,6 +19,19 @@
  * time limit and the retry cover the whole response, body included (the
  * retry fetches and checks the page again in full, logs that it did, and a
  * page that times out twice still fails).
+ *
+ * Robustness (D-192, after 2026-12-11's 358 false alarms): a server error
+ * (5xx), a timeout or a dropped connection means "couldn't check", not
+ * "leak". The request is tried again after a growing pause (with a little
+ * randomness, and longer if the site says Retry-After), and the whole crawl
+ * slows down: requests in flight are halved, then creep back up while the
+ * site answers well. Only if the site keeps erroring is it reported, as
+ * "could not be checked", counted apart from possible leaks. A must-404
+ * address that answers 200 or a redirect is never tried again: that answer
+ * is the leak signal. A 404 whose page differs from the reference is
+ * compared with an unknown address on the same route fetched at that moment
+ * (PUB-15 is "hidden looks like unknown", not "like the page saved at the
+ * start"), and fails only if it keeps differing.
  */
 
 import {
@@ -231,6 +244,17 @@ export interface CrawlOptions {
    * 3 for a local Worker, `REMOTE_CONCURRENCY` for staging and production.
    */
   concurrency?: number;
+  /**
+   * Must-404 checks in flight at once (default 3, at most `concurrency`).
+   * A hidden item's 404 starts several database queries (D-192: the
+   * 2026-12-11 errors all came from this phase at 6).
+   */
+  must404Concurrency?: number;
+  /**
+   * Pauses before each new try after a server error or timeout (D-192);
+   * as many tries again as entries. Tests pass zeros.
+   */
+  retryDelaysMs?: readonly number[];
   log?: (line: string) => void;
 }
 
@@ -238,9 +262,81 @@ export interface CrawlResult {
   requests: number;
   pages: number;
   files: number;
+  /** Every failure: possible leaks and checks that could not be done. */
   failures: string[];
+  /** How many of `failures` are "could not be checked" (the site kept erroring), not possible leaks. */
+  unchecked: number;
+  /** Server errors and timeouts seen, and how many requests got a proper answer on a later try. */
+  serverErrors: number;
+  recovered: number;
   /** Pages per kind of address (`pageKind`), most first: shapes, never slugs. */
   kinds: [string, number][];
+}
+
+/** The site's health during a crawl, for the log (D-192). */
+export function healthLine(
+  r: Pick<CrawlResult, 'serverErrors' | 'recovered' | 'unchecked'>,
+): string {
+  if (r.serverErrors === 0) return 'the site answered every request without a server error';
+  return (
+    `the site had ${r.serverErrors} server error(s) or timeout(s); ${r.recovered} request(s) ` +
+    `got a proper answer on a later try` +
+    (r.unchecked ? `, ${r.unchecked} could not be checked` : '')
+  );
+}
+
+/**
+ * Pauses before trying a request again (D-192): about 2, 5 and 10 seconds,
+ * each stretched or shrunk by up to a quarter at random so retries don't
+ * arrive together. About 17 s in all before "could not be checked".
+ */
+export const RETRY_DELAYS_MS: readonly number[] = [2_000, 5_000, 10_000];
+
+/** A Retry-After header in seconds, honoured up to this long. */
+const MAX_RETRY_AFTER_MS = 30_000;
+
+/** Answers that mean "couldn't check": the site failed, not the privacy rules. */
+export function isServerError(status: number): boolean {
+  return status >= 500;
+}
+
+/**
+ * An address nothing can exist at, on the same route as `path` (D-192):
+ * the control a differing 404 is compared with at that moment. The same
+ * route matters because PUB-15 asks that hidden look like unknown there.
+ */
+export function controlPathFor(path: string, tag: string): string {
+  const u = new URL(path, 'http://x');
+  const name = `leak-suite-unknown-${tag}`;
+  const route = /^(\/(?:embed\/)?(?:item|category)\/)[^/]+(.*)$/.exec(u.pathname);
+  if (route) return `${route[1]}${name}${route[2]}${u.search}`;
+  if (u.pathname === '/slideshow' && u.searchParams.has('in')) {
+    u.searchParams.set('in', name);
+    return u.pathname + u.search;
+  }
+  return `/${name}`;
+}
+
+/**
+ * Tag lists shown another way (D-192): the home list filtered by a tag in
+ * the List or Masonry view, in another sort order, or with the default
+ * Feed view named. They show the same public items as the tag's own list
+ * (Feed) and its Grid, through the same two list queries with only the
+ * order or the markup changed, so they are crawled for the first tag only.
+ * Returns the shape that stands for all tags, or null for a list that is
+ * always crawled.
+ */
+export function tagVariantShape(url: URL): string | null {
+  if (url.pathname !== '/' || !url.searchParams.has('tag')) return null;
+  const view = url.searchParams.get('view');
+  const variant =
+    url.searchParams.has('sort') || view === 'list' || view === 'masonry' || view === 'feed';
+  if (!variant) return null;
+  const rest = [...url.searchParams]
+    .filter(([k]) => k !== 'tag' && k !== 'page')
+    .map(([k, v]) => `${k}=${v}`)
+    .sort();
+  return rest.join('&');
 }
 
 /** The kinds for a log line: the 15 commonest, then how many more. */
@@ -334,7 +430,57 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
   const max = opts.maxRequests ?? 12_000;
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
   const limit = Math.max(1, opts.concurrency ?? (local ? 3 : REMOTE_CONCURRENCY));
+  const delays = opts.retryDelaysMs ?? RETRY_DELAYS_MS;
   const failures: string[] = [];
+  let unchecked = 0;
+  let serverErrors = 0;
+  let recovered = 0;
+
+  /**
+   * Requests in flight (D-192): at most `limitNow`, which halves at each
+   * server error or timeout and grows back by one per 20 good answers, up
+   * to `limit`. After an error every request also waits out the pause.
+   */
+  let limitNow = limit;
+  let inFlight = 0;
+  let goodStreak = 0;
+  let pausedUntil = 0;
+  const waiting: Array<() => void> = [];
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
+  const acquire = async () => {
+    for (;;) {
+      const pause = pausedUntil - Date.now();
+      if (pause > 0) await sleep(pause);
+      else if (inFlight < limitNow) {
+        inFlight++;
+        return;
+      } else await new Promise<void>((r) => waiting.push(r));
+    }
+  };
+  const release = () => {
+    inFlight--;
+    waiting.shift()?.();
+  };
+  const answeredWell = () => {
+    if (++goodStreak >= 20 && limitNow < limit) {
+      limitNow++;
+      goodStreak = 0;
+      waiting.shift()?.();
+    }
+  };
+  /** A pause of about `ms` (±25 %), longer if the site asked for one. */
+  const jittered = (ms: number) => ms * (0.75 + Math.random() * 0.5);
+  const slowDown = (ms: number, res: Response | null) => {
+    serverErrors++;
+    goodStreak = 0;
+    limitNow = Math.max(1, Math.floor(limitNow / 2));
+    const asked = Number(res?.headers.get('retry-after'));
+    const wait = Math.max(
+      jittered(ms),
+      Number.isFinite(asked) && asked > 0 ? Math.min(asked * 1000, MAX_RETRY_AFTER_MS) : 0,
+    );
+    pausedUntil = Math.max(pausedUntil, Date.now() + wait);
+  };
   const seen = new Set<string>();
   const queue: string[] = [];
   let requests = 0;
@@ -352,6 +498,12 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
   const fail = (msg: string) => {
     failures.push(msg);
     log(`FAIL ${msg}`);
+  };
+  /** A check the site's errors kept us from doing: a failure (fail closed), counted apart. */
+  const couldNotCheck = (msg: string) => {
+    unchecked++;
+    failures.push(msg);
+    log(`FAIL (unchecked) ${msg}`);
   };
 
   /**
@@ -422,25 +574,58 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
       res.status === 200 &&
       /\bno-store\b/.test(res.headers.get('cache-control') ?? ''));
 
-  /** One page, taking its turn first if it's a search or a shuffle. */
-  const get = async (path: string) => {
+  /**
+   * What a request ended with. `serverError`: the site kept failing (5xx,
+   * timeout or dropped connection on every try), so nothing was checked;
+   * `why` says how, safe to print ("answered 503", "TimeoutError").
+   */
+  interface Got {
+    res: Response;
+    type: string;
+    text: string;
+    tries: number;
+    serverError: boolean;
+    why: string;
+  }
+
+  /**
+   * One page, taking its turn first if it's a search or a shuffle. Paced
+   * requests take a new turn for each try (D-105: every try counts against
+   * the visitor's limit, so a try out of turn could get the crawler refused).
+   */
+  const get = async (path: string): Promise<Got> => {
     const action = limitedAction(path);
-    const endTurn = action ? await pace(action) : () => {};
-    const sentAt = Date.now();
-    try {
-      const got = await fetchScanned(path);
-      const key = action === 'search' ? searchKeyOf(path, base) : null;
-      if (key !== null && got.res.status === 200 && !refused(path, got.res)) {
-        noteSearchRun(searchRuns, key, sentAt);
+    if (!action) return fetchScanned(path, true);
+    for (let attempt = 0; ; attempt++) {
+      const endTurn = await pace(action);
+      const sentAt = Date.now();
+      let got: Got;
+      try {
+        got = await fetchScanned(path, false);
+      } finally {
+        endTurn();
       }
-      return got;
-    } finally {
-      endTurn();
+      if (!got.serverError) {
+        if (attempt > 0) recovered++;
+        const key = action === 'search' ? searchKeyOf(path, base) : null;
+        if (key !== null && got.res.status === 200 && !refused(path, got.res)) {
+          noteSearchRun(searchRuns, key, sentAt);
+        }
+        return { ...got, tries: attempt + 1 };
+      }
+      if (attempt >= delays.length || requests >= max) return { ...got, tries: attempt + 1 };
+      log(`retrying ${show(path, 80)} (${got.why})`);
     }
   };
 
-  const fetchScanned = async (path: string) => {
-    requests++;
+  /**
+   * Fetches and decodes one address. A server error, a timeout (before or
+   * during the body) or a dropped connection slows the crawl down and, with
+   * `retry`, is tried again after a pause (D-192), up to `delays.length`
+   * more times. Never retried: a refusal (429; tries made while blocked
+   * count and would only lengthen the block, D-105) or any other answer.
+   */
+  const fetchScanned = async (path: string, retry: boolean): Promise<Got> => {
     /** One whole response, headers and body, within the time limit. */
     const attempt = async (): Promise<{ res: Response; buf: Uint8Array }> => {
       const res = await fetch(urlOf(path), {
@@ -450,27 +635,49 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
       });
       return { res, buf: new Uint8Array(await res.arrayBuffer()) };
     };
-    const once = async (): Promise<{ res: Response; buf: Uint8Array }> => {
+    let got: { res: Response; buf: Uint8Array } | null;
+    let why = '';
+    let tries = 0;
+    for (;;) {
+      requests++;
+      tries++;
+      await acquire();
       try {
-        return await attempt();
+        got = await attempt();
       } catch (err) {
-        // A timeout (before or during the body) or a dropped connection:
-        // one retry, then the error stands.
-        log(`retrying ${show(path, 80)} (${err instanceof Error ? err.name : 'error'})`);
-        requests++;
-        return attempt();
+        got = null;
+        why = err instanceof Error ? err.name : 'error';
+      } finally {
+        release();
       }
-    };
-    // No retry on a refusal (429): tries made while blocked count and would
-    // only lengthen the block (D-105). The crawler paces itself so it is
-    // never refused; a refusal is reported below.
-    const { res, buf } = await once();
+      if (got !== null && !isServerError(got.res.status)) {
+        answeredWell();
+        if (tries > 1) recovered++;
+        break;
+      }
+      if (got !== null) why = `answered ${got.res.status}`;
+      slowDown(delays[Math.min(tries, delays.length) - 1] ?? 0, got?.res ?? null);
+      if (!retry || tries > delays.length || requests >= max) break;
+      log(`retrying ${show(path, 80)} (${why})`);
+    }
+    if (got === null) {
+      // No answer at all: an empty stand-in, marked so no check passes on it.
+      return {
+        res: new Response(null, { status: 599 }),
+        type: '',
+        text: '',
+        tries,
+        serverError: true,
+        why,
+      };
+    }
+    const { res, buf } = got;
     const type = res.headers.get('content-type') ?? '';
     // latin1 keeps every byte, so markers hidden in binary files are found too.
     const text = TEXT_TYPES.test(type)
       ? new TextDecoder().decode(buf)
       : new TextDecoder('latin1').decode(buf);
-    return { res, type, text };
+    return { res, type, text, tries, serverError: isServerError(res.status), why };
   };
 
   /**
@@ -530,6 +737,7 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     }
   };
 
+  const tagShapes = new Set<string>();
   const enqueue = (raw: string) => {
     let url: URL;
     try {
@@ -548,6 +756,18 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     // checked for markup; their other pages would only repeat Grid's.
     const view = url.searchParams.get('view');
     if ((view === 'list' || view === 'masonry') && url.searchParams.has('page')) return;
+    // A tag list shown another way (D-192): crawled for the first tag only.
+    // Any later tag's own list is crawled instead, so no tag goes unseen
+    // even if it is only linked this way.
+    const shape = tagVariantShape(url);
+    if (shape !== null) {
+      if (tagShapes.has(shape)) {
+        for (const p of ['view', 'sort', 'page']) url.searchParams.delete(p);
+        enqueue(url.pathname + url.search);
+        return;
+      }
+      tagShapes.add(shape);
+    }
     url.hash = '';
     const key = url.pathname + url.search;
     if (seen.has(key)) return;
@@ -561,7 +781,13 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
 
   // The reference "not found" every hidden thing must match exactly.
   const reference = await get('/leak-suite-unknown-page');
-  if (reference.res.status !== 404) fail(`unknown page answered ${reference.res.status}, not 404`);
+  if (reference.serverError) {
+    couldNotCheck(
+      `the unknown page could not be fetched (${reference.why}, ${reference.tries} tries)`,
+    );
+  } else if (reference.res.status !== 404) {
+    fail(`unknown page answered ${reference.res.status}, not 404`);
+  }
 
   for (const p of [
     '/',
@@ -634,11 +860,20 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     });
   };
 
+  /** A page or file the site kept failing on (D-192): its content went unchecked. */
+  const erroredPage = (path: string, got: Got, rest = '') =>
+    couldNotCheck(`${show(path)}: could not be checked (${got.why}, ${got.tries} tries)${rest}`);
+
   const feedContexts = new Set<string>(['']);
   await drain(async (path) => {
-    const { res, type, text } = await get(path);
+    const got = await get(path);
+    const { res, type, text } = got;
     const where = show(path);
     scan(where, res, text, path);
+    if (got.serverError) {
+      erroredPage(path, got);
+      return;
+    }
     if (path.startsWith('/media/')) {
       files++;
       return;
@@ -677,8 +912,13 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
   await pool(lists, limit, async ({ ctx, sub }) => {
     for (let offset = 0; offset < 500 && requests < max; offset += 5) {
       const path = `/feed?${ctx}${sub}${ctx ? '&' : ''}offset=${offset}&limit=5`;
-      const { res, text } = await get(path);
+      const got = await get(path);
+      const { res, text } = got;
       scan(show(path), res, text, path);
+      if (got.serverError) {
+        erroredPage(path, got, '; the rest of this list is unchecked');
+        break;
+      }
       if (refused(path, res)) {
         fail(`${show(path)}: limited (${res.status}); the rest of this list is unchecked`);
         break;
@@ -689,26 +929,75 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
   });
   // Links found in feed fragments (more items, photos).
   await drain(async (path) => {
-    const { res, text } = await get(path);
+    const got = await get(path);
+    const { res, text } = got;
     scan(show(path), res, text, path);
-    if (refused(path, res)) fail(`${show(path)}: limited (${res.status})`);
+    if (got.serverError) erroredPage(path, got);
+    else if (refused(path, res)) fail(`${show(path)}: limited (${res.status})`);
     if (path.startsWith('/media/')) files++;
     else countPage(path);
   });
   if (requests >= max) fail(`stopped at ${max} requests; raise maxRequests`);
 
-  await pool(opts.must404, limit, async (m) => {
-    const { res, text } = await get(m.path);
-    scan(m.label, res, text);
-    if (res.status !== 404) fail(`${m.label}: answered ${res.status}, expected 404`);
-    else if (!m.path.startsWith('/media/') && text !== reference.text) {
-      fail(`${m.label}: 404 body differs from an unknown page`);
+  /**
+   * Must-404 (PUB-15, D-192). A 404 identical to the reference passes. Any
+   * other answer than 404 fails at once, never tried again: it is what a
+   * leak looks like. A 404 with another page is compared with an unknown
+   * address on the same route, fetched right then; it passes when the two
+   * match, and otherwise is tried again after a pause (the not-found page
+   * itself can fail to render while the site is overloaded). Only if it
+   * keeps differing does it fail. A server error that persists is
+   * "could not be checked".
+   */
+  let controls = 0;
+  const runTag = Date.now().toString(36);
+  await pool(opts.must404, Math.min(limit, opts.must404Concurrency ?? 3), async (m) => {
+    let got = await get(m.path);
+    scan(m.label, got.res, got.text);
+    const settled = () => {
+      if (got.serverError) return false;
+      if (got.res.status !== 404) {
+        fail(`${m.label}: answered ${got.res.status}, expected 404`);
+        return true;
+      }
+      return m.path.startsWith('/media/') || got.text === reference.text;
+    };
+    if (settled()) return;
+    let tries = got.tries;
+    // get() already tried a server error again; a persistent one ends here.
+    for (let round = 0; !got.serverError; round++) {
+      const control = await get(controlPathFor(m.path, `${runTag}-${++controls}`));
+      if (!control.serverError && control.res.status === 404 && control.text === got.text) return;
+      if (round >= delays.length || requests >= max) break;
+      await sleep(jittered(delays[round] ?? 0));
+      got = await get(m.path);
+      tries += got.tries;
+      scan(m.label, got.res, got.text);
+      if (settled()) return;
+    }
+    if (got.serverError) {
+      couldNotCheck(`${m.label}: could not be checked (${got.why}, ${tries} tries)`);
+    } else {
+      fail(
+        `${m.label}: 404 body differs from an unknown address on the same route (${tries} tries)`,
+      );
     }
   });
   await pool(opts.must200, limit, async (path) => {
-    const { res } = await get(path);
-    if (res.status !== 200) fail(`${show(path)}: answered ${res.status}, expected 200`);
+    const got = await get(path);
+    if (got.serverError) erroredPage(path, got);
+    else if (got.res.status !== 200)
+      fail(`${show(path)}: answered ${got.res.status}, expected 200`);
   });
   const byCount = [...kinds].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  return { requests, pages, files, failures, kinds: byCount };
+  return {
+    requests,
+    pages,
+    files,
+    failures,
+    unchecked,
+    serverErrors,
+    recovered,
+    kinds: byCount,
+  };
 }

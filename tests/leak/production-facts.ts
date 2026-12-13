@@ -34,6 +34,7 @@
  * Reports name facts by label only ("hidden item title #3"), never by value.
  */
 import type { Forbidden } from './crawl.ts';
+import type { Must404 } from './sample.ts';
 
 /** Runs one read-only SELECT and returns its rows. */
 export type SelectRows = (sql: string) => Promise<Array<Record<string, unknown>>>;
@@ -60,6 +61,12 @@ type Check =
 /** The single definition of "publicly visible" (public/items.ts `publiclyVisible`). */
 const PUBLIC_ITEM = "(i.status = 'public' AND i.kind = 'owned' AND i.deleted_at IS NULL)";
 const HIDDEN_ITEM = `NOT ${PUBLIC_ITEM}`;
+/**
+ * Why an item is hidden, as a sample group (D-192): status and kind, and
+ * whether it is in the trash. Fixed words (enums), never private text.
+ */
+const WHY_HIDDEN =
+  "i.status || '/' || i.kind || CASE WHEN i.deleted_at IS NULL THEN '' ELSE '/trashed' END";
 /** Public/index.ts PUBLIC_SETTING_KEYS (the unit test keeps the two in step). */
 export const PUBLIC_SETTING_KEYS_SQL = [
   'site_name',
@@ -113,7 +120,9 @@ export const FACT_QUERIES: ReadonlyArray<{
   {
     kind: 'hidden photo',
     check: 'key',
-    sql: `SELECT v.key AS v FROM media_variants v JOIN media m ON m.id = v.media_id
+    sql: `SELECT v.key AS v,
+      CASE WHEN m.deleted_at IS NOT NULL THEN 'removed photo, ' ELSE '' END || ${WHY_HIDDEN} AS g
+      FROM media_variants v JOIN media m ON m.id = v.media_id
       JOIN items i ON i.id = m.item_id WHERE m.deleted_at IS NOT NULL OR ${HIDDEN_ITEM}`,
   },
   {
@@ -157,12 +166,12 @@ export const FACT_QUERIES: ReadonlyArray<{
   {
     kind: 'hidden item',
     check: 'item slug',
-    sql: `SELECT slug AS v FROM items i WHERE ${HIDDEN_ITEM}`,
+    sql: `SELECT slug AS v, ${WHY_HIDDEN} AS g FROM items i WHERE ${HIDDEN_ITEM}`,
   },
   {
     kind: 'old slug of a hidden item',
     check: 'old slug',
-    sql: `SELECT r.old_slug AS v FROM slug_redirects r JOIN items i ON i.id = r.item_id WHERE ${HIDDEN_ITEM}`,
+    sql: `SELECT r.old_slug AS v, ${WHY_HIDDEN} AS g FROM slug_redirects r JOIN items i ON i.id = r.item_id WHERE ${HIDDEN_ITEM}`,
   },
   {
     kind: 'hidden item title',
@@ -335,6 +344,13 @@ export function publicCorpus(texts: readonly string[]): string {
   return `${raw}\n${plain}`;
 }
 
+/**
+ * Private files kept in the private bucket (originals, captions, documents),
+ * which the public Worker has no binding to (D-192: spot checks only).
+ * Hidden items' photos and inbox photos' public sizes are in the public one.
+ */
+const PRIVATE_BUCKET_KINDS = new Set(['master', 'captions', 'previous captions', 'document']);
+
 /** Paths every production run checks for a hidden item (as the sentinel suite does). */
 function hiddenItemPaths(slug: string): string[] {
   return [`/item/${slug}`, `/item/${slug}/photo/1`, `/item/${slug}/similar`, `/embed/item/${slug}`];
@@ -346,7 +362,8 @@ function slugNeedles(slug: string): string[] {
 
 export interface ProductionFacts {
   forbidden: Forbidden[];
-  must404: Array<{ label: string; path: string }>;
+  /** Every hidden address and private file, with their sample pools (D-192, `sample.ts`). */
+  must404: Must404[];
   /** Hidden titles to search for (a random few each run); the crawler redacts them from reports. */
   searches: Array<{ label: string; q: string }>;
   /** Per kind: values read, needles checked, segments skipped because they are public text. */
@@ -355,7 +372,8 @@ export interface ProductionFacts {
 }
 
 export interface DeriveInput {
-  rows: Array<{ kind: string; v: unknown }>;
+  /** `g`: why the thing is hidden, for sampling (D-192). */
+  rows: Array<{ kind: string; v: unknown; g?: unknown }>;
   publicTexts: readonly string[];
   totals: ProductionFacts['totals'];
   /** How many hidden titles to search for (default 8). */
@@ -396,10 +414,16 @@ export function deriveFacts(input: DeriveInput): ProductionFacts {
       c.checked++;
     };
     const v = row.v;
+    const group = typeof row.g === 'string' ? row.g : '';
     switch (check) {
       case 'key':
         add(v);
-        must404.push({ label, path: `/media/${v}` });
+        must404.push({
+          label,
+          path: `/media/${v}`,
+          pool: PRIVATE_BUCKET_KINDS.has(row.kind) ? 'private-bucket file' : 'public-bucket file',
+          group: PRIVATE_BUCKET_KINDS.has(row.kind) ? row.kind : `${row.kind}: ${group}`,
+        });
         break;
       case 'opaque':
         add(v);
@@ -412,7 +436,15 @@ export function deriveFacts(input: DeriveInput): ProductionFacts {
         // Bounded forms never match inside a longer (public) slug.
         for (const n of slugNeedles(v)) add(n);
         for (const path of check === 'item slug' ? hiddenItemPaths(v) : [`/item/${v}`]) {
-          must404.push({ label: `${label} (${path.replace(v, '…')})`, path });
+          must404.push({
+            label: `${label} (${path.replace(v, '…')})`,
+            path,
+            pool: check === 'item slug' ? 'hidden item' : 'old slug',
+            unit: label,
+            group,
+            // An address with characters a slug normally hasn't is always checked.
+            always: !/^[a-z0-9-]+$/.test(v),
+          });
         }
         break;
       case 'category slug':
@@ -480,7 +512,10 @@ async function hasColumn(
 /** Reads production's private facts (read-only) and derives the crawl's checks. */
 export async function readProductionFacts(
   select: SelectRows,
-  opts: Pick<DeriveInput, 'searchCount' | 'random'> = {},
+  opts: Pick<DeriveInput, 'searchCount' | 'random'> & {
+    /** Queries in flight at once (default 4). */
+    parallel?: number;
+  } = {},
 ): Promise<ProductionFacts> {
   const run = (sql: string) => {
     assertReadOnly(sql);
@@ -497,14 +532,46 @@ export async function readProductionFacts(
     media: Number(count['media']),
     categories: Number(count['categories']),
   };
-  const rows: DeriveInput['rows'] = [];
-  for (const q of FACT_QUERIES) {
-    if (q.needsColumn && !(await hasColumn(run, q.needsColumn))) continue;
-    for (const r of await run(q.sql)) rows.push({ kind: q.kind, v: r['v'] });
-  }
-  const publicTexts: string[] = [];
-  for (const sql of PUBLIC_TEXT_QUERIES) {
-    for (const r of await run(sql)) if (typeof r['v'] === 'string') publicTexts.push(r['v']);
-  }
-  return deriveFacts({ rows, publicTexts, totals, ...opts });
+  // A few queries at a time (D-192): each remote one is a Wrangler call of
+  // about a second, so one after another the ~50 took about 55 s. Results
+  // are put back in the queries' order, which the labels' numbers follow.
+  const parallel = Math.max(1, opts.parallel ?? 4);
+  const factRows = await inOrder(
+    FACT_QUERIES.map((q) => async () => {
+      if (q.needsColumn && !(await hasColumn(run, q.needsColumn))) return [];
+      return (await run(q.sql)).map((r) => ({ kind: q.kind, v: r['v'], g: r['g'] }));
+    }),
+    parallel,
+  );
+  const textRows = await inOrder(
+    PUBLIC_TEXT_QUERIES.map((sql) => () => run(sql)),
+    parallel,
+  );
+  const publicTexts = textRows
+    .flat()
+    .map((r) => r['v'])
+    .filter((v): v is string => typeof v === 'string');
+  const { searchCount, random } = opts;
+  return deriveFacts({
+    rows: factRows.flat(),
+    publicTexts,
+    totals,
+    ...(searchCount === undefined ? {} : { searchCount }),
+    ...(random === undefined ? {} : { random }),
+  });
+}
+
+/** Runs `jobs` at most `limit` at a time; the results in the jobs' order. */
+async function inOrder<T>(jobs: ReadonlyArray<() => Promise<T>>, limit: number): Promise<T[]> {
+  const out = new Array<T>(jobs.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, jobs.length) }, async () => {
+      while (next < jobs.length) {
+        const i = next++;
+        out[i] = await (jobs[i] as () => Promise<T>)();
+      }
+    }),
+  );
+  return out;
 }
