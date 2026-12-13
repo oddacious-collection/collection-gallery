@@ -1,0 +1,15 @@
+---
+/**
+ * The busy page (Train 8, interface I-2): 503, never cached, noindex, no
+ * Retry-After, and no database read. The pipeline asks for it internally
+ * when it must refuse before rendering, or when the app fails, and relabels
+ * it 429 for the per-visitor render limit (same body: a visitor can't tell
+ * which). Outside requests for /busy get the ordinary 404 from the pipeline.
+ */
+import BusyPage from '../components/BusyPage.astro';
+import { markBusy } from '../lib/busy.ts';
+
+markBusy(Astro.response);
+---
+
+<BusyPage />

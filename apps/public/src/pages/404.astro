@@ -2,12 +2,14 @@
 /**
  * The one not-found page (PUB-15): identical for every missing or non-public
  * thing. Always `noindex`, so its bytes never depend on the address asked
- * for (a query string would otherwise add the robots tag, D-93).
+ * for (a query string would otherwise add the robots tag, D-93). Needs no
+ * database (Train 8): its settings come from memory, else one read, else
+ * the defaults, so a flood of 404s or a struggling database can't break it.
  */
 import Base from '../layouts/Base.astro';
 ---
 
-<Base title="Not found" noindex>
+<Base title="Not found" noindex errorPage="not-found">
   <h1>Not found</h1>
   <p>
     There is nothing here. <a href="/">Go to the home page</a>.

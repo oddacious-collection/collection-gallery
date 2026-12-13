@@ -18,7 +18,9 @@ import {
   getPublicItemDetail,
   listContextCards,
   itemDescription,
+  knownPublicItemSlugs,
   listPublicCategories,
+  loadPublicItemSlugs,
   similarItems,
   type ListContext,
 } from '@cg/core/public';
@@ -32,6 +34,20 @@ import { mediaUrl } from '../../lib/images.ts';
 import { absolute, siteInfo } from '../../lib/site.ts';
 
 const slug = String(Astro.params['slug']);
+/** PUB-15: the one answer for an address that isn't a public item (or an old one's 301). */
+async function notPublic(): Promise<Response> {
+  const lookup = await getPublicItemBySlug(env.DB, slug);
+  if (lookup.kind === 'redirect') {
+    return Astro.redirect(`/item/${encodeURIComponent(lookup.slug)}${Astro.url.search}`, 301);
+  }
+  return new Response(null, { status: 404 });
+}
+// Train 8: the public item addresses are kept in memory under the change
+// counter (core site-memory.ts). An address not among them (missing, hidden
+// or made up) skips the page's speculative reads below: only the old-address
+// lookup, then the same 404 as always. Hidden and unknown take the same path.
+const publicSlugs = knownPublicItemSlugs();
+if (publicSlugs && !publicSlugs.has(slug)) return notPublic();
 let context: ListContext = contextFromUrl(Astro.url);
 // NFR-01: on an edge-cache miss, everything that needs only the address
 // starts at once: the item, the category list (its trails and the back link),
@@ -50,14 +66,12 @@ listedPending?.catch(() => undefined);
 const [item] = await Promise.all([
   getPublicItemDetail(env.DB, slug, { categories: categoriesPending }),
   siteInfo(Astro.locals),
+  // Fills the address memory for the next requests (one read per change per
+  // isolate, alongside; nothing when memory can't be used). Its failure
+  // doesn't fail the page.
+  publicSlugs ? null : loadPublicItemSlugs(env.DB).catch(() => null),
 ]);
-if (!item) {
-  const lookup = await getPublicItemBySlug(env.DB, slug);
-  if (lookup.kind === 'redirect') {
-    return Astro.redirect(`/item/${encodeURIComponent(lookup.slug)}${Astro.url.search}`, 301);
-  }
-  return new Response(null, { status: 404 });
-}
+if (!item) return notPublic();
 
 // Search words in the address (R-14): a remembered search is reused; a new
 // one counts against the visitor's search limit. Over the limit, the item

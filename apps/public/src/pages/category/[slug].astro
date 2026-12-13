@@ -16,10 +16,12 @@ import {
   listPublicFilterFields,
   listPublicTags,
   publicTagRedirect,
+  rememberedOnly,
   markdownToText,
   summarize,
   renderMarkdown,
   type ListContext,
+  type PublicCategory,
 } from '@cg/core/public';
 import Base from '../../layouts/Base.astro';
 import CardGrid from '../../components/CardGrid.astro';
@@ -43,6 +45,10 @@ import { mediaUrl } from '../../lib/images.ts';
 import { siteInfo } from '../../lib/site.ts';
 
 const slug = String(Astro.params['slug']);
+// Train 8: with the category list in memory (core site-memory.ts), a
+// category that isn't public answers the same 404 without reading anything.
+const kept = rememberedOnly<PublicCategory[]>('categories');
+if (kept && !kept.some((c) => c.slug === slug)) return new Response(null, { status: 404 });
 const descendants = Astro.url.searchParams.get('sub') !== '0';
 const context: ListContext = {
   kind: 'category',

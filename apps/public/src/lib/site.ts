@@ -5,7 +5,10 @@ import {
   SITE_DEFAULT_LICENSE,
   getPublicSettings,
   isLicense,
+  remembered,
+  rememberedOnly,
   type LicenseInfo,
+  type PublicSettings,
 } from '@cg/core/public';
 import { oncePerRequest } from './per-request.ts';
 
@@ -33,15 +36,44 @@ export interface SiteInfo {
 
 /**
  * The public settings (only the keys in PUBLIC_SETTING_KEYS are ever read).
- * Pass `Astro.locals`: the page, its layout and its components then share
- * one database read per request (per-request.ts), which the page starts
- * alongside its own queries (NFR-01), instead of each waiting for its own
- * in turn. Without it, a fresh read.
+ * Kept in isolate memory under the change counter (core site-memory.ts,
+ * Train 8): a page miss reads them only after something public changed. Pass
+ * `Astro.locals`: when memory can't be used, the page, its layout and its
+ * components still share one database read per request (per-request.ts),
+ * which the page starts alongside its own queries (NFR-01). A failed read
+ * fails the page (the busy page); no stale copy is used in its place.
  */
-export const siteInfo: (locals?: object) => Promise<SiteInfo> = oncePerRequest(readSiteInfo);
+export const siteInfo: (locals?: object) => Promise<SiteInfo> = oncePerRequest(() =>
+  remembered('settings', readSiteInfo),
+);
+
+/** The site as it is before the owner changes any setting. */
+export function defaultSiteInfo(): SiteInfo {
+  return fromSettings({});
+}
+
+/**
+ * For the busy page (I-2): never touches the database. The kept copy while
+ * the change counter allows (site-memory.ts), else the defaults.
+ */
+export function siteInfoWithoutDatabase(): SiteInfo {
+  return rememberedOnly<SiteInfo>('settings') ?? defaultSiteInfo();
+}
+
+/**
+ * For the not-found page (PUB-15): never fails. The kept copy, else one read
+ * (once per change per isolate, so a flood of 404s costs almost nothing),
+ * else the defaults if the database can't answer.
+ */
+export function siteInfoForNotFound(locals?: object): Promise<SiteInfo> {
+  return siteInfo(locals).catch(() => defaultSiteInfo());
+}
 
 async function readSiteInfo(): Promise<SiteInfo> {
-  const s = await getPublicSettings(env.DB);
+  return fromSettings(await getPublicSettings(env.DB));
+}
+
+function fromSettings(s: PublicSettings): SiteInfo {
   const seconds = Number(s.slideshow_seconds);
   return {
     name: s.site_name?.trim() || DEFAULT_SITE_NAME,

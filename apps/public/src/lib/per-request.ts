@@ -4,9 +4,9 @@
  * value with that request's `Astro.locals` and get one answer from one
  * database read, started by whichever asks first. The answers are kept in a
  * WeakMap keyed on the locals object, which Astro makes afresh for every
- * request, so nothing is kept between requests (no module-level cache: a
- * settings change shows on the very next request, well within D-45's 60 s).
- * Asked without locals, it reads afresh every time.
+ * request, so this never shares an answer between requests. (Keeping
+ * site-wide values across requests is core's site-memory.ts, under the
+ * change counter, Train 8.) Asked without locals, it asks afresh every time.
  */
 export function oncePerRequest<T>(read: () => Promise<T>): (locals?: object) => Promise<T> {
   const answers = new WeakMap<object, Promise<T>>();

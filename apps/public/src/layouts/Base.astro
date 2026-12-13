@@ -8,7 +8,7 @@
 import '../styles/global.css';
 import { jsonLd } from '@cg/core/public';
 import { mediaOrigin } from '../lib/images.ts';
-import { absolute, siteInfo } from '../lib/site.ts';
+import { absolute, siteInfo, siteInfoForNotFound, siteInfoWithoutDatabase } from '../lib/site.ts';
 
 interface Props {
   title: string;
@@ -34,6 +34,12 @@ interface Props {
    * Collections, D-NEW-C-1), so the header leaves out the same two links.
    */
   switcher?: boolean;
+  /**
+   * The not-found page (never fails: memory, one read, else defaults) or the
+   * busy page (never reads the database, I-2; no beacon either, so a busy
+   * site isn't asked to count visits to its busy page). Both: noindex.
+   */
+  errorPage?: 'not-found' | 'busy';
 }
 const {
   title,
@@ -46,8 +52,14 @@ const {
   noindex = false,
   structuredData,
   switcher = false,
+  errorPage,
 } = Astro.props;
-const site = await siteInfo(Astro.locals);
+const site =
+  errorPage === 'busy'
+    ? siteInfoWithoutDatabase()
+    : errorPage === 'not-found'
+      ? await siteInfoForNotFound(Astro.locals)
+      : await siteInfo(Astro.locals);
 const fullTitle = title === site.name ? site.name : `${title} · ${site.name}`;
 const year = new Date().getUTCFullYear();
 // A later page of a list is its own page: its canonical keeps the number.
@@ -56,7 +68,7 @@ const canonicalUrl = canonical
   ? absolute(Number.isInteger(pageNo) && pageNo > 1 ? `${canonical}?page=${pageNo}` : canonical)
   : null;
 const variant = [...Astro.url.searchParams.keys()].some((k) => k !== 'page');
-const robots = noindex || variant ? 'noindex, follow' : null;
+const robots = noindex || variant || errorPage ? 'noindex, follow' : null;
 ---
 
 <!doctype html>
@@ -151,8 +163,8 @@ const robots = noindex || variant ? 'noindex, follow' : null;
   </body>
 </html>
 
-<script>
+{errorPage !== 'busy' && <script>
   // Visits and views (M6 step 3): first-party daily counts, nothing stored.
   import { startBeacon } from '../scripts/beacon.ts';
   startBeacon();
-</script>
+</script>}

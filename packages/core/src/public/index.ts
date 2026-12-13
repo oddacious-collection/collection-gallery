@@ -595,3 +595,11 @@ export {
   type RssEntry,
   type RssItem,
 } from './rss.ts';
+// Train 8 lane B: site-wide data in isolate memory under the change counter.
+export {
+  knownPublicItemSlugs,
+  loadPublicItemSlugs,
+  remembered,
+  rememberedOnly,
+  type SiteMemoryName,
+} from './site-memory.ts';
