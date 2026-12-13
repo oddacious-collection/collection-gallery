@@ -12,6 +12,7 @@ import {
   pacingReport,
   type CrawlResult,
   type Forbidden,
+  type RateLimits,
 } from './crawl.ts';
 import { phaseChecks, type Phase } from './config.ts';
 import type { Must404 } from './sample.ts';
@@ -148,6 +149,8 @@ export async function runPhase(
    * samples; the planted ones in config.ts are always all checked).
    */
   sample: (must404: Must404[]) => Must404[] = (m) => m,
+  /** Request rates (Train 8: staging); left out locally, which runs as fast as it can. */
+  rates?: RateLimits,
 ): Promise<CrawlResult> {
   const checks = phaseChecks(phase);
   const unchecked = facts.must404.filter((m) => !alreadyChecked.has(m.path));
@@ -162,6 +165,7 @@ export async function runPhase(
     must404: [...checks.must404, ...newMust404],
     must200: checks.must200,
     searches: checks.searches,
+    ...(rates ? { rates } : {}),
     log: (l) => console.log(`  ${l}`),
   });
   console.log(`  Pages by kind: ${kindsLine(result.kinds)}`);
@@ -196,10 +200,12 @@ export async function selfCheck(
   base: string,
   headers: Record<string, string> = {},
   mediaBase?: string,
+  rates?: RateLimits,
 ): Promise<boolean> {
   const result = await crawl({
     base,
     ...(mediaBase ? { mediaBase } : {}),
+    ...(rates ? { rates } : {}),
     headers,
     forbidden: [{ label: 'self-check marker', value: 'Leak test public item' }],
     must404: [{ label: 'self-check page', path: '/item/leak-test-public-item' }],

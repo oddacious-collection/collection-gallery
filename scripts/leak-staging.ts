@@ -18,6 +18,7 @@
  * (public-site service token, D-24), CLOUDFLARE_API_TOKEN and
  * CLOUDFLARE_ACCOUNT_ID (D1 access for the SQL steps).
  */
+import { STAGING_RATES } from '../tests/leak/crawl.ts';
 import { applySql, privateFacts, runPhase, selfCheck } from '../tests/leak/run.ts';
 import {
   SAMPLE_PLAN,
@@ -66,14 +67,25 @@ let failures = 0;
 try {
   applySql(staging, 'sentinels.sql');
   applySql(staging, 'toggle-a.sql');
-  if (!(await selfCheck(base, headers))) failures++;
+  // Train 8: under Cloudflare's rate-limiting rule (12 requests a second in all).
+  if (!(await selfCheck(base, headers, undefined, STAGING_RATES))) failures++;
   const factsA = privateFacts(staging);
-  failures += (await runPhase('a', base, factsA, headers, new Set(), undefined, sample)).failures
-    .length;
+  failures += (
+    await runPhase('a', base, factsA, headers, new Set(), undefined, sample, STAGING_RATES)
+  ).failures.length;
   applySql(staging, 'toggle-b.sql');
   const checkedA = new Set(factsA.must404.map((m) => m.path));
   failures += (
-    await runPhase('b', base, privateFacts(staging), headers, checkedA, undefined, sample)
+    await runPhase(
+      'b',
+      base,
+      privateFacts(staging),
+      headers,
+      checkedA,
+      undefined,
+      sample,
+      STAGING_RATES,
+    )
   ).failures.length;
 } finally {
   applySql(staging, 'toggle-rest.sql'); // both private between runs

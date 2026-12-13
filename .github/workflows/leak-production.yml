@@ -38,7 +38,9 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment: production-crawl
-    timeout-minutes: 30
+    # Train 8: paced under the rate-limiting rule and the render limit
+    # (1.8 pages a second), the crawl takes about 20-25 minutes.
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
