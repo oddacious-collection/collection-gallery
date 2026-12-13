@@ -31,7 +31,14 @@ export const GET: APIRoute = async ({ params, request }) => {
     ? [config.PUBLIC_ORIGIN, config.MEDIA_ORIGIN]
     : [config.PUBLIC_ORIGIN];
   if (!hotlinkAllowed(request, own)) return hotlinkRefused();
-  const edge = edgeCacheFor(config.EDGE_CACHE_SECONDS, waitUntil);
+  const edge = edgeCacheFor(
+    config.EDGE_CACHE_SECONDS,
+    waitUntil,
+    undefined,
+    undefined,
+    Date.now,
+    env.CF_VERSION_METADATA.id,
+  );
   return (
     (await servePublicMedia(env.DB, env.MEDIA_PUBLIC, String(params['key']), request, edge)) ??
     mediaNotFound()

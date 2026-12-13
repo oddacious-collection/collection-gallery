@@ -306,6 +306,11 @@ export interface PublicPipelineOptions<Env = unknown> {
    * busy page as 429. Left out, nothing is limited.
    */
   renderLimiter?: (env: Env) => { limit(options: { key: string }): Promise<{ success: boolean }> };
+  /**
+   * The deployed Worker's version id (the `version_metadata` binding): part of
+   * every cache key, so a deploy or rollback makes old copies unreachable.
+   */
+  deployVersion?: (env: Env) => string | undefined;
   /** The clock (tests). */
   now?: () => number;
 }
@@ -425,7 +430,14 @@ export function createPublicPipeline<Env extends object>(
       Boolean(config.EDGE_CACHE_SECONDS) && cache !== null && options.publicVersion !== undefined;
     const needsKey = cachingOn && read && !wrongHost && (address !== null || mediaFile);
     const edge = needsKey
-      ? edgeCacheFor(config.EDGE_CACHE_SECONDS, (p) => ctx.waitUntil(p), cache, stamp, now)
+      ? edgeCacheFor(
+          config.EDGE_CACHE_SECONDS,
+          (p) => ctx.waitUntil(p),
+          cache,
+          stamp,
+          now,
+          options.deployVersion?.(env),
+        )
       : null;
 
     /** The busy page (I-2), from the app, relabelled; errorResponse(503) if that fails too. */
@@ -506,7 +518,11 @@ export function createPublicPipeline<Env extends object>(
         // the address alone (no database, no render, not counted).
         result = {
           rule: '',
-          response: new Response(null, { status: 301, headers: { Location: address.redirect } }),
+          response: new Response(null, {
+            status: 301,
+            // An hour in browsers and shared caches: never "forever".
+            headers: { Location: address.redirect, 'Cache-Control': 'public, max-age=3600' },
+          }),
         };
       } else if (INTERNAL_PATHS.has(path) && read) {
         // The busy page is for the pipeline only (I-2): from outside, the

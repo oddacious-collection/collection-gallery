@@ -44,6 +44,7 @@ async function call(
     db?: D1Database;
     limiter?: Limiter;
     environment?: Record<string, unknown>;
+    deploy?: string;
   } = {},
 ): Promise<Response> {
   const ctx = createExecutionContext();
@@ -52,6 +53,7 @@ async function call(
     publicVersion: () => ({ db: opts.db ?? env.DB }),
     now,
     ...(opts.limiter ? { renderLimiter: () => opts.limiter as Limiter } : {}),
+    ...(opts.deploy ? { deployVersion: () => opts.deploy } : {}),
   })(new Request(`${PUBLIC_ORIGIN}${path}`, opts.init), opts.environment ?? cachingEnv, ctx);
   await waitOnExecutionContext(ctx);
   return res;
@@ -277,6 +279,54 @@ describe('hiding reaches every cached surface within ~15 s (fake clock)', () => 
     expect((await call(app, `/media/${site.key}`, { cache })).status).toBe(200);
     expect((await call(app, `/media/${missing}`, { cache })).status).toBe(404);
     expect(prepare).not.toHaveBeenCalled();
+    prepare.mockRestore();
+  });
+});
+
+describe('a deploy makes old copies unreachable', () => {
+  it('copies rendered by another Worker version are never served', async () => {
+    const cache = await freshCache();
+    let body = 'old code';
+    const app = vi.fn(async () => new Response(body, { headers: { 'content-type': 'text/html' } }));
+    await call(app, '/item/x', { cache, deploy: 'version-1' });
+    clock += 1_000;
+    expect(await (await call(app, '/item/x', { cache, deploy: 'version-1' })).text()).toBe(
+      'old code',
+    );
+    body = 'new code';
+    expect(await (await call(app, '/item/x', { cache, deploy: 'version-2' })).text()).toBe(
+      'new code',
+    );
+    // During a gradual rollout the old version still sees its own copy, and
+    // the new one never sees it.
+    expect(await (await call(app, '/item/x', { cache, deploy: 'version-1' })).text()).toBe(
+      'old code',
+    );
+    expect(app).toHaveBeenCalledTimes(2);
+  });
+
+  it('media verdicts too', async () => {
+    const site = await makeSite();
+    const cache = await freshCache();
+    const pending: Promise<unknown>[] = [];
+    const stamp = { value: '1', confirmedAt: clock };
+    const edgeOf = (deploy: string) =>
+      edgeCacheFor(3600, (p) => pending.push(p), cache, stamp, now, deploy);
+    const serve = (deploy: string) =>
+      servePublicMedia(
+        env.DB,
+        env.MEDIA_PUBLIC,
+        site.key,
+        new Request(`${PUBLIC_ORIGIN}/media/${site.key}`),
+        edgeOf(deploy),
+      );
+    expect((await serve('a'))?.status).toBe(200);
+    await Promise.all(pending);
+    const prepare = vi.spyOn(env.DB, 'prepare');
+    await serve('a');
+    expect(prepare).not.toHaveBeenCalled();
+    await serve('b');
+    expect(prepare).toHaveBeenCalled();
     prepare.mockRestore();
   });
 });
@@ -516,6 +566,8 @@ describe('key hygiene', () => {
       const res = await call(app, from, { cache: await freshCache(), db });
       expect(res.status, from).toBe(301);
       expect(res.headers.get('location'), from).toBe(to);
+      // Never cached "forever" by browsers.
+      expect(res.headers.get('cache-control'), from).toBe('public, max-age=3600');
     }
     expect(app).not.toHaveBeenCalled();
   });
@@ -543,12 +595,23 @@ describe('key hygiene', () => {
       { kind: 'search' as const, q: 'iron', category: 'rocks' },
       { kind: 'all' as const, shuffle: { code: 'abcdefgh', n: 3 } },
     ];
+    /** A list page's own address for a context: `/` or `/category/<slug>` with its options. */
+    const listPage = (c: (typeof contexts)[number]) => {
+      const p = new URLSearchParams(contextQuery(c));
+      p.delete('in');
+      const q = p.toString() ? `?${p.toString()}` : '';
+      return c.kind === 'category' ? `/category/${c.slug}${q}` : `/${q}`;
+    };
     const links = [
-      ...contexts.flatMap((c) => [
-        `/item/some-slug${contextQuery(c)}`,
-        `/${contextQuery(c)}`,
-        `/feed${contextQuery(c)}${contextQuery(c) ? '&' : '?'}offset=6&limit=2`,
-      ]),
+      ...contexts.flatMap((c) =>
+        c.kind === 'search'
+          ? [`/item/some-slug${contextQuery(c)}`]
+          : [
+              `/item/some-slug${contextQuery(c)}`,
+              listPage(c),
+              `/feed${contextQuery(c)}${contextQuery(c) ? '&' : '?'}offset=6&limit=2`,
+            ],
+      ),
       '/?tag=iron',
       '/?page=2&view=grid',
       '/category/rocks?sub=0&view=list',
@@ -557,10 +620,70 @@ describe('key hygiene', () => {
       '/item/x/photo/2',
       differentHref({ categories: [{ trail: [{ slug: 'rocks' }] }] }),
     ];
+    const sorted = (u: URL) => [...u.searchParams].map((kv) => kv.join('=')).sort();
     for (const link of links) {
-      const address = cacheableAddress(new URL(`${PUBLIC_ORIGIN}${link}`));
+      const url = new URL(`${PUBLIC_ORIGIN}${link}`);
+      const address = cacheableAddress(url);
       expect(address?.redirect ?? null, link).toBeNull();
+      // Nothing the site puts in a link is dropped or changed by normalising.
+      if (address) expect(sorted(address.url), link).toEqual(sorted(url));
     }
+  });
+
+  it('normalises values the way the pages read them, so nonsense makes no new copy', () => {
+    const clean = (path: string) => {
+      const a = cacheableAddress(new URL(`${PUBLIC_ORIGIN}${path}`));
+      return a ? `${a.url.pathname}${a.url.search}` : null;
+    };
+    for (const [from, to] of [
+      ['/?page=02', '/?page=2'],
+      ['/?page=1', '/'],
+      ['/?page=abc', '/'],
+      ['/?page=99999', '/?page=1000'],
+      ['/?page=3&page=4', '/?page=3'],
+      ['/?sort=junk', '/'],
+      ['/?view=huge', '/'],
+      ['/?view=grid', '/?view=grid'],
+      ['/?n=5', '/'],
+      ['/?shuffle=abcdefgh&n=0', '/?n=1&shuffle=abcdefgh'],
+      ['/?shuffle=BAD&n=4', '/'],
+      ['/?from=2020-13&to=2021-01', '/?to=2021-01'],
+      ['/?tag=a&tag=a&tag=Bad%20Tag&tag=%20b%20', '/?tag=a&tag=b'],
+      ['/?f.weight.min=heavy&f.weight=%20iron%20', '/?f.weight=iron'],
+      ['/category/rocks?sub=1', '/category/rocks'],
+      ['/category/rocks?sub=0', '/category/rocks?sub=0'],
+      ['/feed?offset=-5&limit=99', '/feed?limit=5&offset=0'],
+      ['/feed?offset=x&limit=y', '/feed'],
+      ['/feed?in=Not%20A%20Slug', '/feed'],
+      ['/item/x/similar?view=grid', '/item/x/similar'],
+    ] as const) {
+      expect(clean(from), from).toBe(to);
+    }
+  });
+
+  it('each route allows only what its page reads', () => {
+    const redirected = (path: string) =>
+      cacheableAddress(new URL(`${PUBLIC_ORIGIN}${path}`))?.redirect ?? null;
+    // Home: no list context of its own (q, in, sub) and no feed offsets.
+    for (const p of ['/?q=iron', '/?in=rocks', '/?sub=0', '/?offset=6', '/?limit=2'])
+      expect(redirected(p), p).toBe('/');
+    // A category page has no `in`; an item page no page or view.
+    expect(redirected('/category/rocks?in=other')).toBe('/category/rocks');
+    expect(redirected('/item/x?page=2')).toBe('/item/x');
+    expect(redirected('/item/x?view=grid')).toBe('/item/x');
+  });
+
+  it('an item page or a feed with a search is never kept (built from the remembered search)', async () => {
+    expect(cacheableAddress(new URL(`${PUBLIC_ORIGIN}/item/x?q=iron`))).toBeNull();
+    expect(cacheableAddress(new URL(`${PUBLIC_ORIGIN}/feed?q=iron`))).toBeNull();
+    const cache = await freshCache();
+    const app = vi.fn(
+      async () => new Response('item', { headers: { 'content-type': 'text/html' } }),
+    );
+    await call(app, '/item/x?q=iron', { cache });
+    clock += 1_000;
+    await call(app, '/item/x?q=iron', { cache });
+    expect(app).toHaveBeenCalledTimes(2);
   });
 });
 

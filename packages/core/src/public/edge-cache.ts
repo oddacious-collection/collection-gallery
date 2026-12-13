@@ -9,7 +9,11 @@
  * Copies are kept under the public change counter (public-version.ts): every
  * key includes the counter's value, so when anything public changes, every
  * old copy becomes unreachable at once, in every data centre, as each one
- * learns the new value (about 10–15 s). A visitor can never choose or inject
+ * learns the new value (about 10–15 s). Every key also includes the
+ * deployed Worker's version (the `version_metadata` binding), so a deploy
+ * (a fix, a rollback) makes every copy rendered by other code unreachable
+ * at once too, and two versions running side by side during a gradual
+ * rollout never share a copy. A visitor can never choose or inject
  * a key: it is built here from the counter and the clean address
  * (cache-keys.ts). Nothing is served on a counter value confirmed 60 s ago
  * or more (`edgeCacheFor` returns null then; the pipeline answers with the
@@ -73,6 +77,8 @@ export interface EdgeCache {
   waitUntil: (promise: Promise<unknown>) => void;
   /** The change counter's value the keys are built from. */
   version: string;
+  /** The deployed Worker's version id (keys include it); left out in tests. */
+  deploy?: string;
   /** The clock (tests). */
   now?: () => number;
 }
@@ -97,10 +103,22 @@ export function edgeCacheFor(
   cache: Cache | null = defaultCache(),
   stamp: PublicVersionStamp | null = knownPublicVersion(),
   now: () => number = Date.now,
+  deploy?: string,
 ): EdgeCache | null {
   if (!cache || !ttl || ttl < 1) return null;
   if (!stampUsable(stamp, now())) return null;
-  return { cache, ttl, waitUntil, version: stamp.value, now };
+  return deploy === undefined
+    ? { cache, ttl, waitUntil, version: stamp.value, now }
+    : { cache, ttl, waitUntil, version: stamp.value, now, deploy };
+}
+
+/** The key segment: the Worker's version (when known) and the counter's value. */
+function generation(edge: EdgeCache): string {
+  const deploy = (edge.deploy ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, '')
+    .slice(0, 64);
+  return deploy ? `${deploy}.${edge.version}` : edge.version;
 }
 
 /** Pages that may be kept at the edge (cache-keys.ts has the allowlist). */
@@ -118,13 +136,13 @@ export function storable(response: Response, rule: string): boolean {
 
 /** The key of a page (or 404) for this clean address under the current counter. */
 export function pageKey(edge: EdgeCache, url: URL): string {
-  return `${url.origin}${EDGE_KEY_PREFIX}${edge.version}/page${url.pathname}${url.search}`;
+  return `${url.origin}${EDGE_KEY_PREFIX}${generation(edge)}/page${url.pathname}${url.search}`;
 }
 
 /** The key of a media file's visibility verdict under the current counter. */
 function verdictKey(edge: EdgeCache, url: string): string {
   const u = new URL(url);
-  return `${u.origin}${EDGE_KEY_PREFIX}${edge.version}/verdict${u.pathname}`;
+  return `${u.origin}${EDGE_KEY_PREFIX}${generation(edge)}/verdict${u.pathname}`;
 }
 
 /** Only our own keys and a GET: a visitor's headers never pick or shape a stored copy. */
@@ -346,11 +364,29 @@ export async function cachedFile(edge: EdgeCache, request: Request): Promise<Res
     const v = request.headers.get(name);
     if (v !== null) headers[name] = v;
   }
+  let hit: Response | undefined;
   try {
-    return (await edge.cache.match(keyFor(fileUrl(request.url), headers))) ?? null;
+    hit = await edge.cache.match(keyFor(fileUrl(request.url), headers));
   } catch (err) {
     return cacheFailed(err, 'match');
   }
+  if (!hit) return null;
+  // The ceiling, enforced here as for every copy: no note (not ours, or an
+  // answer that doesn't carry it), a future note, or too old: not served.
+  const stored = Number(hit.headers.get(EDGE_STORED_HEADER));
+  const now = edge.now?.() ?? Date.now();
+  if (
+    !Number.isFinite(stored) ||
+    stored <= 0 ||
+    now - stored > edge.ttl * 1000 ||
+    stored > now + 5000
+  ) {
+    await hit.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  const out = new Response(hit.body, hit);
+  out.headers.delete(EDGE_STORED_HEADER);
+  return out;
 }
 
 /**
@@ -371,6 +407,7 @@ export function storeFile(
   storing.add(url);
   const stored = new Headers(headers);
   stored.set('cache-control', `public, max-age=${edge.ttl}`);
+  stored.set(EDGE_STORED_HEADER, String(edge.now?.() ?? Date.now()));
   edge.waitUntil(
     new Response(body)
       .arrayBuffer()

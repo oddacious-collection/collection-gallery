@@ -19,6 +19,8 @@ const fetch = createPublicPipeline<Env>(handle, {
   publicVersion: (env) => ({ db: env.DB }),
   // Rec. 5 (Train 8): uncached renders per visitor (production 120 a minute).
   renderLimiter: (env) => env.RENDER_LIMITER,
+  // Cache keys include the deployed version, so a deploy invalidates copies.
+  deployVersion: (env) => env.CF_VERSION_METADATA.id,
   // The security log's every-request tier (D-98, M7 step 2), in its own
   // database; per visitor, a logging allowance a minute, then one summary
   // row a minute.

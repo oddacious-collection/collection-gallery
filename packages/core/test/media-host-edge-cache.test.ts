@@ -309,6 +309,42 @@ describe('edge caching of media files (M7 review)', () => {
     }
   });
 
+  it('never serves stored bytes older than the ceiling, ranges included (Train 8)', async () => {
+    const cache = await freshCache();
+    const pending: Promise<unknown>[] = [];
+    let now = 1_000_000;
+    const edge: EdgeCache = {
+      cache,
+      ttl: 3600,
+      waitUntil: (p) => pending.push(p),
+      version: '1',
+      now: () => now,
+    };
+    storeFile(edge, new Request(`${MEDIA_ORIGIN}/media/k9`), body('v1'), fileHeaders());
+    await Promise.all(pending);
+    const whole = await cachedFile(edge, new Request(`${MEDIA_ORIGIN}/media/k9`));
+    expect(await whole?.text()).toBe('v1');
+    // The note stays inside: it never reaches a visitor.
+    expect(whole?.headers.get(EDGE_STORED_HEADER)).toBeNull();
+    const part = await cachedFile(
+      edge,
+      new Request(`${MEDIA_ORIGIN}/media/k9`, { headers: { range: 'bytes=0-0' } }),
+    );
+    expect(part?.status).toBe(206);
+    expect(await part?.text()).toBe('v');
+    now += 3_600_001;
+    expect(await cachedFile(edge, new Request(`${MEDIA_ORIGIN}/media/k9`))).toBeNull();
+    expect(
+      await cachedFile(
+        edge,
+        new Request(`${MEDIA_ORIGIN}/media/k9`, { headers: { range: 'bytes=0-0' } }),
+      ),
+    ).toBeNull();
+    // A copy without our note (not ours) is never served.
+    await cache.put(`${MEDIA_ORIGIN}/media/k10`, new Response('x'));
+    expect(await cachedFile(edge, new Request(`${MEDIA_ORIGIN}/media/k10`))).toBeNull();
+  });
+
   it('stores one copy of a file at a time per instance', async () => {
     const cache = await freshCache();
     const pending: Promise<unknown>[] = [];
