@@ -1,0 +1,17 @@
+---
+/**
+ * The busy page's content (I-2), shared by /busy and the render-error page
+ * (500.astro). Reads nothing from the database (Base's `errorPage="busy"`).
+ * The wording says only that the site is busy: never why, how long, or which
+ * limit (D-103).
+ */
+import Base from '../layouts/Base.astro';
+import { BUSY_HEADING, BUSY_MESSAGE, BUSY_TITLE } from '../lib/busy.ts';
+---
+
+<Base title={BUSY_TITLE} errorPage="busy">
+  <h1>{BUSY_HEADING}</h1>
+  <p class="notice" role="status">
+    {BUSY_MESSAGE}
+  </p>
+</Base>

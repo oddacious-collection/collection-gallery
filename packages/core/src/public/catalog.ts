@@ -19,6 +19,7 @@ import { SLUG_MAX_LENGTH, SLUG_PATTERN } from '../slug.ts';
 import { sortByTagName, sortTagNames } from '../tag-order.ts';
 import { LICENSE_INFO, resolveLicense, type LicenseInfo } from '../licenses.ts';
 import { publiclyVisible } from './items.ts';
+import { remembered } from './site-memory.ts';
 
 type Db = ReturnType<typeof drizzle>;
 
@@ -701,8 +702,16 @@ async function categoryNamesOf(db: Db, ids: ItemIds): Promise<Map<string, string
 
 // ------------------------------------------------------------------ categories
 
-/** Categories that have public items (in themselves or below), in tree order. */
-export async function listPublicCategories(d1: D1Database): Promise<PublicCategory[]> {
+/**
+ * Categories that have public items (in themselves or below), in tree order.
+ * Kept in isolate memory under the change counter (site-memory.ts, I-1): the
+ * heaviest query on a page miss (Train 8). Frozen: never change the answer.
+ */
+export function listPublicCategories(d1: D1Database): Promise<PublicCategory[]> {
+  return remembered('categories', () => readPublicCategories(d1));
+}
+
+async function readPublicCategories(d1: D1Database): Promise<PublicCategory[]> {
   const db = drizzle(d1);
   const rows = await db.all<{
     id: string;
@@ -992,7 +1001,10 @@ async function detailParts(
                ORDER BY cc.depth LIMIT 1) AS license
       FROM item_categories ic
       WHERE ic.item_id IN (${ids})`),
-      db.get<{ value: string }>(sql`SELECT value FROM settings WHERE key = 'default_license'`),
+      // Site-wide: kept in memory under the change counter (site-memory.ts).
+      remembered('site-license', () =>
+        db.get<{ value: string }>(sql`SELECT value FROM settings WHERE key = 'default_license'`),
+      ),
     ]);
   return { media, cats, tagRows, allCats, fieldRows, picks, catLicenses, siteLicense };
 }
@@ -1132,8 +1144,15 @@ export interface PublicTag {
   count: number;
 }
 
-/** Tags used on public items (never trashed ones), A–Z (D-92), each with its count. */
-export async function listPublicTags(d1: D1Database): Promise<PublicTag[]> {
+/**
+ * Tags used on public items (never trashed ones), A–Z (D-92), each with its
+ * count. Kept in memory under the change counter (site-memory.ts); frozen.
+ */
+export function listPublicTags(d1: D1Database): Promise<PublicTag[]> {
+  return remembered('tags', () => readPublicTags(d1));
+}
+
+async function readPublicTags(d1: D1Database): Promise<PublicTag[]> {
   const db = drizzle(d1);
   const rows = await db.all<PublicTag>(sql`
     SELECT t.name AS name, t.slug AS slug, count(*) AS count
@@ -1159,9 +1178,13 @@ export interface PublicFilterField {
 /**
  * Public, live choice and number fields with at least one value on a public
  * item that the field applies to (D-82), with those values. Admin fields are
- * never offered.
+ * never offered. Kept in memory under the change counter (site-memory.ts); frozen.
  */
-export async function listPublicFilterFields(d1: D1Database): Promise<PublicFilterField[]> {
+export function listPublicFilterFields(d1: D1Database): Promise<PublicFilterField[]> {
+  return remembered('filter-fields', () => readPublicFilterFields(d1));
+}
+
+async function readPublicFilterFields(d1: D1Database): Promise<PublicFilterField[]> {
   const db = drizzle(d1);
   const rows = await db.all<{
     key: string;

@@ -1,0 +1,21 @@
+---
+/**
+ * Any error while rendering a page (Train 8, I-2): the busy page with 503,
+ * not a bare 500. Under extreme load the database answers "D1 DB is
+ * overloaded"; a visitor sees the same calm page whatever the cause. The
+ * Workers log gets the kind of failure (never its text) for the owner's
+ * runbook (docs/runbooks/traffic-spike.md).
+ */
+import { logEvent } from '@cg/core/errors';
+import BusyPage from '../components/BusyPage.astro';
+import { failureKind, markBusy } from '../lib/busy.ts';
+
+interface Props {
+  error?: unknown;
+}
+
+logEvent('error', 'public_render_failed', { kind: failureKind(Astro.props.error) });
+markBusy(Astro.response);
+---
+
+<BusyPage />
