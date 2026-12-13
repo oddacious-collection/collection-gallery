@@ -6,6 +6,10 @@
  * can't show anything the item page wouldn't. A search's list is
  * remembered (R-14): a new search counts against the search limit, and over
  * it the answer is an empty 429 (the feed simply stops loading).
+ *
+ * Train 8: a list that isn't a search is the same for everyone, so the
+ * pipeline keeps it at the edge under the public change counter
+ * (cache-keys.ts); a search's fragments stay `no-store`.
  */
 import { env } from 'cloudflare:workers';
 import { RULE_HEADER, listContextItems } from '@cg/core/public';
@@ -30,7 +34,7 @@ const int = (name: string, fallback: number) => {
 const offset = Math.max(int('offset', 0), 0);
 const limit = Math.min(Math.max(int('limit', 2), 1), 5);
 const { items } = await listContextItems(env.DB, context, offset, limit);
-Astro.response.headers.set('Cache-Control', 'no-store');
+if (context.kind === 'search') Astro.response.headers.set('Cache-Control', 'no-store');
 ---
 
 {items.map((item) => (

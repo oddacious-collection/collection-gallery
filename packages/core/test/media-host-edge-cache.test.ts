@@ -4,7 +4,8 @@
  * The real Cache API of the test runtime is used, one cache per test.
  */
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
-import { describe, expect, it, vi } from 'vitest';
+import { env as testEnv } from 'cloudflare:workers';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PublicConfigSchema, loadConfig } from '../src/config.ts';
 import { RULE_HEADER } from '../src/seclog.ts';
 import {
@@ -16,7 +17,8 @@ import {
   storePage,
   type EdgeCache,
 } from '../src/public/index.ts';
-import { cachedFile, storeFile } from '../src/public/edge-cache.ts';
+import { cachedFile, storeFile, type SharedAnswer } from '../src/public/edge-cache.ts';
+import { resetPublicVersionForTests } from '../src/public/public-version.ts';
 import { PUBLIC_ORIGIN, publicEnv } from './helpers.ts';
 
 const MEDIA_ORIGIN = 'https://media.example.test';
@@ -33,11 +35,11 @@ async function call(
   }: { env?: Record<string, unknown>; init?: RequestInit; cache?: Cache | null } = {},
 ): Promise<Response> {
   const ctx = createExecutionContext();
-  const res = await createPublicPipeline(app, { cache: () => cache })(
-    new Request(url, init),
-    env,
-    ctx,
-  );
+  // With a cache, the change counter too (Train 8): copies are keyed by it.
+  const res = await createPublicPipeline(app, {
+    cache: () => cache,
+    ...(cache ? { publicVersion: () => ({ db: testEnv.DB }) } : {}),
+  })(new Request(url, init), env, ctx);
   await waitOnExecutionContext(ctx);
   return res;
 }
@@ -115,7 +117,9 @@ describe('media on its own host (M7 step 4)', () => {
     expect(parse({ MEDIA_ORIGIN: 'http://media.example.test' })).toBe(false);
     expect(parse({ MEDIA_ORIGIN: `${MEDIA_ORIGIN}/files` })).toBe(false);
     expect(parse({ EDGE_CACHE_SECONDS: '60' })).toBe(true);
-    expect(parse({ EDGE_CACHE_SECONDS: 61 })).toBe(false);
+    // Train 8: an hour is the ceiling (the change counter does the rest).
+    expect(parse({ EDGE_CACHE_SECONDS: '3600' })).toBe(true);
+    expect(parse({ EDGE_CACHE_SECONDS: 3601 })).toBe(false);
     expect(parse({ EDGE_CACHE_SECONDS: 'soon' })).toBe(false);
     expect(
       loadConfig(PublicConfigSchema, publicEnv({ EDGE_CACHE_SECONDS: '30' })).EDGE_CACHE_SECONDS,
@@ -124,7 +128,8 @@ describe('media on its own host (M7 step 4)', () => {
 });
 
 describe('edge caching of pages (M7 step 5)', () => {
-  const cachingEnv = publicEnv({ EDGE_CACHE_SECONDS: '60' });
+  const cachingEnv = publicEnv({ EDGE_CACHE_SECONDS: '3600' });
+  beforeEach(() => resetPublicVersionForTests());
   const page = (headers: Record<string, string> = {}) =>
     vi.fn(
       async () =>
@@ -163,7 +168,8 @@ describe('edge caching of pages (M7 step 5)', () => {
     ['a cookie', { 'set-cookie': 'a=1' }, 200],
     ['no-store', { 'cache-control': 'no-store' }, 200],
     ['private', { 'cache-control': 'private, max-age=60' }, 200],
-    ['a not-found answer', {}, 404],
+    ['a server error', {}, 500],
+    ['a redirect', { location: '/item/y' }, 301],
   ])('never stores %s', async (_label, headers, status) => {
     const cache = await freshCache();
     const app = vi.fn(
@@ -179,10 +185,44 @@ describe('edge caching of pages (M7 step 5)', () => {
     expect(await cache.match(`${PUBLIC_ORIGIN}/item/x`)).toBeUndefined();
   });
 
-  it('keeps live: pages off the allowlist, HEAD, and everything when caching is off', async () => {
+  it('stores a 404 of a cacheable address (Train 8)', async () => {
+    const cache = await freshCache();
+    const app = vi.fn(async () => new Response('<p>gone</p>', { status: 404 }));
+    await call(app, `${PUBLIC_ORIGIN}/item/missing`, { env: cachingEnv, cache });
+    const again = await call(app, `${PUBLIC_ORIGIN}/item/missing`, { env: cachingEnv, cache });
+    expect(again.status).toBe(404);
+    expect(await again.text()).toBe('<p>gone</p>');
+    expect(app).toHaveBeenCalledOnce();
+  });
+
+  it('serves HEAD from the GET copy, and a HEAD miss renders a GET it stores (Train 8)', async () => {
+    const cache = await freshCache();
+    const app = page();
+    const head = await call(app, `${PUBLIC_ORIGIN}/item/h`, {
+      env: cachingEnv,
+      cache,
+      init: { method: 'HEAD' },
+    });
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe('');
+    expect((app.mock.calls[0] as unknown as [Request])[0].method).toBe('GET');
+    const get = await call(app, `${PUBLIC_ORIGIN}/item/h`, { env: cachingEnv, cache });
+    expect(await get.text()).toBe('<p>page</p>');
+    await call(app, `${PUBLIC_ORIGIN}/item/h`, {
+      env: cachingEnv,
+      cache,
+      init: { method: 'HEAD' },
+    });
+    expect(app).toHaveBeenCalledOnce();
+  });
+
+  it('keeps live: pages off the allowlist, and everything when caching is off', async () => {
     expect(pageCacheable('/search')).toBe(false);
-    expect(pageCacheable('/feed')).toBe(false);
-    expect(pageCacheable('/embed/item/x')).toBe(false);
+    // Train 8: feed fragments, embeds and the sitemap are kept (a search's feed is not: cache-keys.ts).
+    expect(pageCacheable('/feed')).toBe(true);
+    expect(pageCacheable('/embed/item/x')).toBe(true);
+    expect(pageCacheable('/sitemap.xml')).toBe(true);
+    expect(pageCacheable('/slideshow')).toBe(false);
     expect(pageCacheable('/shuffle/abc')).toBe(false);
     expect(pageCacheable('/contact')).toBe(false);
     expect(pageCacheable('/like')).toBe(false);
@@ -190,12 +230,13 @@ describe('edge caching of pages (M7 step 5)', () => {
     // A redirect, never stored anyway (D-NEW-P-1).
     expect(pageCacheable('/items')).toBe(false);
     expect(pageCacheable('/item/x')).toBe(true);
-    // The RSS feed (D-NEW-P-2), like a page: at most 60 s.
+    // The RSS feed (D-NEW-P-2), like a page.
     expect(pageCacheable('/rss.xml')).toBe(true);
     const cache = await freshCache();
     for (const [url, env, method] of [
       [`${PUBLIC_ORIGIN}/search?q=iron`, cachingEnv, 'GET'],
-      [`${PUBLIC_ORIGIN}/item/x`, cachingEnv, 'HEAD'],
+      [`${PUBLIC_ORIGIN}/feed?q=iron&offset=2`, cachingEnv, 'GET'],
+      [`${PUBLIC_ORIGIN}/slideshow`, cachingEnv, 'GET'],
       [`${PUBLIC_ORIGIN}/item/x`, publicEnv(), 'GET'],
     ] as const) {
       const app = page();
@@ -217,24 +258,38 @@ describe('edge caching of pages (M7 step 5)', () => {
     expect(await res.text()).toBe('<p>page</p>');
   });
 
-  it('never serves a copy older than the ttl, whatever the cache keeps', async () => {
+  it('never serves a copy older than the ceiling, whatever the cache keeps', async () => {
     const cache = await freshCache();
     let now = 1_000_000;
     const pending: Promise<unknown>[] = [];
-    const edge: EdgeCache = { cache, ttl: 60, waitUntil: (p) => pending.push(p), now: () => now };
-    const req = new Request(`${PUBLIC_ORIGIN}/item/old`);
-    storePage(edge, req, new Response('v1', { headers: { 'content-type': 'text/html' } }), '');
+    const edge: EdgeCache = {
+      cache,
+      ttl: 3600,
+      waitUntil: (p) => pending.push(p),
+      now: () => now,
+      version: '7',
+    };
+    const url = new URL(`${PUBLIC_ORIGIN}/item/old`);
+    const v1: SharedAnswer = {
+      status: 200,
+      headers: [['content-type', 'text/html']],
+      body: await new Response('v1').arrayBuffer(),
+    };
+    storePage(edge, url, v1);
     await Promise.all(pending);
-    now += 60_000;
-    expect(await (await cachedPage(edge, req))?.text()).toBe('v1');
+    now += 3_600_000;
+    expect(await (await cachedPage(edge, url))?.text()).toBe('v1');
     now += 1;
-    expect(await cachedPage(edge, req)).toBeNull();
+    expect(await cachedPage(edge, url)).toBeNull();
     // A copy without our note (not ours) is never served either.
     await cache.put(
-      req.url,
+      `${PUBLIC_ORIGIN}/.cg-cache/v/7/page/item/old`,
       new Response('stranger', { headers: { 'cache-control': 'max-age=60' } }),
     );
-    expect(await cachedPage(edge, req)).toBeNull();
+    expect(await cachedPage(edge, url)).toBeNull();
+    // Nor under another counter value.
+    now -= 1;
+    expect(await cachedPage({ ...edge, version: '8' }, url)).toBeNull();
   });
 });
 
@@ -245,7 +300,7 @@ describe('edge caching of media files (M7 review)', () => {
   it('keys a file on its host and path: an added query is the same file, not a new copy', async () => {
     const cache = await freshCache();
     const pending: Promise<unknown>[] = [];
-    const edge: EdgeCache = { cache, ttl: 60, waitUntil: (p) => pending.push(p) };
+    const edge: EdgeCache = { cache, ttl: 60, waitUntil: (p) => pending.push(p), version: '1' };
     storeFile(edge, new Request(`${MEDIA_ORIGIN}/media/k1?bust=1`), body('v1'), fileHeaders());
     await Promise.all(pending);
     for (const q of ['', '?bust=1', '?bust=2']) {
@@ -254,10 +309,46 @@ describe('edge caching of media files (M7 review)', () => {
     }
   });
 
+  it('never serves stored bytes older than the ceiling, ranges included (Train 8)', async () => {
+    const cache = await freshCache();
+    const pending: Promise<unknown>[] = [];
+    let now = 1_000_000;
+    const edge: EdgeCache = {
+      cache,
+      ttl: 3600,
+      waitUntil: (p) => pending.push(p),
+      version: '1',
+      now: () => now,
+    };
+    storeFile(edge, new Request(`${MEDIA_ORIGIN}/media/k9`), body('v1'), fileHeaders());
+    await Promise.all(pending);
+    const whole = await cachedFile(edge, new Request(`${MEDIA_ORIGIN}/media/k9`));
+    expect(await whole?.text()).toBe('v1');
+    // The note stays inside: it never reaches a visitor.
+    expect(whole?.headers.get(EDGE_STORED_HEADER)).toBeNull();
+    const part = await cachedFile(
+      edge,
+      new Request(`${MEDIA_ORIGIN}/media/k9`, { headers: { range: 'bytes=0-0' } }),
+    );
+    expect(part?.status).toBe(206);
+    expect(await part?.text()).toBe('v');
+    now += 3_600_001;
+    expect(await cachedFile(edge, new Request(`${MEDIA_ORIGIN}/media/k9`))).toBeNull();
+    expect(
+      await cachedFile(
+        edge,
+        new Request(`${MEDIA_ORIGIN}/media/k9`, { headers: { range: 'bytes=0-0' } }),
+      ),
+    ).toBeNull();
+    // A copy without our note (not ours) is never served.
+    await cache.put(`${MEDIA_ORIGIN}/media/k10`, new Response('x'));
+    expect(await cachedFile(edge, new Request(`${MEDIA_ORIGIN}/media/k10`))).toBeNull();
+  });
+
   it('stores one copy of a file at a time per instance', async () => {
     const cache = await freshCache();
     const pending: Promise<unknown>[] = [];
-    const edge: EdgeCache = { cache, ttl: 60, waitUntil: (p) => pending.push(p) };
+    const edge: EdgeCache = { cache, ttl: 60, waitUntil: (p) => pending.push(p), version: '1' };
     const put = vi.spyOn(cache, 'put');
     storeFile(edge, new Request(`${MEDIA_ORIGIN}/media/k2`), body('v1'), fileHeaders());
     storeFile(edge, new Request(`${MEDIA_ORIGIN}/media/k2?x=1`), body('v2'), fileHeaders());

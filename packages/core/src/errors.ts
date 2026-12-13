@@ -8,6 +8,8 @@ const MESSAGES = {
   404: 'Not found',
   405: 'Method not allowed',
   500: 'Something went wrong',
+  // The busy page's last resort (I-2): nothing about limits or durations (D-103).
+  503: 'The site is busy. Please try again later.',
 } as const;
 
 export type ErrorStatus = keyof typeof MESSAGES;

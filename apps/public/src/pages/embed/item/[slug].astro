@@ -17,7 +17,7 @@ const site = await siteInfo();
 const href = absolute(`/item/${encodeURIComponent(item.slug)}`);
 const first = item.media[0];
 const year = (item.postedAt ?? new Date().toISOString()).slice(0, 4);
-Astro.response.headers.set('Cache-Control', 'no-store');
+// Kept at the edge under the public change counter like any page (Train 8).
 ---
 
 <EmbedLayout title={item.title} canonical={`/item/${encodeURIComponent(item.slug)}`}>

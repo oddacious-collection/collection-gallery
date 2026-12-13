@@ -2,12 +2,19 @@
  * Serving public photo, video and caption files (MED-10). Exported through
  * `@cg/core/public`.
  *
- * A file is served only while ALL of these hold, checked on every request,
- * including when the bytes come from the edge cache (M7 step 5):
+ * A file is served only while ALL of these hold:
  * - the key is a known public variant (media_variants), never a master;
  * - its photo isn't removed;
  * - its item is publicly visible.
  * Anything else gets the same 404 as a key that never existed.
+ *
+ * With the edge cache on (Train 8 lane A2) the answer to that question, the
+ * file's "verdict" (public with its type, or not public), is kept under the
+ * public change counter (edge-cache.ts), so a hit needs no database: when
+ * the item is hidden the counter moves and the old verdict is unreachable
+ * within about 10–15 s (amends D-119 (6), which checked the database on
+ * every request). Videos fetched in ranges are never stored whole, but their
+ * verdict is, so their ranges skip the database too.
  *
  * Supports single-range `Range` requests (Safari needs them for video, M4)
  * and conditional requests (`If-None-Match` → 304).
@@ -16,14 +23,21 @@ import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { RANDOM_KEY_PATTERN } from '../ids.ts';
 import { publiclyVisible } from './items.ts';
-import { cachedFile, storeFile, type EdgeCache } from './edge-cache.ts';
+import {
+  cachedFile,
+  cachedVerdict,
+  storeFile,
+  storeVerdict,
+  type EdgeCache,
+} from './edge-cache.ts';
 
 /**
  * A visitor's own browser may keep a file for a day (MED-10's long-lived
  * caching, D-119 (7)): keys are never reused (MED-13), so a file never
- * changes. Only the visitor's browser (`private`): shared caches and
- * Cloudflare's edge keep it at most 60 s (D-45), so hiding an item takes
- * effect for everyone else within the AC's 60 s. Someone who already saw a
+ * changes. Only the visitor's browser (`private`): shared caches don't keep
+ * it, and our own edge cache serves it only after a current verdict
+ * (edge-cache.ts), so hiding an item takes effect for everyone else within
+ * the AC's 60 s (about 10–15 s). Someone who already saw a
  * photo may still see it from their own browser for up to a day; after that
  * the browser asks again and gets the 404. The owner chose a day over a
  * year (2026-12-04): it caps how long a hidden photo lingers there.
@@ -75,15 +89,21 @@ export async function servePublicMedia(
   edge: EdgeCache | null = null,
 ): Promise<Response | null> {
   if (!RANDOM_KEY_PATTERN.test(key)) return null;
-  const db = drizzle(d1);
-  const row = await db.get<{ format: string }>(sql`
-    SELECT v.format AS format
-    FROM media_variants v
-    JOIN media m ON m.id = v.media_id
-    JOIN items ON items.id = m.item_id
-    WHERE v.key = ${key} AND m.deleted_at IS NULL AND ${publiclyVisible}
-    LIMIT 1`);
-  if (!row) return null;
+  let format = edge ? await cachedVerdict(edge, request) : undefined;
+  if (format === undefined) {
+    const db = drizzle(d1);
+    const row = await db.get<{ format: string }>(sql`
+      SELECT v.format AS format
+      FROM media_variants v
+      JOIN media m ON m.id = v.media_id
+      JOIN items ON items.id = m.item_id
+      WHERE v.key = ${key} AND m.deleted_at IS NULL AND ${publiclyVisible}
+      LIMIT 1`);
+    format = row?.format ?? null;
+    if (edge) storeVerdict(edge, request, format);
+  }
+  if (format === null) return null;
+  const row = { format };
 
   // Visible: the bytes may come from the edge cache, which answers the
   // visitor's range and conditional headers itself.

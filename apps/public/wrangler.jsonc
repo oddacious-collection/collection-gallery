@@ -54,6 +54,9 @@
     },
   ],
   "r2_buckets": [{ "binding": "MEDIA_PUBLIC", "bucket_name": "cg-media-public-local" }],
+  // Train 8: the deployed version's id, part of every edge-cache key, so a
+  // deploy or rollback makes old copies unreachable (local: a new id each run).
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
   // Search is limited per visitor by VISITOR_LIMITER (D-105; D-53's shared
   // key is gone). Each environment has its own rate-limit namespaces.
   "ratelimits": [
@@ -81,6 +84,15 @@
       "name": "LOG_SUMMARY_LIMITER",
       "namespace_id": "1013",
       "simple": { "limit": 1, "period": 60 },
+    }, // Train 8 (rec. 5, D-105 family): renders of pages, feed fragments,
+    // embeds, the sitemap and 404s that the edge cache couldn't answer, per
+    // visitor. Over it: the busy page as 429 (nothing about the limit).
+    // Local is deliberately high so leak:local and e2e are never limited;
+    // staging is high too (see there); production is the real limit.
+    {
+      "name": "RENDER_LIMITER",
+      "namespace_id": "1040",
+      "simple": { "limit": 100000, "period": 60 },
     },
   ],
   // D-105: escalating limits per visitor (search, Surprise me, likes), one
@@ -136,6 +148,7 @@
         },
       ],
       "r2_buckets": [{ "binding": "MEDIA_PUBLIC", "bucket_name": "cg-media-public-staging" }],
+      "version_metadata": { "binding": "CF_VERSION_METADATA" },
       "ratelimits": [
         {
           "name": "CONTACT_LIMITER",
@@ -166,6 +179,14 @@
           "name": "LOG_SUMMARY_LIMITER",
           "namespace_id": "1014",
           "simple": { "limit": 1, "period": 60 },
+        },
+        // Train 8 (rec. 5): high on staging, so CI's e2e, the staging crawl
+        // and a load test aren't limited (staging has no edge cache, so
+        // every request renders).
+        {
+          "name": "RENDER_LIMITER",
+          "namespace_id": "1041",
+          "simple": { "limit": 100000, "period": 60 },
         },
       ],
       "durable_objects": {
@@ -201,8 +222,10 @@
         // covers only values that identify the Cloudflare account).
         "PUBLIC_ORIGIN": "https://oddacioustreasures.com",
         // Media on its own host (D-66 (7), D-119) and edge caching (D-45).
+        // Train 8: copies live under the public change counter; this is
+        // only their ceiling (an hour).
         "MEDIA_ORIGIN": "https://media.oddacioustreasures.com",
-        "EDGE_CACHE_SECONDS": "60",
+        "EDGE_CACHE_SECONDS": "3600",
         "OWNER_NAME": "Oddacious",
         // Production's own Turnstile widget (hostname oddacioustreasures.com
         // only; staging keeps its own, D-126 (8)); TURNSTILE_SECRET and
@@ -225,6 +248,7 @@
         },
       ],
       "r2_buckets": [{ "binding": "MEDIA_PUBLIC", "bucket_name": "cg-media-public-production" }],
+      "version_metadata": { "binding": "CF_VERSION_METADATA" },
       "ratelimits": [
         {
           "name": "CONTACT_LIMITER",
@@ -255,6 +279,14 @@
           "name": "LOG_SUMMARY_LIMITER",
           "namespace_id": "1024",
           "simple": { "limit": 1, "period": 60 },
+        },
+        // Train 8 (rec. 5): at most 120 uncached renders a minute per visitor
+        // (a heavy real visitor makes a few dozen; cache hits and photos
+        // don't count).
+        {
+          "name": "RENDER_LIMITER",
+          "namespace_id": "1042",
+          "simple": { "limit": 120, "period": 60 },
         },
       ],
       "durable_objects": {
