@@ -6,11 +6,12 @@
  * limit (D-103).
  */
 import Base from '../layouts/Base.astro';
+import { BUSY_HEADING, BUSY_MESSAGE, BUSY_TITLE } from '../lib/busy.ts';
 ---
 
-<Base title="Very busy" errorPage="busy">
-  <h1>Very busy right now</h1>
+<Base title={BUSY_TITLE} errorPage="busy">
+  <h1>{BUSY_HEADING}</h1>
   <p class="notice" role="status">
-    The site is very busy right now. Please try again in a little while.
+    {BUSY_MESSAGE}
   </p>
 </Base>

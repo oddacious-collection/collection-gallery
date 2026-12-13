@@ -6,6 +6,14 @@
  */
 import { RULE_HEADER } from '@cg/core/public';
 
+/**
+ * What the busy page says (BusyPage.astro). Generic on purpose: nothing about
+ * why, how long or which limit (D-103; tested in public-site-memory.test.ts).
+ */
+export const BUSY_TITLE = 'Very busy';
+export const BUSY_HEADING = 'Very busy right now';
+export const BUSY_MESSAGE = 'The site is very busy right now. Please try again in a little while.';
+
 /** The security-log rule of a busy answer (the pipeline takes the header off). */
 export const BUSY_RULE = 'busy';
 

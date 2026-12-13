@@ -35,7 +35,12 @@ import {
   siteInfoForNotFound,
   siteInfoWithoutDatabase,
 } from '../../../apps/public/src/lib/site.ts';
-import { failureKind } from '../../../apps/public/src/lib/busy.ts';
+import {
+  BUSY_HEADING,
+  BUSY_MESSAGE,
+  BUSY_TITLE,
+  failureKind,
+} from '../../../apps/public/src/lib/busy.ts';
 import { ACTOR } from './db-helpers.ts';
 import { makeJpeg, makeWebp } from './image-fixtures.ts';
 
@@ -319,6 +324,16 @@ describe('pages that need no database (I-2)', () => {
     await setName('Second');
     bump();
     expect((await siteInfo({})).name).toBe('Second');
+  });
+
+  it('the busy page says only that the site is busy: no limits, no durations (D-103)', () => {
+    const words = [BUSY_TITLE, BUSY_HEADING, BUSY_MESSAGE].join(' ');
+    expect(BUSY_MESSAGE).toBe(
+      'The site is very busy right now. Please try again in a little while.',
+    );
+    expect(words).not.toMatch(
+      /limit|rate|quota|throttl|block|second|minute|hour|day|until|wait|\d/i,
+    );
   });
 
   it("names the kind of failure for the log, never the error's text", () => {
