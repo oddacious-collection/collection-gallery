@@ -58,10 +58,13 @@ test('links the site makes are never redirected', async ({ page }) => {
 });
 
 test('the busy page is internal: from outside, /busy is the ordinary 404', async ({ request }) => {
-  const busy = await request.get(`${PUBLIC}/busy`);
-  const missing = await request.get(`${PUBLIC}/no-such-page-here`);
-  expect(busy.status()).toBe(404);
-  expect(await busy.text()).toBe(await missing.text());
+  const missing = await (await request.get(`${PUBLIC}/no-such-page-here`)).text();
+  // Astro also serves 500.astro (the busy page, lane B) as /500.
+  for (const path of ['/busy', '/500']) {
+    const res = await request.get(`${PUBLIC}${path}`);
+    expect(res.status(), path).toBe(404);
+    expect(await res.text(), path).toBe(missing);
+  }
 });
 
 test('pages, fragments, embeds and the sitemap may be kept; a search fragment may not', async ({

@@ -252,6 +252,11 @@ export const BEACON_PATH = '/beacon';
 export const LIKE_PATH = '/like';
 /** The busy page (I-2, lane B): the pipeline fetches it from the app; from outside it is a 404. */
 export const BUSY_PATH = '/busy';
+/**
+ * Pages that are the busy page (lane B: `busy.astro`, and `500.astro`, which
+ * Astro also serves as `/500`): from outside, the ordinary 404 (I-2).
+ */
+const INTERNAL_PATHS = new Set([BUSY_PATH, '/500']);
 /** An address no page has, for the ordinary 404 (an outside request for /busy). */
 const NOT_FOUND_PATH = '/__cg-not-found';
 /**
@@ -503,7 +508,7 @@ export function createPublicPipeline<Env extends object>(
           rule: '',
           response: new Response(null, { status: 301, headers: { Location: address.redirect } }),
         };
-      } else if (path === BUSY_PATH && read) {
+      } else if (INTERNAL_PATHS.has(path) && read) {
         // The busy page is for the pipeline only (I-2): from outside, the
         // ordinary 404, so nobody can fill the error alert with it.
         result = (await renderAllowed())

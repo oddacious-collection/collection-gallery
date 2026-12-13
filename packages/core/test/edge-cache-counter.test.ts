@@ -628,15 +628,17 @@ describe("rec. 5: a per-visitor limit on renders the cache couldn't answer", () 
 });
 
 describe('the busy page (I-2)', () => {
-  it('from outside, /busy is the ordinary 404', async () => {
+  it.each(['/busy', '/500'])('from outside, %s is the ordinary 404', async (path) => {
     const app = vi.fn(async (req: Request) =>
-      new URL(req.url).pathname === '/busy'
+      ['/busy', '/500'].includes(new URL(req.url).pathname)
         ? new Response('busy page', { status: 503 })
         : new Response('the 404 page', { status: 404 }),
     );
-    const res = await call(app, '/busy');
-    expect(res.status).toBe(404);
-    expect(await res.text()).toBe('the 404 page');
+    for (const method of ['GET', 'HEAD']) {
+      const res = await call(app, path, { init: { method } });
+      expect(res.status).toBe(404);
+      if (method === 'GET') expect(await res.text()).toBe('the 404 page');
+    }
   });
 
   it('a render that throws gives the busy page, not a bare 500', async () => {
