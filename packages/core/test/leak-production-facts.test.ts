@@ -306,6 +306,26 @@ describe('production facts: a small collection', () => {
         expect(m.label).not.toContain(w);
       }
     }
+    // D-192: sample pools and groups. An item's four addresses are one unit;
+    // groups are fixed words (status/kind/trash), never values.
+    const campo = facts.must404.filter((m) => m.path.includes('campo-del-cielo'));
+    expect(campo).toHaveLength(4);
+    expect(new Set(campo.map((m) => m.unit)).size).toBe(1);
+    for (const m of campo) {
+      expect(m.pool).toBe('hidden item');
+      expect(m.group).toMatch(/^[a-z]+\/[a-z]+(\/trashed)?$/);
+    }
+    expect(facts.must404.find((m) => m.path === `/media/${s.pubMedia.original}`)?.pool).toBe(
+      'private-bucket file',
+    );
+    expect(facts.must404.find((m) => m.path === `/media/${s.draftMedia.variant}`)).toMatchObject({
+      pool: 'public-bucket file',
+      group: expect.stringMatching(/^hidden photo: [a-z]+\/[a-z]+/),
+    });
+    expect(facts.must404.find((m) => m.path === '/category/secret-shelf')?.pool).toBeUndefined();
+    for (const m of facts.must404) {
+      for (const w of privateWords) expect(m.group ?? '').not.toContain(w);
+    }
     // A few hidden titles to search for, labelled.
     expect(facts.searches).toHaveLength(3);
     for (const q of facts.searches) {

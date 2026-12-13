@@ -10,6 +10,11 @@
  *      value found, any cookie of the site's own, and any hidden page or
  *      private file that isn't the identical 404.
  *
+ * Hidden addresses and private files are sampled (D-192, tests/leak/sample.ts):
+ * every kind of hidden thing present, then a random fill, a different sample
+ * each run. `--full` checks every one; `--seed N` repeats a run's sample (the
+ * log prints its seed). Private text is never sampled.
+ *
  * Reports print labels ("hidden item title #3") and counts, never values.
  * To see which value a label stands for, run it on your own computer with
  * `--explain` (refused in CI, whose logs are public).
@@ -17,11 +22,24 @@
  * Needs: CLOUDFLARE_ACCOUNT_ID, and in CI CLOUDFLARE_API_TOKEN (locally your own
  * `wrangler login` works). Origins come from the committed configs.
  */
-import { crawl, kindsLine, pacingReport, type CrawlOptions } from '../tests/leak/crawl.ts';
+import {
+  crawl,
+  healthLine,
+  kindsLine,
+  pacingReport,
+  type CrawlOptions,
+} from '../tests/leak/crawl.ts';
 import { ADMIN_ONLY_404 } from '../tests/leak/config.ts';
 import { readProductionFacts, type ProductionFacts } from '../tests/leak/production-facts.ts';
+import {
+  SAMPLE_PLAN,
+  sampleArgs,
+  sampleLine,
+  sampleMust404,
+  seededRandom,
+} from '../tests/leak/sample.ts';
 import { robotsTxt } from '../packages/core/src/public/seo.ts';
-import { d1Query } from './lib/d1.ts';
+import { d1QueryAsync } from './lib/d1.ts';
 import { readJsonc } from './lib/jsonc.ts';
 
 function env(name: string): string {
@@ -36,6 +54,14 @@ function env(name: string): string {
 const explain = process.argv.includes('--explain');
 if (explain && process.env['CI']) {
   console.error('leak-production: --explain prints private values; never in CI (public logs).');
+  process.exit(2);
+}
+
+let sampling: ReturnType<typeof sampleArgs>;
+try {
+  sampling = sampleArgs(process.argv);
+} catch (err) {
+  console.error(`leak-production: ${err instanceof Error ? err.message : 'bad arguments'}`);
   process.exit(2);
 }
 
@@ -134,7 +160,8 @@ if (!(await selfCheck())) failures++;
 
 // ------------------------------------------------------------ 2. Private facts
 const target = { kind: 'remote', env: 'production' } as const;
-const facts: ProductionFacts = await readProductionFacts(async (sql) => d1Query(target, sql));
+const factsStarted = Date.now();
+const facts: ProductionFacts = await readProductionFacts(async (sql) => d1QueryAsync(target, sql));
 const t = facts.totals;
 console.log(
   `Production holds ${t.items} items (${t.hidden} not public), ${t.media} photos and videos, ${t.categories} categories.`,
@@ -152,13 +179,27 @@ for (const c of checked) {
       (c.publicText ? `, ${c.publicText} skipped as also public text` : ''),
   );
 }
+console.log(`  (read in ${minutes(Date.now() - factsStarted)})`);
+
+// D-192: every kind of hidden thing, then a random fill; text is not sampled.
+const { chosen: must404, report } = sampling.full
+  ? { chosen: facts.must404, report: [] }
+  : sampleMust404(facts.must404, SAMPLE_PLAN, seededRandom(sampling.seed));
+console.log(
+  sampling.full
+    ? `Hidden addresses: checking all ${facts.must404.length} (--full).`
+    : `Hidden addresses: checking ${must404.length} of ${facts.must404.length} ` +
+        `(sample seed ${sampling.seed}; --seed ${sampling.seed} repeats it, --full checks all): ` +
+        sampleLine(report) +
+        '. Every private value is still looked for on every page.',
+);
 
 // ------------------------------------------------------------ 3. Crawl
 const crawlStarted = Date.now();
 const result = await crawl({
   ...common,
   forbidden: facts.forbidden,
-  must404: [...ADMIN_ONLY_404, ...facts.must404],
+  must404: [...ADMIN_ONLY_404, ...must404],
   must200: ['/', '/collections', '/search', '/about', '/privacy', '/using-photos', '/rss.xml'],
   searches: ['private', 'draft', 'wishlist', 'hidden', 'notes', 'inbox'],
   secretSearches: facts.searches,
@@ -176,12 +217,17 @@ if (result.pages < 5) {
 }
 failures += result.failures.length;
 console.log(`  Pages by kind: ${kindsLine(result.kinds)}`);
+const possibleLeaks = result.failures.length - result.unchecked;
 console.log(
   `Production crawl: ${result.requests} requests (${result.pages} pages, ${result.files} files), ` +
-    `${facts.forbidden.length} private values, ${ADMIN_ONLY_404.length + facts.must404.length} must-404 addresses, ` +
+    `${facts.forbidden.length} private values, ${ADMIN_ONLY_404.length + must404.length} must-404 addresses, ` +
     `${facts.searches.length} hidden-title searches: ` +
-    (result.failures.length === 0 ? 'no leaks.' : `${result.failures.length} FAILURES.`),
+    (result.failures.length === 0
+      ? 'no leaks.'
+      : `${result.failures.length} FAILURES (${possibleLeaks} possible leak(s), ` +
+        `${result.unchecked} could not be checked because the site kept erroring).`),
 );
+console.log(`  Site health: ${healthLine(result)}.`);
 // D-138: before the speed-up, 18-22 minutes on the real collection.
 console.log(`  ${pacingReport()}; the crawl took ${minutes(Date.now() - crawlStarted)}.`);
 
@@ -203,6 +249,13 @@ if (explain && result.failures.length > 0) {
 }
 
 if (failures > 0) {
+  if (result.unchecked > 0 && result.unchecked === result.failures.length) {
+    // D-192: nothing private was found, but some checks couldn't be done.
+    console.error(
+      '\nEvery failure is a check the site kept erroring on, not a private value found. ' +
+        'Run it again later; if the same ones fail, see "When it fails" in the runbook.',
+    );
+  }
   console.error(
     `\nProduction privacy-leak crawl FAILED: ${failures} problem(s). See docs/runbooks/production-leak-crawl.md.`,
   );

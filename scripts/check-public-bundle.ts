@@ -14,6 +14,11 @@
  *    local config (Workers AI has no local version, so a local run would
  *    spend real money) or in any other Worker, and the tests' fake model
  *    never in a build.
+ * 8. The public Worker's only storage is the public media bucket (D-192):
+ *    one R2 binding, MEDIA_PUBLIC, on a `cg-media-public-` bucket, in every
+ *    environment and in the build. Originals, captions and documents live
+ *    in the private bucket, so the public site can't serve them whatever
+ *    its code does; the leak crawls only spot-check those addresses.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -188,6 +193,32 @@ const realAi = (c: AiConfig | undefined) =>
         `apps/admin/dist/server/wrangler.json: wrong AI binding for a ${String(environment)} build`,
       );
     }
+  }
+}
+
+// 8. The public Worker reaches the public bucket only.
+{
+  type R2Config = { r2_buckets?: Array<{ binding?: unknown; bucket_name?: unknown }> };
+  const onlyPublic = (c: R2Config) =>
+    c.r2_buckets?.length === 1 &&
+    c.r2_buckets[0]?.binding === 'MEDIA_PUBLIC' &&
+    typeof c.r2_buckets[0].bucket_name === 'string' &&
+    c.r2_buckets[0].bucket_name.startsWith('cg-media-public-');
+  const c = readJsonc(path.join(root, 'apps/public/wrangler.jsonc')) as R2Config & {
+    env?: Record<string, R2Config>;
+  };
+  for (const [name, config] of [['local', c], ...Object.entries(c.env ?? {})] as const) {
+    if (!onlyPublic(config)) {
+      failures.push(
+        `apps/public/wrangler.jsonc (${name}): R2 must be exactly MEDIA_PUBLIC on a cg-media-public- bucket`,
+      );
+    }
+  }
+  const built = path.join(root, 'apps/public/dist/server/wrangler.json');
+  if (existsSync(built) && !onlyPublic(JSON.parse(readFileSync(built, 'utf8')) as R2Config)) {
+    failures.push(
+      'apps/public/dist/server/wrangler.json: R2 must be exactly MEDIA_PUBLIC on a cg-media-public- bucket',
+    );
   }
 }
 

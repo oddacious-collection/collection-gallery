@@ -1,4 +1,4 @@
-# The production leak crawl (D-116, D-128, D-180)
+# The production leak crawl (D-116, D-128, D-180, D-192)
 
 `npm run leak:production` is the last check of INV-1 ("private never leaks"),
 done on the real site with the real collection.
@@ -59,6 +59,33 @@ planted markers. Instead it:
    if the admin-only addresses exist on the public host, or if the site sets
    a cookie.
 
+**Hidden addresses are sampled; private text never is (D-192).** Each run
+checks:
+
+- 40 hidden items, with all four of each one's addresses;
+- 100 hidden or removed photos;
+- 10 private originals, captions or documents.
+
+Every kind of hidden thing present (draft, private, wishlist, trashed, a
+removed photo) is always among them, and so is every address with unusual
+characters; the rest is random, so each run checks different ones. All
+hidden categories and admin-only addresses are checked every time. Why
+that's enough: whether a hidden thing is served is decided by the same one
+or two database queries whatever the item, and only _why_ it is hidden can
+change the answer. The public site has no access at all to the private
+storage where originals live (`check:bundle` checks that on every build).
+And every private value, every photo's storage key included, is still
+looked for on every page. The log names the sample's seed.
+
+**Server errors are not leaks (D-192).** If the site answers with a server
+error or doesn't answer in time, the crawler waits (about 2, 5, then 10
+seconds), tries again and slows itself down. A check that still can't be
+done fails as "could not be checked", counted apart from possible leaks. A
+hidden address that answers normally (200) or redirects is never retried:
+that is what a leak looks like. A not-found page that looks different is
+compared with a made-up address of the same kind fetched at that moment,
+and fails only if it keeps differing.
+
 **Text is matched in pieces** ("segments"): a note or description is cut at
 line breaks and at the characters a web page or Markdown may change (`& < > " '`
 `* _ # [ ]` and so on), and each piece of 12 or more characters (6 or more for
@@ -89,9 +116,11 @@ collection in.
 ## Cost and side effects
 
 - No money: D1 reads (about 50 queries) and one crawl, all inside the free
-  allowances. Time: about 1 minute of reading plus the crawl (with the
-  collection in, about 8,200 requests: 18 to 22 minutes before D-138's
-  speed-up, expected under 10 after it; the log ends with the time taken).
+  allowances. Time: about 15 seconds of reading (4 queries at a time) plus the
+  crawl. On 2026-12-11 it made 10,293 requests in 2.3 minutes, 7,649 of them
+  hidden addresses. With sampling (D-192), expect about 2,600 requests and
+  under 2 minutes in all; the log ends with the time taken. `--full` checks
+  every hidden address, as before.
 - **It shows up in the security log.** The crawl is one visitor asking for
   thousands of pages and hidden addresses, so the hourly detections will
   report it (very heavy use, maybe bulk downloading: about 2 findings) in
@@ -108,7 +137,14 @@ A failure means private data **may be visible to anyone right now**.
 
 1. **Read the failure lines** in the job log. Each names where (a page or a
    label) and what (a label such as `item note #2`), or which address didn't
-   answer 404.
+   answer 404. The summary splits them into **possible leaks** and checks
+   that **could not be checked** (the site kept erroring), and a "Site
+   health" line counts the server errors seen.
+   - _Only "could not be checked" failures:_ nothing private was found; the
+     site was struggling (2026-12-11: 358 such failures under the crawl's
+     own load, all fine 25 minutes later). Run it again later. If the same
+     addresses keep erroring, that is a bug in the site to fix, but not a
+     leak.
 2. **Rule out the harmless causes first:**
    - _A change you made in the admin during the run_ (you published an item
      while the crawl ran, so its title was "hidden" when read). Re-run the
@@ -150,6 +186,14 @@ started by hand.
 
 **In GitHub (usual):** Actions → Production leak crawl → Run workflow, branch
 `main`. Under 10 minutes expected (D-138); no approval needed.
+
+**Every hidden address, or the same sample again:** in GitHub, tick
+**full** when you click Run workflow (or
+`gh workflow run leak-production.yml --ref main -f full=true`) to check
+every hidden address and private file, as before D-192: worth it after a
+big import or a change to how hiding works. On your computer, `-- --full`
+does the same, and `-- --seed N` (with the seed a run's log printed)
+checks exactly the same sample again, for example after fixing a failure.
 
 **On your computer** (for `--explain`, or while GitHub is down):
 `npm run leak:production` needs `CLOUDFLARE_ACCOUNT_ID`; in
