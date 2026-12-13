@@ -26,9 +26,10 @@ test.describe('busy page (I-2)', () => {
     const html = await res.text();
     expect(html).toContain('very busy right now');
     expect(html).toContain('<meta name="robots" content="noindex, follow">');
-    const main = /<main[^>]*>([\s\S]*)<\/main>/.exec(html)?.[1] ?? '';
-    expect(main).toContain('Please try again in a little while.');
-    expect(main).not.toMatch(/limit|rate|second|minute|hour|\d/i);
+    // The words a visitor reads (tags removed: `<h1>` has a digit in it).
+    const words = (/<main[^>]*>([\s\S]*)<\/main>/.exec(html)?.[1] ?? '').replace(/<[^>]*>/g, ' ');
+    expect(words).toContain('Please try again in a little while.');
+    expect(words).not.toMatch(/limit|rate|second|minute|hour|\d/i);
   });
 
   test('accessible, and sends no beacon', async ({ page }) => {
