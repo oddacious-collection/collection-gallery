@@ -8,7 +8,9 @@ import {
   controlPathFor,
   crawl,
   healthLine,
+  PRODUCTION_RATES,
   tagVariantShape,
+  takeRateTurn,
   type CrawlOptions,
 } from '../../../tests/leak/crawl.ts';
 import {
@@ -52,6 +54,7 @@ const run = (opts: Partial<CrawlOptions>) =>
     shuffles: false,
     maxRequests: 200,
     retryDelaysMs: [0, 0, 0],
+    limitedDelaysMs: [0, 0],
     ...opts,
   });
 
@@ -340,5 +343,64 @@ describe("sampling real data's must-404 checks (D-192)", () => {
     expect(sampleArgs(['node', 'x', '--seed', '123'])).toEqual({ full: false, seed: 123 });
     expect(() => sampleArgs(['node', 'x', '--seed', 'abc'])).toThrow();
     expect(Number.isInteger(sampleArgs(['node', 'x']).seed)).toBe(true);
+  });
+});
+
+describe('crawler: Train 8 limits (rates, and 429 means "later")', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('tries a page again after a 429 and checks it then', async () => {
+    serve({
+      '/': (n) => (n === 1 ? { status: 429 } : { status: 200, body: '<html>secret note</html>' }),
+    });
+    const r = await run({ forbidden: [{ label: 'item note #1', value: 'secret note' }] });
+    expect(r.failures).toEqual(['/: contains item note #1']);
+    expect(r.limited).toBe(1);
+    expect(r.recovered).toBe(1);
+    expect(healthLine(r)).toContain('1 "try again later" (429) answer(s)');
+  });
+
+  it('never passes a hidden address on a 429: still refused after the retries, it is unchecked', async () => {
+    const counts = serve({ ...HOME, '/item/hidden': { status: 429 } });
+    const r = await run({ must404: [{ label: 'hidden item #1', path: '/item/hidden' }] });
+    expect(r.failures).toEqual(['hidden item #1: could not be checked (answered 429, 3 tries)']);
+    expect(r.unchecked).toBe(1);
+    expect(counts.get('/item/hidden')).toBe(3);
+  });
+
+  it('a 429 on a search is still a refusal, never tried again (D-105)', async () => {
+    const counts = serve({ ...HOME, '/search?q=iron': { status: 429 } });
+    const r = await run({ searches: ['iron'] });
+    expect(r.failures).toEqual([
+      '/search?q=iron: limited (429); is someone else on this address using search or Surprise me?',
+    ]);
+    expect(counts.get('/search?q=iron')).toBe(1);
+  });
+
+  it('spaces pages at the page rate and files only at the total rate', () => {
+    const gates = { total: 0, pages: 0 };
+    const rates = { totalPerSecond: 10, pagesPerSecond: 2 };
+    // A page at 0 takes its turn; the next page must wait 500 ms.
+    expect(takeRateTurn(gates, rates, true, 0)).toBe(0);
+    expect(takeRateTurn(gates, rates, true, 50)).toBe(450);
+    // A file only waits for the total rate (100 ms), not behind the page.
+    expect(takeRateTurn(gates, rates, false, 50)).toBe(50);
+    expect(takeRateTurn(gates, rates, false, 100)).toBe(0);
+    expect(takeRateTurn(gates, rates, false, 150)).toBe(50);
+    expect(takeRateTurn(gates, rates, false, 200)).toBe(0);
+    // The waiting page gets its turn at 500, and nothing was booked ahead.
+    expect(takeRateTurn(gates, rates, true, 499)).toBe(1);
+    expect(takeRateTurn(gates, rates, true, 500)).toBe(0);
+    expect(takeRateTurn(gates, rates, false, 520)).toBe(80);
+    // Production's numbers: at most 108 pages and 720 requests a minute.
+    const prod = { total: 0, pages: 0 };
+    let pages = 0;
+    let all = 0;
+    for (let t = 0; t < 60_000; t++) {
+      if (takeRateTurn(prod, PRODUCTION_RATES, true, t) === 0) pages++;
+      if (takeRateTurn(prod, PRODUCTION_RATES, false, t) === 0) all++;
+    }
+    expect(pages).toBeLessThanOrEqual(108);
+    expect(pages + all).toBeLessThanOrEqual(720);
   });
 });

@@ -32,6 +32,17 @@
  * compared with an unknown address on the same route fetched at that moment
  * (PUB-15 is "hidden looks like unknown", not "like the page saved at the
  * start"), and fails only if it keeps differing.
+ *
+ * Pacing (Train 8): production and staging sit behind a Cloudflare
+ * rate-limiting rule (more than 200 requests in 10 s from one address is
+ * blocked for 10 s), and production's Worker answers "try again later"
+ * (429) to a visitor with more than 120 uncached renders a minute. So
+ * `rates` spaces requests: on production 12 a second in all and 1.8 a
+ * second for anything but /media/ files (`PRODUCTION_RATES`). A 429 on
+ * anything but a search or a shuffle means "later": every request waits
+ * about a minute, then it is tried again (twice); still refused, it is
+ * "could not be checked", never a pass. A 429 on a search or a shuffle is
+ * still a refusal (D-105: tries made while blocked count).
  */
 
 import {
@@ -62,6 +73,72 @@ const pacers = new Map<LimitAction, { times: number[]; turn: Promise<void>; wait
  * the crawler only paces more, never less.
  */
 const searchRuns = new Map<string, SearchRun>();
+
+/**
+ * Request rates for the whole process (Train 8): the self-check and every
+ * phase are one visitor to Cloudflare's rate-limiting rule and to the
+ * Worker's limit on uncached renders, so they share one schedule. Each
+ * holds the earliest time the next request of its kind may start.
+ */
+const rateGates = { total: 0, pages: 0 };
+
+/**
+ * How fast a crawl may send requests (Train 8). Left out: as fast as the
+ * pool allows (the local suite).
+ */
+export interface RateLimits {
+  /**
+   * Every request, both hosts (Cloudflare's rule: more than 200 in 10 s
+   * from one address is blocked for 10 s).
+   */
+  totalPerSecond?: number;
+  /**
+   * Everything but /media/ files: pages, feed fragments, embeds, the
+   * sitemap and not-found answers, which the Worker counts as uncached
+   * renders (more than 120 a minute per visitor answers "try again later").
+   */
+  pagesPerSecond?: number;
+}
+
+/**
+ * Production (Train 8): at most 12 requests a second in all, well inside
+ * 200 per 10 s, and 1.8 pages a second (108 a minute, inside 120): on its
+ * first pass almost every page the crawl asks for is a cache miss.
+ */
+export const PRODUCTION_RATES: RateLimits = { totalPerSecond: 12, pagesPerSecond: 1.8 };
+/** Staging (Train 8): its render limit is set high, so only Cloudflare's rule applies. */
+export const STAGING_RATES: RateLimits = { totalPerSecond: 12 };
+
+/**
+ * Takes this request's turn under `rates` at `now` if it is free, and
+ * returns 0; otherwise returns how long to wait before asking again.
+ * Nothing is booked ahead: a page waiting for the page rate doesn't hold up
+ * files, which only need the total rate. Exported for its test.
+ */
+export function takeRateTurn(
+  gates: { total: number; pages: number },
+  rates: RateLimits,
+  page: boolean,
+  now: number,
+): number {
+  let at = now;
+  if (rates.totalPerSecond) at = Math.max(at, gates.total);
+  if (page && rates.pagesPerSecond) at = Math.max(at, gates.pages);
+  if (at > now) return at - now;
+  if (rates.totalPerSecond) gates.total = now + 1000 / rates.totalPerSecond;
+  if (page && rates.pagesPerSecond) gates.pages = now + 1000 / rates.pagesPerSecond;
+  return 0;
+}
+
+/** Waits for this request's turn under `rates` (none: no wait). */
+async function rateTurn(rates: RateLimits | undefined, page: boolean): Promise<void> {
+  if (!rates) return;
+  for (;;) {
+    const wait = takeRateTurn(rateGates, rates, page, Date.now());
+    if (wait === 0) return;
+    await new Promise((r) => setTimeout(r, wait));
+  }
+}
 
 /** Address parameters that page through a list or show it differently: never part of a search. */
 const PAGING_PARAMS = new Set(['page', 'view', 'offset', 'limit', 'i', 'shuffle', 'n']);
@@ -255,6 +332,14 @@ export interface CrawlOptions {
    * as many tries again as entries. Tests pass zeros.
    */
   retryDelaysMs?: readonly number[];
+  /**
+   * Pauses before each new try after a 429 on a page or file that isn't a
+   * search or a shuffle (Train 8): Cloudflare's rule or the Worker's render
+   * limit, both of which mean "later". Default about a minute, twice.
+   */
+  limitedDelaysMs?: readonly number[];
+  /** Request rates (Train 8): production and staging; left out locally. */
+  rates?: RateLimits;
   log?: (line: string) => void;
 }
 
@@ -268,6 +353,8 @@ export interface CrawlResult {
   unchecked: number;
   /** Server errors and timeouts seen, and how many requests got a proper answer on a later try. */
   serverErrors: number;
+  /** "Try again later" answers (429) seen (Train 8): the crawl was going too fast for a limit. */
+  limited: number;
   recovered: number;
   /** Pages per kind of address (`pageKind`), most first: shapes, never slugs. */
   kinds: [string, number][];
@@ -275,15 +362,31 @@ export interface CrawlResult {
 
 /** The site's health during a crawl, for the log (D-192). */
 export function healthLine(
-  r: Pick<CrawlResult, 'serverErrors' | 'recovered' | 'unchecked'>,
+  r: Pick<CrawlResult, 'serverErrors' | 'recovered' | 'unchecked'> & { limited?: number },
 ): string {
-  if (r.serverErrors === 0) return 'the site answered every request without a server error';
+  const limited = r.limited ?? 0;
+  if (r.serverErrors === 0 && limited === 0) {
+    return 'the site answered every request without a server error or a "try again later"';
+  }
+  const parts = [
+    r.serverErrors ? `${r.serverErrors} server error(s) or timeout(s)` : '',
+    limited
+      ? `${limited} "try again later" (429) answer(s): the crawl went too fast for a limit`
+      : '',
+  ].filter(Boolean);
   return (
-    `the site had ${r.serverErrors} server error(s) or timeout(s); ${r.recovered} request(s) ` +
+    `the site had ${parts.join(' and ')}; ${r.recovered} request(s) ` +
     `got a proper answer on a later try` +
     (r.unchecked ? `, ${r.unchecked} could not be checked` : '')
   );
 }
+
+/**
+ * Pauses before trying again after a 429 (Train 8): about a minute each
+ * (±25 %), twice. Cloudflare's block lasts 10 s and the Worker's render
+ * limit counts a minute, so either has lapsed by then.
+ */
+export const LIMITED_DELAYS_MS: readonly number[] = [60_000, 60_000];
 
 /**
  * Pauses before trying a request again (D-192): about 2, 5 and 10 seconds,
@@ -431,9 +534,11 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
   const limit = Math.max(1, opts.concurrency ?? (local ? 3 : REMOTE_CONCURRENCY));
   const delays = opts.retryDelaysMs ?? RETRY_DELAYS_MS;
+  const limitedDelays = opts.limitedDelaysMs ?? LIMITED_DELAYS_MS;
   const failures: string[] = [];
   let unchecked = 0;
   let serverErrors = 0;
+  let limited = 0;
   let recovered = 0;
 
   /**
@@ -478,6 +583,21 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     const wait = Math.max(
       jittered(ms),
       Number.isFinite(asked) && asked > 0 ? Math.min(asked * 1000, MAX_RETRY_AFTER_MS) : 0,
+    );
+    pausedUntil = Math.max(pausedUntil, Date.now() + wait);
+  };
+  /**
+   * A 429 (Train 8): the crawl is over a limit, so every request waits
+   * about `ms` (they all count against the same limit), and fewer go at once.
+   */
+  const holdOff = (ms: number, res: Response) => {
+    limited++;
+    goodStreak = 0;
+    limitNow = Math.max(1, Math.floor(limitNow / 2));
+    const asked = Number(res.headers.get('retry-after'));
+    const wait = Math.max(
+      jittered(ms),
+      Number.isFinite(asked) && asked > 0 ? Math.min(asked * 1000, 2 * 60_000) : 0,
     );
     pausedUntil = Math.max(pausedUntil, Date.now() + wait);
   };
@@ -576,7 +696,8 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
 
   /**
    * What a request ended with. `serverError`: the site kept failing (5xx,
-   * timeout or dropped connection on every try), so nothing was checked;
+   * timeout or dropped connection on every try, or a 429 on every try of
+   * anything but a search or a shuffle), so nothing was checked;
    * `why` says how, safe to print ("answered 503", "TimeoutError").
    */
   interface Got {
@@ -638,9 +759,13 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     let got: { res: Response; buf: Uint8Array } | null;
     let why = '';
     let tries = 0;
+    let errors = 0;
+    let refusals = 0;
+    const page = !path.startsWith('/media/');
     for (;;) {
       requests++;
       tries++;
+      await rateTurn(opts.rates, page);
       await acquire();
       try {
         got = await attempt();
@@ -650,14 +775,23 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
       } finally {
         release();
       }
-      if (got !== null && !isServerError(got.res.status)) {
+      const status = got?.res.status;
+      if (got !== null && status === 429) {
+        // Train 8: too fast for a limit. Everyone waits; a search or a
+        // shuffle is reported as refused by the caller (D-105), anything
+        // else is tried again after the pause.
+        why = 'answered 429';
+        holdOff(limitedDelays[Math.min(++refusals, limitedDelays.length) - 1] ?? 0, got.res);
+        if (!retry || refusals > limitedDelays.length || requests >= max) break;
+      } else if (got !== null && !isServerError(got.res.status)) {
         answeredWell();
         if (tries > 1) recovered++;
         break;
+      } else {
+        if (got !== null) why = `answered ${got.res.status}`;
+        slowDown(delays[Math.min(++errors, delays.length) - 1] ?? 0, got?.res ?? null);
+        if (!retry || errors > delays.length || requests >= max) break;
       }
-      if (got !== null) why = `answered ${got.res.status}`;
-      slowDown(delays[Math.min(tries, delays.length) - 1] ?? 0, got?.res ?? null);
-      if (!retry || tries > delays.length || requests >= max) break;
       log(`retrying ${show(path, 80)} (${why})`);
     }
     if (got === null) {
@@ -677,7 +811,16 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     const text = TEXT_TYPES.test(type)
       ? new TextDecoder().decode(buf)
       : new TextDecoder('latin1').decode(buf);
-    return { res, type, text, tries, serverError: isServerError(res.status), why };
+    return {
+      res,
+      type,
+      text,
+      tries,
+      // A 429 left after every try is "couldn't check" too; one on a search
+      // or a shuffle (no retry) stays the caller's refusal (D-105).
+      serverError: isServerError(res.status) || (retry && res.status === 429),
+      why,
+    };
   };
 
   /**
@@ -997,6 +1140,7 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     failures,
     unchecked,
     serverErrors,
+    limited,
     recovered,
     kinds: byCount,
   };

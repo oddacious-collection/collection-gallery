@@ -77,6 +77,22 @@ storage where originals live (`check:bundle` checks that on every build).
 And every private value, every photo's storage key included, is still
 looked for on every page. The log names the sample's seed.
 
+**It goes slowly on purpose (Train 8).** Since Train 8 the public site has
+two limits that would stop any fast visitor, the crawl included:
+
+- Cloudflare's rate-limiting rule: more than 200 requests in 10 seconds
+  from one address is blocked for 10 seconds;
+- the site's own limit on pages it has to build fresh: more than 120 a
+  minute per visitor gets "try again later".
+
+So the crawl sends at most 12 requests a second in all, and at most 1.8 a
+second for anything but photo files (on its first pass almost every page
+it asks for is built fresh). If it still gets a "try again later" (429),
+everything waits about a minute and that request is tried again, twice. A
+429 is never a pass and never a leak; if it persists, that check fails as
+"could not be checked". The staging crawl keeps to 12 a second (staging's
+own limit is set high); the local suite isn't paced.
+
 **Server errors are not leaks (D-192).** If the site answers with a server
 error or doesn't answer in time, the crawler waits (about 2, 5, then 10
 seconds), tries again and slows itself down. A check that still can't be
@@ -118,9 +134,12 @@ collection in.
 - No money: D1 reads (about 50 queries) and one crawl, all inside the free
   allowances. Time: about 15 seconds of reading (4 queries at a time) plus the
   crawl. On 2026-12-11 it made 10,293 requests in 2.3 minutes, 7,649 of them
-  hidden addresses. With sampling (D-192), expect about 2,600 requests and
-  under 2 minutes in all; the log ends with the time taken. `--full` checks
-  every hidden address, as before.
+  hidden addresses. With sampling (D-192), expect about 2,600 requests; at
+  Train 8's pace (1.8 pages a second, above) that is **about 20–25
+  minutes**. The job allows 60. The log ends with the time taken. `--full`
+  checks every hidden address, as before: at that pace about 40 minutes
+  (the ~1,700 hidden-item addresses count as pages; photo files only need
+  the 12 a second), still inside the job's 60.
 - **It shows up in the security log.** The crawl is one visitor asking for
   thousands of pages and hidden addresses, so the hourly detections will
   report it (very heavy use, maybe bulk downloading: about 2 findings) in
@@ -185,7 +204,7 @@ started by hand.
 ## Running it by hand
 
 **In GitHub (usual):** Actions → Production leak crawl → Run workflow, branch
-`main`. Under 10 minutes expected (D-138); no approval needed.
+`main`. About 20–25 minutes expected (Train 8's pace); no approval needed.
 
 **Every hidden address, or the same sample again:** in GitHub, tick
 **full** when you click Run workflow (or
@@ -228,7 +247,7 @@ only **read** the database, like `production-backups` (D-126 (7)).
    | `ACCESS_TEAM_DOMAIN`    | the same team domain as in `production` (only used to hide it from logs) |
 
 3. **Try it:** Actions → Production leak crawl → Run workflow, branch `main`.
-   It should pass in under about 10 minutes. If it stops at "Is the production-crawl
+   It should pass in about 20–25 minutes. If it stops at "Is the production-crawl
    environment set up?", a secret is missing. If Wrangler refuses the token
    (an authentication error), tell Claude: Cloudflare's documentation says
    D1 Read is enough to read, but only a real run proves it.

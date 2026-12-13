@@ -27,6 +27,7 @@ import {
   healthLine,
   kindsLine,
   pacingReport,
+  PRODUCTION_RATES,
   type CrawlOptions,
 } from '../tests/leak/crawl.ts';
 import { ADMIN_ONLY_404 } from '../tests/leak/config.ts';
@@ -88,11 +89,14 @@ const ignoreCookies: string[] = [];
 if (process.env['CI']) env('CLOUDFLARE_API_TOKEN');
 env('CLOUDFLARE_ACCOUNT_ID');
 
-const common: Pick<CrawlOptions, 'base' | 'mediaBase' | 'headers' | 'ignoreCookies'> = {
+// Train 8: under Cloudflare's rate-limiting rule and the Worker's limit on
+// uncached renders (12 requests a second in all, 1.8 pages a second).
+const common: Pick<CrawlOptions, 'base' | 'mediaBase' | 'headers' | 'ignoreCookies' | 'rates'> = {
   base,
   mediaBase,
   headers,
   ignoreCookies,
+  rates: PRODUCTION_RATES,
 };
 
 // ------------------------------------------------------------ 1. Reachable
