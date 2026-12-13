@@ -429,6 +429,37 @@ describe('collapsing identical renders in one isolate', () => {
   });
 });
 
+describe('renderOnce, directly', () => {
+  it('a waiting request renders its own if the first takes too long', async () => {
+    const { renderOnce } = await import('../src/public/edge-cache.ts');
+    const key = `k-${Math.random()}`;
+    const stuck = renderOnce(key, () => new Promise<never>(() => undefined));
+    void stuck.catch(() => undefined);
+    const own = await renderOnce(
+      key,
+      async () => ({ rule: '', response: new Response('mine') }),
+      20,
+    );
+    expect(await own.response.text()).toBe('mine');
+    expect(own.store).toBeNull();
+  });
+
+  it('a render stuck longer than the wait no longer holds its key', async () => {
+    const { renderOnce } = await import('../src/public/edge-cache.ts');
+    const key = `k-${Math.random()}`;
+    void renderOnce(key, () => new Promise<never>(() => undefined), 10).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 15));
+    // Takes the key over at once (no wait) and its answer can be stored.
+    const next = await renderOnce(
+      key,
+      async () => ({ rule: '', response: new Response('fresh') }),
+      10,
+    );
+    expect(await next.response.text()).toBe('fresh');
+    expect(next.store).not.toBeNull();
+  });
+});
+
 describe('search and the other live routes are never cached', () => {
   it.each(['/search?q=iron', '/feed?q=iron&offset=0&limit=2', '/slideshow', '/contact'])(
     '%s renders every time',

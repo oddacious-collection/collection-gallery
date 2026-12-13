@@ -57,6 +57,11 @@ export const EDGE_CC_HEADER = 'x-cg-edge-cc';
 export const EDGE_STATUS_HEADER = 'x-cg-edge-status';
 /** Where keys live: a path on the request's own origin that no page uses. */
 export const EDGE_KEY_PREFIX = '/.cg-cache/v/';
+/**
+ * A request waiting for another's render gives up after this and renders its
+ * own (the first request may have been cancelled mid-render).
+ */
+export const EDGE_WAIT_MS = 10_000;
 /** Answers bigger than this aren't stored or shared (pages are tens of KB). */
 export const EDGE_SHARE_MAX_BYTES = 4 * 1024 * 1024;
 
@@ -218,14 +223,16 @@ export interface Rendered {
 }
 
 /** Renders in flight in this isolate, by key. */
-const rendering = new Map<string, Promise<SharedAnswer | null>>();
+const rendering = new Map<string, { promise: Promise<SharedAnswer | null>; since: number }>();
 
 /**
  * One render per key at a time in this isolate (rec. 2). The first request
  * renders; requests arriving meanwhile wait for it and get a copy of its
  * answer if that answer may be stored for everyone (`storable`), or render
  * their own if not. A failed render fails the waiting requests too (they
- * get the busy page) rather than starting a render each.
+ * get the busy page) rather than starting a render each. Only plain bytes
+ * cross from one request to another (Workers forbids sharing a Response),
+ * and a request never waits longer than EDGE_WAIT_MS for another's render.
  *
  * Returns the answer to send, and `store` when this request rendered an
  * answer that should be put in the cache.
@@ -233,11 +240,21 @@ const rendering = new Map<string, Promise<SharedAnswer | null>>();
 export async function renderOnce(
   key: string,
   render: () => Promise<Rendered>,
+  waitMs = EDGE_WAIT_MS,
 ): Promise<Rendered & { store: SharedAnswer | null }> {
-  const running = rendering.get(key);
+  const entry = rendering.get(key);
+  // A render older than the wait is presumed lost (its request cancelled):
+  // this request takes its place.
+  const running = entry && Date.now() - entry.since < waitMs ? entry.promise : undefined;
   if (running) {
-    const shared = await running;
-    if (shared) return { rule: '', response: answerFrom(shared), store: null };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => resolve('late'), waitMs);
+    });
+    const shared = await Promise.race([running, late]).finally(() => clearTimeout(timer));
+    if (shared && shared !== 'late') {
+      return { rule: '', response: answerFrom(shared), store: null };
+    }
     return { ...(await render()), store: null };
   }
   let settle!: { resolve: (s: SharedAnswer | null) => void; reject: (e: unknown) => void };
@@ -246,7 +263,8 @@ export async function renderOnce(
   });
   // Nobody may be waiting: a failure here must not go unhandled.
   promise.catch(() => undefined);
-  rendering.set(key, promise);
+  const mine = { promise, since: Date.now() };
+  rendering.set(key, mine);
   try {
     const out = await render();
     if (!storable(out.response, out.rule) || !out.response.body) {
@@ -269,7 +287,7 @@ export async function renderOnce(
     settle.reject(err);
     throw err;
   } finally {
-    if (rendering.get(key) === promise) rendering.delete(key);
+    if (rendering.get(key) === mine) rendering.delete(key);
   }
 }
 
