@@ -29,8 +29,9 @@ export const GET: APIRoute = async () => {
   return new Response(sitemapXml(entries), {
     headers: {
       'Content-Type': 'application/xml; charset=utf-8',
-      // Making an item private removes it everywhere within 60 s (M1), so no caching.
-      'Cache-Control': 'no-store',
+      // No Cache-Control of its own, like the pages: the pipeline keeps it at
+      // the edge under the public change counter (Train 8), so making an item
+      // private makes the old copy unreachable within about 15 s (M1's 60 s).
     },
   });
 };

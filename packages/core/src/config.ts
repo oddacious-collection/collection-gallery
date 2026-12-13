@@ -27,8 +27,13 @@ export const Origin = z.string().refine((v) => parseOrigin(v) !== null, {
 
 export const OwnerName = z.string().trim().min(1).max(100);
 
-/** The longest a page or file may stay in Cloudflare's edge cache (D-45: hiding works within 60 s). */
-export const EDGE_CACHE_MAX_SECONDS = 60;
+/**
+ * The longest a copy may be served from Cloudflare's edge cache (Train 8: an
+ * hour). Copies are keyed by the public change counter (public/edge-cache.ts),
+ * so hiding still reaches every page within the 60 s of D-45 (about 10–15 s);
+ * this ceiling only bounds a missed trigger and keeps dates fresh.
+ */
+export const EDGE_CACHE_MAX_SECONDS = 3600;
 
 /**
  * True only for loopback hostnames. Used to confine dev-server behaviour to a
@@ -86,8 +91,9 @@ export const PublicConfigSchema = z
      */
     MEDIA_ORIGIN: Origin.optional(),
     /**
-     * Edge caching (D-45, M7 step 5): how many seconds a page or media file
-     * may be kept in Cloudflare's cache, at most 60. Left out or 0: off.
+     * Edge caching (D-45, M7 step 5, Train 8): the most seconds a copy may
+     * be served from Cloudflare's cache, at most 3600; copies are keyed by
+     * the public change counter. Left out or 0: off.
      */
     EDGE_CACHE_SECONDS: z.coerce.number().int().min(0).max(EDGE_CACHE_MAX_SECONDS).optional(),
   })

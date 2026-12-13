@@ -19,7 +19,7 @@ const [{ cards, total }, site] = await Promise.all([
   siteInfo(),
 ]);
 const href = absolute(`/category/${encodeURIComponent(slug)}`);
-Astro.response.headers.set('Cache-Control', 'no-store');
+// Kept at the edge under the public change counter like any page (Train 8).
 ---
 
 <EmbedLayout title={category.name} canonical={`/category/${encodeURIComponent(slug)}`}>

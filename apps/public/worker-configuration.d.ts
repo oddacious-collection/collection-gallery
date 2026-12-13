@@ -11,6 +11,7 @@ interface __BaseEnv_Env {
 	COUNT_LIMITER: RateLimit;
 	LOG_LIMITER: RateLimit;
 	LOG_SUMMARY_LIMITER: RateLimit;
+	RENDER_LIMITER: RateLimit;
 	ENVIRONMENT: string;
 	PUBLIC_ORIGIN: string;
 	OWNER_NAME: string;
@@ -37,6 +38,7 @@ declare namespace Cloudflare {
 		COUNT_LIMITER: RateLimit;
 		LOG_LIMITER: RateLimit;
 		LOG_SUMMARY_LIMITER: RateLimit;
+		RENDER_LIMITER: RateLimit;
 		ENVIRONMENT: string;
 		PUBLIC_ORIGIN: string;
 		OWNER_NAME: string;

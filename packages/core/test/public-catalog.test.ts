@@ -4,7 +4,7 @@
  * the admin data layer, exactly as the owner would.
  */
 import { env } from 'cloudflare:workers';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createCategory, moveCategory, updateCategory } from '../src/admin/categories.ts';
 import {
   createItem,
@@ -37,6 +37,14 @@ import {
 import type { PlannedPart } from '../src/media/index.ts';
 import { randomKey, ulid } from '../src/ids.ts';
 import { ACTOR } from './db-helpers.ts';
+
+/** The public change counter's value now (migration 0026). */
+async function counter(): Promise<string> {
+  const row = await env.DB.prepare('SELECT version FROM public_version WHERE id = 1').first<{
+    version: number;
+  }>();
+  return String(row?.version);
+}
 import { makeJpeg, makeWebp } from './image-fixtures.ts';
 
 let n = 0;
@@ -468,10 +476,16 @@ describe('media serving (MED-10)', () => {
     expect(await get(extraKey)).toBeNull();
   });
 
-  it('takes the bytes from the edge cache, but checks visibility on every request (M7 step 5)', async () => {
+  it('takes the bytes and the verdict from the edge cache, under the change counter (Train 8)', async () => {
     const cache = await caches.open(`media-edge-${uid()}`);
     const pending: Promise<unknown>[] = [];
-    const edge = { cache, ttl: 60, waitUntil: (p: Promise<unknown>) => void pending.push(p) };
+    // The edge as the pipeline builds it: keyed by the counter's current value.
+    let edge = {
+      cache,
+      ttl: 3600,
+      waitUntil: (p: Promise<unknown>) => void pending.push(p),
+      version: await counter(),
+    };
     const cat = await category('Media edge');
     const it = await item('Cached file', [cat.id]);
     const key = (await keysOf(it.mediaId)).variants[0]?.key ?? '';
@@ -496,10 +510,19 @@ describe('media serving (MED-10)', () => {
     const part = await serve({ range: 'bytes=0-9' });
     expect(part?.status).toBe(206);
     expect(new Uint8Array(await (part as Response).arrayBuffer())).toEqual(body.subarray(0, 10));
-    // Hidden: 404 at once, although the cache still holds the bytes.
+    // Hidden: the counter moves, the old verdict is unreachable, so 404,
+    // although the cache still holds the bytes.
     await setItemStatus(env.DB, it.id, 'private', ACTOR);
+    await Promise.all(pending);
+    edge = { ...edge, version: await counter() };
     expect(await serve()).toBeNull();
     expect(await cache.match(`https://media.x/media/${key}`)).toBeDefined();
+    // The "not public" verdict is kept too: no database needed for it either.
+    await Promise.all(pending);
+    const query = vi.spyOn(env.DB, 'prepare');
+    expect(await serve()).toBeNull();
+    expect(query).not.toHaveBeenCalled();
+    query.mockRestore();
   });
 
   it('parses ranges strictly', () => {

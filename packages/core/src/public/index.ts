@@ -20,7 +20,16 @@ import { settings } from '../db/schema.ts';
 import { recordRequest } from './analytics.ts';
 import { visitorFromRequest } from './contact.ts';
 import { logRequest, takeRule, type RequestLogBindings } from '../seclog.ts';
-import { cachedPage, defaultCache, edgeCacheFor, pageCacheable, storePage } from './edge-cache.ts';
+import {
+  cachedPage,
+  defaultCache,
+  edgeCacheFor,
+  pageKey,
+  renderOnce,
+  storePage,
+  type Rendered,
+} from './edge-cache.ts';
+import { cacheableAddress } from './cache-keys.ts';
 import { mediaNotFound } from './media.ts';
 import { currentPublicVersion } from './public-version.ts';
 
@@ -76,15 +85,28 @@ export {
 } from './media.ts';
 export {
   EDGE_CC_HEADER,
+  EDGE_KEY_PREFIX,
+  EDGE_STATUS_HEADER,
   EDGE_STORED_HEADER,
   cachedPage,
   defaultCache,
   edgeCacheFor,
   pageCacheable,
+  pageKey,
+  renderOnce,
   storable,
   storePage,
   type EdgeCache,
+  type Rendered,
+  type SharedAnswer,
 } from './edge-cache.ts';
+export {
+  TRACKING_PARAMS,
+  cacheableAddress,
+  isTrackingParam,
+  type CacheClass,
+  type CacheableAddress,
+} from './cache-keys.ts';
 export {
   PUBLIC_VERSION_CHECK_MS,
   PUBLIC_VERSION_DC_COPY_MS,
@@ -228,6 +250,16 @@ const CONTACT_PATH = '/contact';
 /** The view and visit beacon (ANL-01, ANL-04) and likes (ANL-03): the only other paths that take POST. */
 export const BEACON_PATH = '/beacon';
 export const LIKE_PATH = '/like';
+/** The busy page (I-2, lane B): the pipeline fetches it from the app; from outside it is a 404. */
+export const BUSY_PATH = '/busy';
+/** An address no page has, for the ordinary 404 (an outside request for /busy). */
+const NOT_FOUND_PATH = '/__cg-not-found';
+/**
+ * Never counted by rec. 5's limit: their own limits (search, Surprise me,
+ * contact, likes, beacons) or no render (media files). `/feed` reaches the
+ * count only for a search's feed (other feeds are cacheable addresses).
+ */
+const UNCOUNTED = ['/search', '/shuffle', '/contact', LIKE_PATH, BEACON_PATH, '/feed'];
 
 export interface PublicPipelineOptions<Env = unknown> {
   /**
@@ -263,6 +295,14 @@ export interface PublicPipelineOptions<Env = unknown> {
    * out (tests), nothing is confirmed.
    */
   publicVersion?: (env: Env) => { db: D1Database };
+  /**
+   * Rec. 5 (Train 8): a per-visitor limit on renders the edge cache couldn't
+   * answer (pages, feed fragments, embeds, the sitemap, 404s). Over it: the
+   * busy page as 429. Left out, nothing is limited.
+   */
+  renderLimiter?: (env: Env) => { limit(options: { key: string }): Promise<{ success: boolean }> };
+  /** The clock (tests). */
+  now?: () => number;
 }
 
 export function createPublicPipeline<Env extends object>(
@@ -348,16 +388,19 @@ export function createPublicPipeline<Env extends object>(
         'method',
       );
     }
+    const now = options.now ?? Date.now;
+    const cache = options.cache ? options.cache() : defaultCache();
     // The change counter (I-1): confirmed before routing, at most every ~2 s
     // per isolate (public-version.ts). Never throws.
-    if (options.publicVersion) {
-      await currentPublicVersion({
-        db: options.publicVersion(env).db,
-        cache: options.cache ? options.cache() : defaultCache(),
-        waitUntil: (p) => ctx.waitUntil(p),
-        origin: config.PUBLIC_ORIGIN,
-      });
-    }
+    const stamp = options.publicVersion
+      ? await currentPublicVersion({
+          db: options.publicVersion(env).db,
+          cache,
+          waitUntil: (p) => ctx.waitUntil(p),
+          origin: config.PUBLIC_ORIGIN,
+          now,
+        })
+      : null;
     // PUB-13: only embed pages may be framed by other websites.
     const embeddable = path.startsWith('/embed/');
     // Once media has its own host, it serves files only, and the public
@@ -367,24 +410,63 @@ export function createPublicPipeline<Env extends object>(
     // (M7 review: `/media/a/b` reached the site's own 404 page there).
     const mediaFile = /^\/media\/[^/]+$/.test(path);
     const wrongHost = onMediaHost ? !mediaFile : mediaOrigin !== undefined && media;
-    // Pages from the edge cache (M7 step 5; media files: media.ts).
-    const edge =
-      !wrongHost && !media && pageCacheable(path)
-        ? edgeCacheFor(
-            config.EDGE_CACHE_SECONDS,
-            (p) => ctx.waitUntil(p),
-            options.cache ? options.cache() : defaultCache(),
-          )
-        : null;
-    try {
-      const hit = edge ? await cachedPage(edge, request) : null;
-      // The app's note of which rule refused the request, if any (seclog.ts).
-      const { rule, response } = wrongHost
-        ? { rule: '', response: mediaNotFound() }
-        : hit
-          ? { rule: '', response: hit }
-          : takeRule(await app(request, env, ctx));
-      if (edge && !hit) storePage(edge, request, response, rule);
+    const read = request.method === 'GET' || request.method === 'HEAD';
+    // Pages, feed fragments, embeds and the sitemap kept at the edge, in
+    // their one clean form (cache-keys.ts; Train 8 lane A2).
+    const address = !wrongHost && !onMediaHost && read ? cacheableAddress(url) : null;
+    // The edge cache is on (EDGE_CACHE_SECONDS, a Cache API and the counter)
+    // for answers that are keyed by the counter: those pages and media files.
+    const cachingOn =
+      Boolean(config.EDGE_CACHE_SECONDS) && cache !== null && options.publicVersion !== undefined;
+    const needsKey = cachingOn && read && !wrongHost && (address !== null || mediaFile);
+    const edge = needsKey
+      ? edgeCacheFor(config.EDGE_CACHE_SECONDS, (p) => ctx.waitUntil(p), cache, stamp, now)
+      : null;
+
+    /** The busy page (I-2), from the app, relabelled; errorResponse(503) if that fails too. */
+    const busy = async (status: 503 | 429, rule: string): Promise<Rendered> => {
+      let page: Response | null = null;
+      try {
+        const answer = takeRule(
+          await app(new Request(`${url.origin}${BUSY_PATH}`), env, ctx),
+        ).response;
+        if (answer.status === 503) page = answer;
+        else await answer.body?.cancel();
+      } catch {
+        // fall through to the plain 503
+      }
+      const base = page ?? errorResponse(503);
+      const headers = new Headers(base.headers);
+      headers.set('cache-control', 'no-store');
+      headers.delete('retry-after');
+      return { rule, response: new Response(base.body, { status, headers }) };
+    };
+    /** Rec. 5: may this visitor have one more uncached render? Fails open. */
+    const renderAllowed = async (): Promise<boolean> => {
+      const limiter = options.renderLimiter?.(env);
+      if (!limiter) return true;
+      try {
+        const key = `render:${visitorFromRequest(request).visitor}`;
+        return (await limiter.limit({ key })).success;
+      } catch (err) {
+        logEvent('warn', 'render_limiter_failed', {
+          error: err instanceof Error ? err.name : 'error',
+        });
+        return true;
+      }
+    };
+    const limited = () => busy(429, 'limit:render');
+    /** HEAD answers are the GET answer without its body. */
+    const headOnly = (r: Rendered): Rendered => {
+      if (request.method !== 'HEAD') return r;
+      void r.response.body?.cancel();
+      return {
+        rule: r.rule,
+        response: new Response(null, { status: r.response.status, headers: r.response.headers }),
+      };
+    };
+
+    const deliver = ({ rule, response }: Rendered): Response => {
       if (options.analytics) {
         const { db, limiter } = options.analytics(env);
         const allowed = async () =>
@@ -408,9 +490,61 @@ export function createPublicPipeline<Env extends object>(
         ),
         rule,
       );
+    };
+
+    try {
+      let result: Rendered;
+      if (wrongHost) {
+        result = { rule: '', response: mediaNotFound() };
+      } else if (address?.redirect) {
+        // An unknown parameter on a cacheable page: the clean address, from
+        // the address alone (no database, no render, not counted).
+        result = {
+          rule: '',
+          response: new Response(null, { status: 301, headers: { Location: address.redirect } }),
+        };
+      } else if (path === BUSY_PATH && read) {
+        // The busy page is for the pipeline only (I-2): from outside, the
+        // ordinary 404, so nobody can fill the error alert with it.
+        result = (await renderAllowed())
+          ? takeRule(await app(new Request(`${url.origin}${NOT_FOUND_PATH}`), env, ctx))
+          : await limited();
+      } else if (needsKey && !edge) {
+        // The counter hasn't been confirmed for 60 s (or ever): nothing that
+        // is keyed by it may be served or rendered (INV-1).
+        result = await busy(503, 'busy');
+      } else if (address) {
+        // Rendered from the clean address, as a GET (HEAD is served from it).
+        const appRequest =
+          request.method === 'GET'
+            ? new Request(address.url, request)
+            : new Request(address.url, { method: 'GET', headers: request.headers });
+        const hit = edge ? await cachedPage(edge, address.url) : null;
+        if (hit) result = headOnly({ rule: '', response: hit });
+        else if (!(await renderAllowed())) result = await limited();
+        else if (edge) {
+          const out = await renderOnce(pageKey(edge, address.url), async () =>
+            takeRule(await app(appRequest, env, ctx)),
+          );
+          if (out.store) storePage(edge, address.url, out.store);
+          result = headOnly(out);
+        } else {
+          result = headOnly(takeRule(await app(appRequest, env, ctx)));
+        }
+      } else if (read && !media && !UNCOUNTED.some((p) => path === p || path.startsWith(`${p}/`))) {
+        // Any other render (slideshow, unknown addresses and their 404s).
+        result = (await renderAllowed()) ? takeRule(await app(request, env, ctx)) : await limited();
+      } else {
+        // Search, Surprise me, contact, likes, beacons, media files: their
+        // own limits, never counted here. The app's note of which rule
+        // refused the request, if any (seclog.ts).
+        result = takeRule(await app(request, env, ctx));
+      }
+      return deliver(result);
     } catch {
       logEvent('error', 'public_unhandled_error', { method: request.method });
-      return finish(withSecurityHeaders(errorResponse(500), headerOpts), 'error');
+      // An overloaded database during a render: the busy page (I-2), not a bare 500.
+      return deliver(await busy(503, 'error'));
     }
   };
 }

@@ -17,6 +17,8 @@ const fetch = createPublicPipeline<Env>(handle, {
   analytics: (env) => ({ db: env.DB, limiter: env.COUNT_LIMITER }),
   // The public change counter (Train 8, I-1), confirmed once per request.
   publicVersion: (env) => ({ db: env.DB }),
+  // Rec. 5 (Train 8): uncached renders per visitor (production 120 a minute).
+  renderLimiter: (env) => env.RENDER_LIMITER,
   // The security log's every-request tier (D-98, M7 step 2), in its own
   // database; per visitor, a logging allowance a minute, then one summary
   // row a minute.
