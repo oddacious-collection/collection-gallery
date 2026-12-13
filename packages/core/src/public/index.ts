@@ -181,6 +181,14 @@ export {
   type Metric,
   type Where,
 } from './analytics.ts';
+// Train 8 lane C: batched counts (analytics.ts).
+export {
+  BEACON_MAX_VIEWS,
+  queueCounts,
+  queueView,
+  queueVisit,
+  type QueuedCount,
+} from './analytics.ts';
 export { likeCount, likeItem, likedToday } from './likes.ts';
 /** The app's note of which rule refused a request, for the security log (M7 step 2). */
 export { RULE_HEADER } from '../seclog.ts';

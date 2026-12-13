@@ -2,7 +2,9 @@
  * The like button (ANL-03; M6 step 4) in a real browser: liking shows at
  * once and is remembered by the server for the day (nothing in the
  * browser), hidden items answer exactly like unliked public ones, and a
- * limited visitor is told only "try again later" (D-103, D-105).
+ * limited visitor is told only "try again later" (D-103, D-105). Since
+ * Train 8 the server is asked only when the visitor reaches for the button
+ * (hover, keyboard focus, press), never on page load.
  */
 import { expect, test } from './test.ts';
 import { PUBLIC, expectNoCookies } from './helpers.ts';
@@ -27,17 +29,39 @@ test.describe('likes (ANL-03)', () => {
     // fixed test address would already have liked it on a second run.
     const r = () => Math.floor(Math.random() * 256);
     await page.setExtraHTTPHeaders({ 'cf-connecting-ip': `198.19.${r()}.${r()}` });
+    const asked: string[] = [];
+    page.on('request', (r) => {
+      if (new URL(r.url()).pathname === '/like') asked.push(r.method());
+    });
     const slug = PUBLIC_SLUGS[1] as string;
     await page.goto(`${PUBLIC}/item/${slug}`);
     const button = page.locator(`article[data-slug="${slug}"] button[data-like]`);
     await expect(button).toBeVisible();
     await expect(button).toHaveAttribute('aria-pressed', 'false');
+    // Nothing asked on load, however many buttons the page has.
+    await page.waitForTimeout(1_000);
+    expect(asked).toEqual([]);
     await button.click();
     await expect(button).toHaveAttribute('aria-pressed', 'true');
+    // The like's answer is the new state: no check needed after it.
+    expect(asked.filter((m) => m === 'POST')).toEqual(['POST']);
     // Counts stay admin-only by default (§16).
     await expect(button.locator('[data-like-count]')).toBeHidden();
+    asked.length = 0;
     await page.reload();
+    await expect(button).toBeVisible();
+    // Liked today, but the page doesn't know until the visitor reaches for it.
+    await page.waitForTimeout(1_000);
+    expect(asked).toEqual([]);
+    await expect(button).toHaveAttribute('aria-pressed', 'false');
+    await button.hover();
     await expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(asked).toEqual(['GET']);
+    // Asked once only.
+    await page.mouse.move(0, 0);
+    await button.hover();
+    await page.waitForTimeout(300);
+    expect(asked).toEqual(['GET']);
     const stored = await page.evaluate(() => ({
       local: localStorage.length,
       session: sessionStorage.length,
@@ -64,7 +88,8 @@ test.describe('likes (ANL-03)', () => {
     const reference = await check(PUBLIC_SLUGS[2] as string);
     expect(reference).toEqual({ status: 200, body: '{"liked":false}' });
     for (const s of [HIDDEN_SLUGS[0] as string, 'no-such-item', '../x']) {
-      expect(await like(s)).toEqual({ status: 204, body: '' });
+      // A like answers "liked" whatever the item, so it says nothing either.
+      expect(await like(s)).toEqual({ status: 200, body: '{"liked":true}' });
       expect(await check(s)).toEqual(reference);
     }
   });

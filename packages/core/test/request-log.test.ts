@@ -41,6 +41,7 @@ import {
   logRequest,
   requestRow,
   resetOverflowCounts,
+  setRequestLogTimingForTests,
   writeRows,
   type RequestRow,
 } from '../src/seclog.ts';
@@ -143,6 +144,8 @@ beforeEach(async () => {
   ]);
   await env.DB.prepare('DELETE FROM security_events').run();
   resetOverflowCounts();
+  // Rows written at once unless a test wants the batch's waits.
+  setRequestLogTimingForTests({ batchMs: 0, idleMs: 0 });
   forgetSeenPlaces();
   forgetNoAccess();
 });

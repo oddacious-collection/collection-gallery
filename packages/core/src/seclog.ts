@@ -19,6 +19,17 @@
  * the site *answers* (`probe_answered`) always gets its own row: that's a
  * real misconfiguration, never folded into a summary.
  *
+ * Train 8 (load resilience): on the public Worker, rows are buffered in this
+ * instance's memory and written as one D1 batch every second or two, not one
+ * request each. And the requests a page makes by the dozen (photos, feed
+ * pages, like checks, beacons) no longer get a row each: they become one
+ * `minute_summary` row per visitor per minute with how many there were, of
+ * which kinds, how many different photo files, and the worst answer. Page
+ * loads, refusals, errors (500 and over), attack paths and everything on the
+ * admin keep their own rows. An instance that Cloudflare recycles before its
+ * batch is written loses a second or two of rows (and its open summaries),
+ * which only ever undercounts.
+ *
  * Shared by the public and admin Workers: imports nothing admin-only.
  */
 import { visitorOf } from './contact-backoff.ts';
@@ -50,6 +61,13 @@ export const PROBE_RULE = 'probe';
 export const PROBE_ANSWERED_RULE = 'probe_answered';
 export const PROBE_SUMMARY_RULE = 'probe_summary';
 export const NOT_FOUND_SUMMARY_RULE = 'not_found_summary';
+
+/**
+ * A visitor's photos, feed pages, like checks and beacons over about a minute,
+ * in one row (Train 8): `count` requests, `files` different photo files,
+ * `detail` how many of each kind, `status` the worst answer.
+ */
+export const MINUTE_SUMMARY_RULE = 'minute_summary';
 
 /** Ordinary not-found answers written one by one per visitor per minute. */
 export const NOT_FOUND_ROWS_PER_MINUTE = 10;
@@ -150,6 +168,10 @@ export interface RequestRow {
   rayId: string;
   bot: string;
   count: number;
+  /** Minute summaries only: different photo files fetched. */
+  files?: number;
+  /** Minute summaries only: how many of each kind, in plain words (no visitor text). */
+  detail?: string;
 }
 
 // Control characters (C0, DEL, C1) never go into the log: it is read on the
@@ -196,55 +218,297 @@ export function requestRow(request: Request, facts: RequestFacts, now: Date): Re
   };
 }
 
-/** Writes rows in one batch: each user agent and network once, then the row. */
+/** Writes rows in one batch: each user agent and network once, then the rows. */
 export async function writeRows(db: D1Database, rows: RequestRow[]): Promise<void> {
   const statements: D1PreparedStatement[] = [];
+  const agents = new Set<string>();
+  const networks = new Set<number>();
   for (const r of rows) {
-    if (r.userAgent) {
+    if (r.userAgent && !agents.has(r.userAgent)) {
+      agents.add(r.userAgent);
       statements.push(
         db
           .prepare('INSERT INTO log_user_agents (text) VALUES (?) ON CONFLICT (text) DO NOTHING')
           .bind(r.userAgent),
       );
     }
-    if (r.asn !== null) {
+    if (r.asn !== null && !networks.has(r.asn)) {
+      networks.add(r.asn);
       statements.push(
         db
           .prepare('INSERT INTO log_networks (asn, org) VALUES (?, ?) ON CONFLICT (asn) DO NOTHING')
           .bind(r.asn, r.asOrg),
       );
     }
+  }
+  for (const r of rows) {
+    const values = [
+      r.at,
+      r.worker,
+      r.ip,
+      r.visitor,
+      r.country,
+      r.asn,
+      r.method,
+      r.host,
+      r.path,
+      r.status,
+      r.rule,
+      r.userAgent,
+      r.referrerHost,
+      r.identity,
+      r.rayId,
+      r.bot,
+      r.count,
+    ];
+    // Only summaries name the two columns migration 0002 added, so ordinary
+    // rows are written the same way before and after it.
+    const summary = r.files !== undefined || r.detail !== undefined;
     statements.push(
       db
         .prepare(
           `INSERT INTO log_requests
              (at, worker, ip, visitor, country, asn, method, host, path, status, rule,
-              ua_id, referrer_host, identity, ray_id, bot, count)
+              ua_id, referrer_host, identity, ray_id, bot, count${summary ? ', files, detail' : ''})
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-              (SELECT id FROM log_user_agents WHERE text = ?), ?, ?, ?, ?, ?)`,
+              (SELECT id FROM log_user_agents WHERE text = ?), ?, ?, ?, ?, ?${summary ? ', ?, ?' : ''})`,
         )
-        .bind(
-          r.at,
-          r.worker,
-          r.ip,
-          r.visitor,
-          r.country,
-          r.asn,
-          r.method,
-          r.host,
-          r.path,
-          r.status,
-          r.rule,
-          r.userAgent,
-          r.referrerHost,
-          r.identity,
-          r.rayId,
-          r.bot,
-          r.count,
-        ),
+        .bind(...values, ...(summary ? [r.files ?? 0, clean(r.detail ?? '', 200)] : [])),
     );
   }
   if (statements.length > 0) await db.batch(statements);
+}
+
+// ------------------------------------------------------- batching (Train 8)
+
+/** How the public Worker's batch is timed. Production values; tests shorten them. */
+export const LOG_TIMING = {
+  /** A row waits at most this long for others before the batch is written. */
+  batchMs: 1_500,
+  /** A minute summary is written once its visitor has been quiet this long... */
+  idleMs: 20_000,
+  /** ...or this long after its first request, whichever comes first. */
+  windowMs: 60_000,
+} as const;
+
+/**
+ * At most this many rows go in one D1 batch (about three statements each at
+ * worst, well under the 1,000 queries one request may make); more wait for
+ * the next. Past MAX_BUFFERED_ROWS waiting (the log's database unreachable
+ * for a while), new rows are dropped: an undercount, never a memory leak.
+ */
+const ROWS_PER_BATCH = 200;
+const MAX_BUFFERED_ROWS = 5_000;
+/** Open minute summaries per instance; past it, all are closed (written) early. */
+const MINUTE_MAX_VISITORS = 2_000;
+/** Different photo files remembered per summary; past it, each file counts as new. */
+const MINUTE_MAX_FILES = 200;
+
+let timing: { batchMs: number; idleMs: number; windowMs: number } = { ...LOG_TIMING };
+
+/** Tests: shorter waits (0 writes each row at once). */
+export function setRequestLogTimingForTests(t: Partial<typeof timing>): void {
+  timing = { ...LOG_TIMING, ...t };
+}
+
+/** The requests summarised per minute (photos, feed pages, like checks, beacons). */
+export type MinuteKind = 'photo' | 'feed' | 'like_check' | 'beacon';
+
+const MINUTE_WORDS: ReadonlyArray<[MinuteKind, string, string]> = [
+  ['photo', 'photo', 'photos'],
+  ['feed', 'feed page', 'feed pages'],
+  ['like_check', 'like check', 'like checks'],
+  ['beacon', 'beacon', 'beacons'],
+];
+
+/**
+ * Which minute-summary kind a public request is, or null for one that keeps
+ * its own row: anything a browser navigated to (a page load, even of a photo
+ * opened in its own tab), anything refused or failed (500 and over), and
+ * everything else the site serves.
+ */
+export function minuteKind(row: RequestRow, request: Request): MinuteKind | null {
+  if (row.worker !== 'public' || row.rule || row.status >= 500) return null;
+  if (request.headers.get('sec-fetch-mode') === 'navigate') return null;
+  const read = row.method === 'GET' || row.method === 'HEAD';
+  if (read && row.path.startsWith('/media/')) return 'photo';
+  if (read && row.path === '/feed') return 'feed';
+  if (read && row.path === '/like') return 'like_check';
+  if (row.method === 'POST' && row.path === '/beacon') return 'beacon';
+  return null;
+}
+
+interface MinuteSummary {
+  /** The first request's row: where from, which browser, one example path. */
+  row: RequestRow;
+  /** The first request's time as logged (its `at`). */
+  startAt: number;
+  /** Wall-clock times of the first and latest request, for when to write it. */
+  startReal: number;
+  lastReal: number;
+  count: number;
+  kinds: Partial<Record<MinuteKind, number>>;
+  /** Photo files answered (200, 206, 304), by a hash of the path. */
+  files: Set<number>;
+  moreFiles: number;
+  worst: number;
+}
+
+let rowsWaiting: RequestRow[] = [];
+/** When the first of the rows waiting arrived (wall clock). */
+let rowsSince = 0;
+const minutes = new Map<string, MinuteSummary>();
+let closedMinutes: MinuteSummary[] = [];
+let batchDb: D1Database | null = null;
+
+/** For tests: forget everything waiting to be written. */
+export function resetRequestLogBatch(): void {
+  rowsWaiting = [];
+  rowsSince = 0;
+  minutes.clear();
+  closedMinutes = [];
+  batchDb = null;
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** FNV-1a: a small number standing for a path, so a summary's file list stays small. */
+function hashOf(text: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+const summaryDue = (m: MinuteSummary) =>
+  Math.min(m.startReal + timing.windowMs, m.lastReal + timing.idleMs);
+
+function summaryRow(m: MinuteSummary): RequestRow {
+  const detail = MINUTE_WORDS.filter(([k]) => m.kinds[k])
+    .map(([k, one, many]) => {
+      const n = m.kinds[k] ?? 0;
+      return `${n} ${n === 1 ? one : many}`;
+    })
+    .join(', ');
+  return {
+    ...m.row,
+    at: new Date(m.startAt).toISOString(),
+    status: m.worst,
+    rule: MINUTE_SUMMARY_RULE,
+    count: m.count,
+    files: m.files.size + m.moreFiles,
+    detail,
+  };
+}
+
+/**
+ * Writes everything waiting (rows and closed summaries), a batch at a time.
+ * Whoever calls it first after a wait does the writing; later callers find
+ * nothing left. Only the waiting data is shared between requests, never a
+ * promise: each request waits on its own timer and does its own I/O, which
+ * is what Cloudflare's runtime expects. Never rejects.
+ */
+async function writeWaiting(): Promise<void> {
+  const db = batchDb;
+  if (!db) return;
+  for (let i = 0; i <= MAX_BUFFERED_ROWS / ROWS_PER_BATCH; i++) {
+    const summaries = closedMinutes.splice(0, ROWS_PER_BATCH);
+    const rows = rowsWaiting.splice(0, ROWS_PER_BATCH - summaries.length);
+    if (rowsWaiting.length === 0) rowsSince = 0;
+    rows.push(...summaries.map(summaryRow));
+    if (rows.length === 0) return;
+    try {
+      await writeRows(db, rows);
+    } catch (err) {
+      logEvent('warn', 'request_log_batch_not_written', {
+        rows: rows.length,
+        error: err instanceof Error ? err.name : 'error',
+      });
+    }
+  }
+}
+
+/**
+ * Adds a row to the public Worker's batch, then waits until the batch is due
+ * ({@link LOG_TIMING.batchMs} after its first row, or at once when it is
+ * full) and writes it unless another request already has. The promise
+ * settles after that, so the caller's `waitUntil` keeps the instance alive
+ * for the write.
+ */
+async function queueRow(db: D1Database, row: RequestRow): Promise<void> {
+  if (rowsWaiting.length >= MAX_BUFFERED_ROWS) return;
+  batchDb = db;
+  if (rowsWaiting.length === 0) rowsSince = Date.now();
+  rowsWaiting.push(row);
+  const due = rowsWaiting.length >= ROWS_PER_BATCH ? 0 : rowsSince + timing.batchMs;
+  await sleep(Math.max(0, due - Date.now()));
+  await writeWaiting();
+}
+
+/**
+ * Counts a request into its visitor's minute summary. A summary is written
+ * when its visitor has been quiet for {@link LOG_TIMING.idleMs}, or a minute
+ * after it began, whichever is first; a request after that starts the next
+ * one. Each request waits until its summary would be due and, if no later
+ * request has joined the summary meanwhile, closes and writes it (so the
+ * latest request is always the one holding the instance alive, never for
+ * more than the idle time: under the 30 seconds Cloudflare allows).
+ */
+async function countInMinute(
+  db: D1Database,
+  row: RequestRow,
+  kind: MinuteKind,
+  now: Date,
+): Promise<void> {
+  batchDb = db;
+  const key = `${row.worker}:${row.visitor}`;
+  const at = now.getTime();
+  const real = Date.now();
+  let m = minutes.get(key);
+  if (m && at - m.startAt >= timing.windowMs) {
+    minutes.delete(key);
+    closedMinutes.push(m);
+    m = undefined;
+  }
+  if (!m) {
+    if (minutes.size >= MINUTE_MAX_VISITORS) {
+      closedMinutes.push(...minutes.values());
+      minutes.clear();
+    }
+    m = {
+      row: { ...row },
+      startAt: at,
+      startReal: real,
+      lastReal: real,
+      count: 0,
+      kinds: {},
+      files: new Set(),
+      moreFiles: 0,
+      worst: 0,
+    };
+    minutes.set(key, m);
+  }
+  m.count++;
+  m.kinds[kind] = (m.kinds[kind] ?? 0) + 1;
+  m.worst = Math.max(m.worst, row.status);
+  m.lastReal = real;
+  if (kind === 'photo' && answered(row.status)) {
+    const h = hashOf(row.path);
+    if (m.files.has(h)) {
+      // Seen this minute already.
+    } else if (m.files.size < MINUTE_MAX_FILES) m.files.add(h);
+    else m.moreFiles++;
+  }
+  const mine = m;
+  const myCount = m.count;
+  await sleep(Math.max(0, summaryDue(m) - Date.now()));
+  if (minutes.get(key) === mine && mine.count === myCount) {
+    minutes.delete(key);
+    closedMinutes.push(mine);
+  }
+  await writeWaiting();
 }
 
 /**
@@ -263,6 +527,15 @@ const MEMORY_MAX_KEYS = 10_000;
 export function resetOverflowCounts(): void {
   pending.clear();
   notFoundSeen.clear();
+  resetRequestLogBatch();
+}
+
+/**
+ * Where a row goes: the public Worker's into the batch, the admin's straight
+ * into the log (a handful a minute, and detection (a) reads them back).
+ */
+function writeRow(bindings: RequestLogBindings, row: RequestRow): Promise<void> {
+  return row.worker === 'public' ? queueRow(bindings.db, row) : writeRows(bindings.db, [row]);
 }
 
 /**
@@ -288,7 +561,7 @@ async function summarise(
   }
   if (!write) return;
   pending.delete(key);
-  await writeRows(bindings.db, [{ ...row, rule, count: n }]);
+  await writeRow(bindings, { ...row, rule, count: n });
 }
 
 /**
@@ -308,13 +581,17 @@ function pastNotFoundRows(key: string, now: Date): boolean {
 /**
  * Logs one request. On the public site an attack path is marked first
  * (unless a rule already refused it): answered, it is always written; refused
- * or not found, it only counts toward a `probe_summary` row. A visitor's
+ * or not found, it only counts toward a `probe_summary` row. Photos, feed
+ * pages, like checks and beacons count toward the visitor's minute summary
+ * (see {@link minuteKind}). A visitor's
  * not-found answers past the first few a minute count toward a
  * `not_found_summary` row. Everything else: within the visitor's allowance,
  * its own row; past it, counted in memory, and at most one summary row a
  * minute. If the allowance can't be checked, the request is logged (failing
  * open costs at most a row). Never throws: a logging failure must not affect
- * the answer.
+ * the answer. On the public Worker the promise settles once the row (or
+ * summary) has been written in its batch, so the caller's `waitUntil` keeps
+ * the instance alive until then.
  */
 export async function logRequest(
   bindings: RequestLogBindings,
@@ -330,11 +607,18 @@ export async function logRequest(
     }
     if (row.rule === PROBE_ANSWERED_RULE) {
       // Past the allowance too: this is what the owner must hear about.
-      await writeRows(bindings.db, [row]);
+      await writeRow(bindings, row);
       return;
     }
     if (row.rule === PROBE_RULE) {
       await summarise(bindings, `probe:${key}`, row, PROBE_SUMMARY_RULE);
+      return;
+    }
+    // Photos, feed pages, like checks, beacons: one row a minute per visitor,
+    // outside the allowance (it can't become a flood of writes).
+    const kind = minuteKind(row, request);
+    if (kind) {
+      await countInMinute(bindings.db, row, kind, now);
       return;
     }
     if (
@@ -353,7 +637,7 @@ export async function logRequest(
       within = true;
     }
     if (within) {
-      await writeRows(bindings.db, [row]);
+      await writeRow(bindings, row);
       return;
     }
     await summarise(bindings, key, row, OVERFLOW_RULE);

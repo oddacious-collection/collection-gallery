@@ -206,7 +206,8 @@ const linkText = (url: string) => {
       </p>
     )}
     <p class="item-like">
-      <!-- ANL-03: shown and wired by scripts/likes.ts; its state comes from the server. -->
+      <!-- ANL-03: shown and wired by scripts/likes.ts; its state comes from the server,
+           asked only on first hover, keyboard focus or press (Train 8). -->
       <button type="button" class="like-button" data-like={item.slug} aria-pressed="false" hidden>
         <!-- The button's flex gap spaces these; no text spaces needed. -->
         <span class="like-heart" aria-hidden="true"></span>
