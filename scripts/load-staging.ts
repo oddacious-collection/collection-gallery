@@ -96,10 +96,8 @@ interface Targets {
 }
 
 function decode(s: string): string {
-  return s
-    .replace(/&amp;/g, '&')
-    .replace(/&#38;/g, '&')
-    .replace(/&quot;/g, '"');
+  // One pass, so an entity is never unescaped twice (CodeQL js/double-escaping).
+  return s.replace(/&(amp|#38|quot);/g, (_, e: string) => (e === 'quot' ? '"' : '&'));
 }
 
 async function getText(path: string): Promise<string> {
