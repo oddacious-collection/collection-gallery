@@ -1,0 +1,57 @@
+# Staging load test (Train 8; owner-approved 2026-12-13 as "a staging load
+# test before and after the train"). By hand only:
+#   gh workflow run load-staging.yml --ref main -f label=before
+# Sends a realistic mix of public requests to STAGING (never production)
+# through the Access service token, at a rising rate (default ~5 min, up to
+# 150 requests/s, ~33 k requests), and writes a table of statuses and
+# timings per stage to the run's summary. Counts and timings only, never an
+# address. See scripts/load-staging.ts for what it measures and its known
+# distortions. Cost: cents of Workers/D1 usage. Expect one "very heavy use"
+# finding on staging's Security page afterwards.
+name: Staging load test
+
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        description: 'A name for the report, e.g. before or after'
+        required: true
+        default: before
+      stages:
+        description: 'rate:seconds,... (requests per second : how long). Empty = the default ramp to 150/s'
+        required: false
+        default: ''
+
+permissions: {}
+
+# The same group as CI's staging deploy, so a deploy never swaps the Workers
+# in the middle of a measurement (and the test never runs during one).
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  load:
+    name: Load test staging
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: staging
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      # No npm ci: the script uses Node's own fetch only.
+      - name: Load test
+        run: node scripts/load-staging.ts
+        env:
+          STAGING_PUBLIC_URL: ${{ secrets.STAGING_PUBLIC_URL }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          LOAD_LABEL: ${{ inputs.label }}
+          LOAD_STAGES: ${{ inputs.stages }}

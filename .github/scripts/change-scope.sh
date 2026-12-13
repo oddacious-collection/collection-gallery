@@ -33,6 +33,7 @@ NO_E2E_EXACT=(
   scripts/export-db.ts
   scripts/smoke-staging.ts
   scripts/smoke-production.ts
+  scripts/load-staging.ts
   scripts/move-to-production.ts
   scripts/sbom.ts
   scripts/check-licenses.ts
