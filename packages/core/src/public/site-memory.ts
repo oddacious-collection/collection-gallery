@@ -27,11 +27,7 @@
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { publiclyVisible } from './items.ts';
-import {
-  PUBLIC_VERSION_STALE_MS,
-  knownPublicVersion,
-  type PublicVersionStamp,
-} from './public-version.ts';
+import { knownPublicVersion, stampUsable, type PublicVersionStamp } from './public-version.ts';
 
 /** Where the counter stamp and the time come from (tests pass their own). */
 export interface VersionSource {
@@ -51,9 +47,8 @@ const memory = new Map<SiteMemoryName, { version: string; value: unknown }>();
 /** The stamp copies may be kept or reused under right now, or null. */
 function usableStamp(): PublicVersionStamp | null {
   const stamp = source.known();
-  if (!stamp) return null;
-  const age = source.now() - stamp.confirmedAt;
-  return age >= 0 && age < PUBLIC_VERSION_STALE_MS ? stamp : null;
+  // Lane A's one rule for every copy (public-version.ts): under 60 s old.
+  return stampUsable(stamp, source.now()) ? stamp : null;
 }
 
 function deepFreeze<T>(value: T): T {

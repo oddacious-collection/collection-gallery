@@ -141,8 +141,8 @@ describe('memory under the change counter (I-1 rule)', () => {
     expect(await remembered('categories', read)).toBe('fresh');
     expect(await remembered('categories', read)).toBe('fresh');
     expect(state.calls).toBe(3);
-    // A clock that went backwards is no better than a stale one.
-    clock.now = clock.confirmedAt - 1;
+    // A stamp from well in the future is no better than a stale one.
+    clock.now = clock.confirmedAt - 10_000;
     expect(rememberedOnly('categories')).toBeUndefined();
   });
 
