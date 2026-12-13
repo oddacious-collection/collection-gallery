@@ -70,6 +70,10 @@ export const MOVE_TABLES: Record<string, { rule: MoveRule; why: string }> = {
   ai_usage: { rule: 'stays', why: 'Suggest tags’ daily count' },
   search_index: { rule: 'rebuilt', why: 'the search index, rebuilt after loading' },
   d1_migrations: { rule: 'rebuilt', why: 'the schema version, made by the migrations' },
+  public_version: {
+    rule: 'rebuilt',
+    why: 'the public change counter, made by the migrations and moved on by every load',
+  },
 };
 
 export type MoveSection =

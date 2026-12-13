@@ -414,6 +414,9 @@ jobs:
           STAGING_ADMIN_URL: ${{ secrets.STAGING_ADMIN_URL }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          # Train 8: read-only check that the change-counter triggers exist.
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       # SEC-16, D-67: the ZAP baseline (passive) scan, when this deploy
       # changed the public site (the scope step above). Here, inside this
       # job's concurrency group, so no other run's deploy can swap the
@@ -547,5 +550,9 @@ jobs:
       - name: Smoke test production (every host, TST-04)
         if: steps.newest.outputs.go == 'true'
         run: npm run smoke:production
+        env:
+          # Train 8: read-only check that the change-counter triggers exist.
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       # D-180: no production crawl after the deploy; it runs when the owner
       # asks (Actions → Production leak crawl → Run workflow).

@@ -17,8 +17,13 @@
 import { SEARCH_ROW_SELECT, SEARCH_ROW_VISIBLE } from '../db/search.ts';
 import type { DbExport } from './export.ts';
 
-/** Derived tables, rebuilt rather than restored. */
-const SKIP = new Set(['d1_migrations']);
+/**
+ * Derived tables, rebuilt rather than restored. `public_version` (Train 8):
+ * the migration makes its one row, and loading the data fires its triggers,
+ * so after a restore it is "now in milliseconds" or more, a number no copy
+ * of the old database's pages was ever kept under (restore-db.md).
+ */
+const SKIP = new Set(['d1_migrations', 'public_version']);
 
 function literal(v: unknown): string {
   if (v === null || v === undefined) return 'NULL';

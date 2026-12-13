@@ -462,7 +462,13 @@ describe('restore', () => {
     expect(fkProblems.results).toHaveLength(0);
 
     const after = await exportDatabase(env.DB, new Date('2026-12-05T00:00:00Z'));
-    expect(after.tables).toEqual(before.tables);
+    // The public change counter (Train 8) is not restored: loading the data
+    // fires its triggers, so it comes back larger than any number before.
+    const counter = (e: typeof before) => BigInt(String(e.tables['public_version']?.rows[0]?.[1]));
+    expect(counter(after) > counter(before)).toBe(true);
+    const withoutCounter = (e: typeof before) =>
+      Object.fromEntries(Object.entries(e.tables).filter(([name]) => name !== 'public_version'));
+    expect(withoutCounter(after)).toEqual(withoutCounter(before));
     const indexedAfter = await env.DB.prepare('SELECT count(*) AS n FROM search_index').first<{
       n: number;
     }>();

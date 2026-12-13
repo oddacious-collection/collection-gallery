@@ -15,6 +15,8 @@ const fetch = createPublicPipeline<Env>(handle, {
   // Feature use and not-found addresses are counted after each answer (M6).
   // Per visitor, at most COUNT_LIMITER's rate is counted (M6 review).
   analytics: (env) => ({ db: env.DB, limiter: env.COUNT_LIMITER }),
+  // The public change counter (Train 8, I-1), confirmed once per request.
+  publicVersion: (env) => ({ db: env.DB }),
   // The security log's every-request tier (D-98, M7 step 2), in its own
   // database; per visitor, a logging allowance a minute, then one summary
   // row a minute.

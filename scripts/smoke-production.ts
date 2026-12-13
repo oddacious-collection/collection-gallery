@@ -24,6 +24,7 @@ import { connect, type ConnectionOptions } from 'node:tls';
 import { securityHeaders } from '../packages/core/src/headers.ts';
 import { readJsonc } from './lib/jsonc.ts';
 import { isCloudflareManagedRobots } from './lib/managed-robots.ts';
+import { checkPublicVersionTriggers } from './lib/public-version-check.ts';
 
 interface Vars {
   vars?: Record<string, string>;
@@ -382,6 +383,10 @@ if (!accessOnly) {
   const forged = await get(`${adminOrigin}/`, { 'Cf-Access-Jwt-Assertion': 'a.b.c' });
   check(forged.status !== 200, `admin with a forged JWT is refused (got ${forged.status})`);
 }
+
+// Train 8: the public change counter and its triggers exist (migration
+// 0026); without them cached copies would outlive a hide (INV-1).
+if (!accessOnly) checkPublicVersionTriggers('production', check);
 
 if (failures.length > 0) {
   console.error(`\n${failures.length} production check(s) failed.`);
