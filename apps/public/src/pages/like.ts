@@ -2,10 +2,16 @@
  * Likes (ANL-03; M6 step 4), used by scripts/likes.ts:
  *
  *   GET  /like?s=<slug>   {"liked": true|false} (+ "count" when the owner made counts public)
- *   POST /like  s=<slug>  204 once counted (or not: hidden, unknown, already liked today)
+ *   POST /like  s=<slug>  {"liked": true} (+ "count"), whether counted now, already
+ *                         liked today, or not counted at all (hidden, unknown)
  *
- * Hidden, unknown and malformed items answer exactly like a public item this
- * visitor hasn't liked: nothing says whether an item exists. Liking is
+ * Since Train 8 the button asks only when the visitor reaches for it (first
+ * hover, keyboard focus or press), never on page load, and a press needs no
+ * check after it: the POST's answer is the new state.
+ *
+ * Hidden, unknown and malformed items answer a check exactly like a public
+ * item this visitor hasn't liked, and a like exactly like a public item:
+ * nothing says whether an item exists. Liking is
  * limited per visitor, escalating (D-105); a limited visitor is told only
  * "try again later" (D-103). The check is limited by Cloudflare's in-memory
  * rate limit; over it, the answer is simply "not liked". Nothing is stored
@@ -67,5 +73,14 @@ export const POST: APIRoute = async ({ request }) => {
   } catch (err) {
     logEvent('warn', 'like_not_recorded', { error: err instanceof Error ? err.name : 'error' });
   }
-  return new Response(null, { status: 204, headers: noStore });
+  // The new state rides on the answer, so the button needs no check after a
+  // press. "Liked" for every slug: the same answer whatever exists.
+  const body: { liked: boolean; count?: number } = { liked: true };
+  try {
+    const settings = await getPublicSettings(env.DB);
+    if (settings.like_count_public === '1') body.count = await likeCount(env.DB, slug);
+  } catch {
+    // The like is in; the count is a nicety.
+  }
+  return Response.json(body, { headers: noStore });
 };

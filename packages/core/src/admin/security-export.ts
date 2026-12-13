@@ -221,6 +221,9 @@ interface RequestCsvRow {
   referrerHost: string;
   identity: string;
   rayId: string;
+  /** Minute summaries only (seclog.ts). */
+  files: number;
+  detail: string;
 }
 
 interface FindingCsvRow {
@@ -258,7 +261,7 @@ function requestCells(r: RequestCsvRow): string[] {
     r.path,
     str(r.status),
     r.rule,
-    requestRuleWords(r.rule, r.count),
+    requestRuleWords(r.rule, r.count, r),
     str(r.count),
     r.browser,
     r.bot,
@@ -324,7 +327,7 @@ async function readPage(
         `SELECT r.id, r.at, r.worker, r.ip, r.visitor, r.country, r.asn,
            coalesce(n.org, '') AS network, r.method, r.host, r.path, r.status, r.rule,
            r.count, coalesce(u.text, '') AS browser, r.bot, r.referrer_host AS referrerHost,
-           r.identity, r.ray_id AS rayId
+           r.identity, r.ray_id AS rayId, r.files, r.detail
          FROM log_requests r
          LEFT JOIN log_user_agents u ON u.id = r.ua_id
          LEFT JOIN log_networks n ON n.asn = r.asn

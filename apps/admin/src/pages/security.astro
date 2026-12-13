@@ -227,8 +227,9 @@ const weekAgo = new Date(Date.now() - 6 * 86_400_000).toISOString().slice(0, 10)
       </h2>
       <p class="hint">
         Newest first, at most 200. Kept {REQUEST_LOG_DAYS} days. A row marked "summary" stands for
-        requests not logged one by one (past the logging allowance, attack paths the site doesn't
-        have, or not-found answers past the first 10 a minute); its address is one example.
+        requests not logged one by one (photos, feed pages, like checks and beacons, gathered into
+        one row a minute; past the logging allowance; attack paths the site doesn't have; or
+        not-found answers past the first 10 a minute); its address is one example.
       </p>
       {requests.length === 0 ? (
         <p class="muted">None in the last {REQUEST_LOG_DAYS} days.</p>
@@ -255,7 +256,7 @@ const weekAgo = new Date(Date.now() - 6 * 86_400_000).toISOString().slice(0, 10)
                   </td>
                   <td>
                     {r.status}
-                    {r.rule && <> · {requestRuleWords(r.rule, r.count)}</>}
+                    {r.rule && <> · {requestRuleWords(r.rule, r.count, r)}</>}
                     {r.identity && <span class="hint"> · {r.identity}</span>}
                   </td>
                   <td>

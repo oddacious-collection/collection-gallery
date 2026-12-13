@@ -5,7 +5,7 @@
  */
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createItem, setItemCategories, setItemStatus } from '../src/admin/items.ts';
 import { purgeOldVisitorText } from '../src/admin/analytics.ts';
 import { exportableTables } from '../src/backup/export.ts';
@@ -22,7 +22,9 @@ import {
   recordView,
   recordVisit,
   referrerHostOf,
+  resetAnalyticsBatchForTests,
   searchTerm,
+  setAnalyticsFlushDelayForTests,
   whereFrom,
 } from '../src/public/analytics.ts';
 import { createPublicPipeline } from '../src/public/index.ts';
@@ -35,6 +37,12 @@ const CHROME =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36';
 
 const where = { country: 'NZ', region: 'Wellington' };
+
+beforeEach(() => {
+  resetAnalyticsBatchForTests();
+  // Each call's counts written at once, unless a test wants the batch's wait.
+  setAnalyticsFlushDelayForTests(0);
+});
 
 async function item(title: string, publish: boolean) {
   const row = await createItem(env.DB, { title }, ACTOR);

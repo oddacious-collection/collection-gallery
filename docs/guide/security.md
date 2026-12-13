@@ -50,14 +50,16 @@ Choose an address to see everything from that visitor.
 
 Every request the site's code answers, on the public site and in the admin, is noted in a **request log**: when, the address and its country and network, what was asked for (the page's address without anything after "?", so search words aren't in it), the answer (found, not found, refused, and which rule refused it), the browser, the site the visitor came from, and in the admin the account you signed in with. The site's style sheets and scripts don't go through the code, so they aren't in it.
 
-A visitor's requests are logged one by one up to a generous number a minute (120 on the public site, 600 in the admin). Past that, one line a minute says how many more there were ("summary of …"), so a flood can't flood the log. A line near the top of this page says roughly how many requests the log holds and since when.
+A page load is one request, but the page then fetches its photos, more of the feed as the visitor scrolls, like-button checks and small "seen this item" notes (beacons) by the dozen. On the public site these are **gathered into one line a minute per visitor**: "summary of 40 requests in about a minute (31 photos, 6 feed pages, 3 beacons), 28 different photo files; the answer shown is the worst of them". Page loads, refusals, errors and anything unusual keep a line each. (Before 13 December 2026 every photo had its own line.)
+
+A visitor's other requests are logged one by one up to a generous number a minute (120 on the public site, 600 in the admin). Past that, one line a minute says how many more there were ("summary of …"), so a flood can't flood the log. A line near the top of this page says roughly how many requests the log holds and since when.
 
 Two kinds of junk on the public site are summarised the same way, one line a minute per visitor, so the log stays readable:
 
 - **Attack paths the site doesn't have**: addresses only attack tools ask for ("/wp-admin", "/.env", "/.git" and the like). The public internet sends a lot of these; a "not found" or a refusal is the site working. They show as "summary of N attack-path requests, e.g. this one", and the line's address is one of them.
 - **Not-found answers past the first 10 a minute** from one visitor. The first 10 are still logged one by one, so a broken link a real visitor followed can be found; the rest show as "summary of N more not-found".
 
-A summary's number is "at least": the last few requests of a burst are only counted when that visitor comes back, and a count is lost if Cloudflare restarts the site's code.
+A summary's number is "at least": the last few requests of a burst are only counted when that visitor comes back, and a count is lost if Cloudflare restarts the site's code. Lines reach the log a second or two after the request, a minute's summary up to a minute later.
 
 Choose an address anywhere on this page to see that visitor's requests (the newest 200).
 
@@ -66,15 +68,16 @@ Choose an address anywhere on this page to see that visitor's requests (the newe
 Every hour the log is checked for things worth your attention. **Nothing is blocked because of a finding**; they're for you to look at.
 
 - **Attack path answered**: an address that only attack tools ask for ("/.env", "/.git", "/wp-admin" and the like) got a real answer instead of "not found". The site has none of these, so an answer means something is reachable that shouldn't be. Emailed **within the hour**, not left for the daily email. Open the address in a private browser window: if it shows anything, tell Claude. These lines are never summarised and never dropped, however busy the visitor.
-- **Bulk downloading**: one visitor fetching 500 or more different photo or video files in an hour.
+- **Bulk downloading**: one visitor fetching 500 or more different photo or video files in an hour (the minute lines' "different photo files" added up, so a file fetched again in a later minute counts again).
 - **Very heavy use**: one visitor making more requests in a minute than the log notes one by one, or 3,000 or more in an hour.
+- **Site struggling (errors or busy pages)**: in the hour before the check, the public site answered 50 or more requests with an error or its "busy, please try again later" page, or turned visitors away at its per-visitor page limit. Usually a sudden crowd (a popular post somewhere). Emailed **at once**, and again each hour it goes on; the email points to the "traffic spike" runbook (in the project, docs/runbooks/traffic-spike.md): what to look at in Cloudflare and what you can switch.
 - **Blocked for a day**: someone reached the third level of a search, Surprise me or likes limit.
 - **Contact form near its daily ceiling**: 800 or more messages stored today (the form takes no more after 1,000).
 - **Admin used from somewhere new**: you (or someone signed in as you) used the admin from a country or network not seen in the last 90 days. Emailed **at once**. Expect one the first time you use the admin, and when you travel or use a new network.
 - **Admin reached without a valid sign-in**: a request reached the admin's code without Cloudflare Access letting it through. This should never happen; it would mean a setting is wrong. Emailed **at once** (at most once an hour; the rest are counted).
 - **Security log downloaded**: not a check, a record. Every time someone signed in uses **Download CSV** (below), with the days and whether it was one visitor's, and where it was downloaded from. Its address on this page is the one it was downloaded from; it's in the daily email. If you see one you didn't make, treat your sign-in as compromised.
 
-New findings are emailed to you in **one email a day** (if there are any), except "attack path answered" and the two admin ones, which are emailed straight away. The emails go to your admin sign-in address unless a separate alert address has been set.
+New findings are emailed to you in **one email a day** (if there are any), except "attack path answered", "site struggling" and the two admin ones, which are emailed straight away. The emails go to your admin sign-in address unless a separate alert address has been set.
 
 **No longer checked** (since 7 December 2026): "Scanning" (many not-found answers or attack paths) and "Trying hidden or missing items". Both fired on the internet's background noise and on the site's own test runs, and told you nothing: a hidden item and a missing one give the same "not found", so trying them learns nothing. Findings of these kinds made before then still show here until they're deleted after 12 months.
 

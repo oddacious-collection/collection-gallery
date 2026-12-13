@@ -24,10 +24,22 @@
  * from user agents that name themselves as crawlers, tools or headless
  * browsers are never counted. Not-found addresses are counted for everyone
  * (probes are worth seeing), so they are approximate by nature.
+ *
+ * Batched writes (Train 8, rec. 3): views and visits from the beacon, and the
+ * not-found and feature counts of finished requests, are merged in this
+ * Worker instance's memory and written as one D1 batch a few seconds after
+ * the first of them (each count a single upsert statement, a view naming its
+ * item by slug inside the statement, so there is no separate look-up). A
+ * spike then costs the main database one request per instance every few
+ * seconds instead of one or two per view. If Cloudflare recycles an instance
+ * before its batch is written, those few seconds of counts are lost: counts
+ * only, never content, and only ever an undercount.
  */
-import { and, eq, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
-import { type ANALYTICS_METRICS, analyticsDaily, items } from '../db/schema.ts';
+import { SQLiteSyncDialect } from 'drizzle-orm/sqlite-core';
+import { logEvent } from '../errors.ts';
+import { type ANALYTICS_METRICS, analyticsDaily } from '../db/schema.ts';
 import { SLUG_MAX_LENGTH, SLUG_PATTERN } from '../slug.ts';
 import { publiclyVisible } from './items.ts';
 
@@ -122,8 +134,9 @@ function countQuery(d1: D1Database, c: Count, now: Date) {
 }
 
 /**
- * A view of a public item (ANL-01). Anything that isn't a public item's slug
- * (hidden, unknown, malformed) counts nothing, silently.
+ * A view of a public item (ANL-01), written at once. Anything that isn't a
+ * public item's slug (hidden, unknown, malformed) counts nothing, silently.
+ * The beacon uses {@link queueView} instead (batched).
  */
 export async function recordView(
   d1: D1Database,
@@ -131,14 +144,85 @@ export async function recordView(
   where: Where,
   now: Date = new Date(),
 ): Promise<void> {
-  if (slug.length > SLUG_MAX_LENGTH || !SLUG_PATTERN.test(slug)) return;
-  const [item] = await drizzle(d1)
-    .select({ id: items.id })
-    .from(items)
-    .where(and(eq(items.slug, slug), publiclyVisible))
-    .limit(1);
-  if (!item) return;
-  await count(d1, { metric: 'view', itemId: item.id, ...where }, now);
+  if (!validSlug(slug)) return;
+  await viewStatement(d1, dayOf(now), slug, where, 1).run();
+}
+
+const validSlug = (slug: string) => slug.length <= SLUG_MAX_LENGTH && SLUG_PATTERN.test(slug);
+
+/** `publiclyVisible` as SQL text and its values, for the single-statement upserts below. */
+const VISIBLE = new SQLiteSyncDialect().sqlToQuery(publiclyVisible);
+
+/** The columns a daily count is unique on (its primary key). */
+const COUNT_KEY = 'date, item_id, metric, detail, country, region, referrer_host';
+
+/**
+ * One statement: add `n` views to a public item, found by its slug inside the
+ * statement (`publiclyVisible`, the one definition of public), so a hidden or
+ * unknown slug inserts nothing.
+ */
+function viewStatement(
+  d1: D1Database,
+  date: string,
+  slug: string,
+  where: Where,
+  n: number,
+): D1PreparedStatement {
+  return d1
+    .prepare(
+      `INSERT INTO analytics_daily (${COUNT_KEY}, count)
+       SELECT ?, "items"."id", 'view', '', ?, ?, '', ? FROM "items"
+       WHERE "items"."slug" = ? AND ${VISIBLE.sql}
+       ON CONFLICT (${COUNT_KEY}) DO UPDATE SET count = analytics_daily.count + excluded.count`,
+    )
+    .bind(date, where.country, where.region, n, slug, ...VISIBLE.params);
+}
+
+/**
+ * One statement: add `n` visits from `host`, under its own name if it is
+ * already counted today or there is still room for another host
+ * (MAX_DISTINCT_PER_DAY), otherwise under OTHER. '' (no referrer) always fits.
+ */
+function visitStatement(
+  d1: D1Database,
+  date: string,
+  host: string,
+  where: Where,
+  n: number,
+): D1PreparedStatement {
+  return d1
+    .prepare(
+      `INSERT INTO analytics_daily (${COUNT_KEY}, count)
+       SELECT ?1, '', 'visit', '', ?5, ?6,
+              CASE WHEN ?2 = ''
+                     OR EXISTS(SELECT 1 FROM analytics_daily
+                               WHERE date = ?1 AND metric = 'visit' AND referrer_host = ?2)
+                     OR (SELECT count(DISTINCT referrer_host) FROM analytics_daily
+                         WHERE date = ?1 AND metric = 'visit') < ?3
+                   THEN ?2 ELSE ?4 END,
+              ?7
+       ON CONFLICT (${COUNT_KEY}) DO UPDATE SET count = analytics_daily.count + excluded.count`,
+    )
+    .bind(date, host, MAX_DISTINCT_PER_DAY, OTHER, where.country, where.region, n);
+}
+
+/** One statement: add `n` to a site-level count (feature use). */
+function countStatement(d1: D1Database, date: string, c: Count, n: number): D1PreparedStatement {
+  return d1
+    .prepare(
+      `INSERT INTO analytics_daily (${COUNT_KEY}, count) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (${COUNT_KEY}) DO UPDATE SET count = analytics_daily.count + excluded.count`,
+    )
+    .bind(
+      date,
+      c.itemId ?? '',
+      c.metric,
+      c.detail ?? '',
+      c.country ?? '',
+      c.region ?? '',
+      c.referrerHost ?? '',
+      n,
+    );
 }
 
 /** A referring site's host, cleaned; null if it isn't a plausible public host name. */
@@ -151,9 +235,10 @@ export function referrerHostOf(raw: string, ownHosts: readonly string[]): string
 }
 
 /**
- * A page opened from outside the site (ANL-04): the referring host only, or
- * '' for none. Past MAX_DISTINCT_PER_DAY different hosts in a day, new ones
- * count as OTHER, so junk referrers can't grow the table without bound.
+ * A page opened from outside the site (ANL-04), written at once: the
+ * referring host only, or '' for none. Past MAX_DISTINCT_PER_DAY different
+ * hosts in a day, new ones count as OTHER, so junk referrers can't grow the
+ * table without bound. The beacon uses {@link queueVisit} instead (batched).
  */
 export async function recordVisit(
   d1: D1Database,
@@ -161,22 +246,7 @@ export async function recordVisit(
   where: Where,
   now: Date = new Date(),
 ): Promise<void> {
-  const date = dayOf(now);
-  const kept = host === '' || (await known(d1, 'visit', date, host));
-  await count(d1, { metric: 'visit', referrerHost: kept ? host : OTHER, ...where }, now);
-}
-
-/** Whether `host` is already counted today, or there's still room for a new one. */
-async function known(d1: D1Database, metric: Metric, date: string, host: string): Promise<boolean> {
-  const row = await d1
-    .prepare(
-      `SELECT
-         EXISTS(SELECT 1 FROM analytics_daily WHERE date = ?1 AND metric = ?2 AND referrer_host = ?3) AS seen,
-         (SELECT count(DISTINCT referrer_host) FROM analytics_daily WHERE date = ?1 AND metric = ?2) AS n`,
-    )
-    .bind(date, metric, host)
-    .first<{ seen: number; n: number }>();
-  return !!row && (row.seen === 1 || row.n < MAX_DISTINCT_PER_DAY);
+  await visitStatement(d1, dayOf(now), host, where, 1).run();
 }
 
 /** Search words as counted: lower case, spaces collapsed, capped. */
@@ -222,20 +292,30 @@ async function countText(
   date: string,
   value: string,
 ): Promise<void> {
+  await textStatement(d1, table, column, date, value, 1).run();
+}
+
+function textStatement(
+  d1: D1Database,
+  table: 'search_misses' | 'not_found_paths',
+  column: 'term' | 'path',
+  date: string,
+  value: string,
+  n: number,
+): D1PreparedStatement {
   // One statement: count it under its own name if it's already there today
   // or there's room for another, otherwise under OTHER.
-  await d1
+  return d1
     .prepare(
       `INSERT INTO ${table} (date, ${column}, count)
        SELECT ?1,
               CASE WHEN EXISTS(SELECT 1 FROM ${table} WHERE date = ?1 AND ${column} = ?2)
                      OR (SELECT count(*) FROM ${table} WHERE date = ?1) < ?3
                    THEN ?2 ELSE ?4 END,
-              1
-       ON CONFLICT (date, ${column}) DO UPDATE SET count = count + 1`,
+              ?5
+       ON CONFLICT (date, ${column}) DO UPDATE SET count = count + excluded.count`,
     )
-    .bind(date, value, MAX_DISTINCT_PER_DAY, OTHER)
-    .run();
+    .bind(date, value, MAX_DISTINCT_PER_DAY, OTHER, n);
 }
 
 const FILTER_KINDS: ReadonlyArray<[string, (p: URLSearchParams) => boolean]> = [
@@ -286,7 +366,10 @@ export function featureUse(request: Request, status: number): Count[] {
 /**
  * Counts what a finished request shows: its feature use, or its address if
  * it answered "not found". Called after the answer is ready (waitUntil), so
- * it never slows a page; failures are the caller's to log.
+ * it never slows a page; failures are the caller's to log. The counts join
+ * this instance's batch (see {@link queueCounts}); the promise settles once
+ * the batch they joined has been written, so the caller's waitUntil keeps the
+ * instance alive until then.
  */
 export async function recordRequest(
   d1: D1Database,
@@ -301,12 +384,166 @@ export async function recordRequest(
   allowed: () => Promise<boolean> = () => Promise.resolve(true),
 ): Promise<void> {
   if (status === 404 && (request.method === 'GET' || request.method === 'HEAD')) {
-    if (await allowed()) await recordNotFound(d1, new URL(request.url), now);
+    if (await allowed()) {
+      await queueCounts(d1, [{ kind: 'not_found', path: notFoundPath(new URL(request.url)) }], now);
+    }
     return;
   }
   const counts = featureUse(request, status);
   if (counts.length === 0 || !(await allowed())) return;
-  // One round trip for all of a page's counts.
-  const [first, ...rest] = counts.map((c) => countQuery(d1, c, now));
-  if (first) await drizzle(d1).batch([first, ...rest]);
+  await queueCounts(
+    d1,
+    counts.map((c) => ({ kind: 'count', count: c })),
+    now,
+  );
+}
+
+// ------------------------------------------------------------- the batch
+
+/** The most item views one beacon may carry (scripts/beacon.ts sends at most this many). */
+export const BEACON_MAX_VIEWS = 20;
+
+/** One count waiting in this instance's batch. */
+export type QueuedCount =
+  | { kind: 'view'; slug: string; where: Where }
+  | { kind: 'visit'; host: string; where: Where }
+  | { kind: 'not_found'; path: string }
+  | { kind: 'count'; count: Count };
+
+/**
+ * How long the first count waits for others before the batch is written.
+ * A few seconds: long enough to merge a spike's views into one D1 request per
+ * instance, short enough to stay well inside the 30 seconds Cloudflare keeps
+ * an instance alive for work after an answer (`waitUntil`).
+ */
+export const ANALYTICS_FLUSH_MS = 3_000;
+/**
+ * Different counts held at once. Past it the batch is written at once; a
+ * D1 batch of this many statements stays far below the 1,000 queries one
+ * request may make.
+ */
+export const ANALYTICS_MAX_PENDING = 300;
+
+let flushMs = ANALYTICS_FLUSH_MS;
+/** Pending counts by what they count (date and key), with how many. */
+let pending = new Map<string, { date: string; count: QueuedCount; n: number }>();
+let pendingDb: D1Database | null = null;
+/** When the pending batch began (wall clock), and which batch it is. */
+let pendingSince = 0;
+let batchNumber = 0;
+
+/** Tests: how long the batch waits (0 writes each call's counts at once). */
+export function setAnalyticsFlushDelayForTests(ms: number): void {
+  flushMs = ms;
+}
+
+/** Tests: forget the pending counts and go back to the normal delay. */
+export function resetAnalyticsBatchForTests(): void {
+  pending = new Map();
+  pendingDb = null;
+  pendingSince = 0;
+  flushMs = ANALYTICS_FLUSH_MS;
+}
+
+function keyOf(date: string, c: QueuedCount): string {
+  switch (c.kind) {
+    case 'view':
+      return JSON.stringify([date, 'v', c.slug, c.where.country, c.where.region]);
+    case 'visit':
+      return JSON.stringify([date, 's', c.host, c.where.country, c.where.region]);
+    case 'not_found':
+      return JSON.stringify([date, 'n', c.path]);
+    case 'count': {
+      const k = c.count;
+      return JSON.stringify([
+        date,
+        'c',
+        k.metric,
+        k.itemId ?? '',
+        k.detail ?? '',
+        k.country ?? '',
+        k.region ?? '',
+        k.referrerHost ?? '',
+      ]);
+    }
+  }
+}
+
+function statementFor(d1: D1Database, date: string, c: QueuedCount, n: number) {
+  switch (c.kind) {
+    case 'view':
+      return viewStatement(d1, date, c.slug, c.where, n);
+    case 'visit':
+      return visitStatement(d1, date, c.host, c.where, n);
+    case 'not_found':
+      return textStatement(d1, 'not_found_paths', 'path', date, c.path, n);
+    case 'count':
+      return countStatement(d1, date, c.count, n);
+  }
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Adds counts to this instance's batch. The first count of a batch makes it
+ * due {@link ANALYTICS_FLUSH_MS} later; the same count again only adds to its
+ * number. Each caller then waits until the batch it joined is due and writes
+ * it, unless another caller already has (or it filled up and was written at
+ * once). Only the pending counts are shared between requests, never a
+ * promise: each request waits on its own timer and does its own I/O, as
+ * Cloudflare's runtime expects. The promise settles after that, so a caller
+ * that hands it to `waitUntil` keeps the instance alive for the write. A
+ * failed write is logged and its counts are lost. Never rejects.
+ */
+export async function queueCounts(
+  d1: D1Database,
+  counts: readonly QueuedCount[],
+  now: Date = new Date(),
+): Promise<void> {
+  const date = dayOf(now);
+  let added = false;
+  for (const c of counts) {
+    if (c.kind === 'view' && !validSlug(c.slug)) continue;
+    const key = keyOf(date, c);
+    if (pending.size === 0) pendingSince = Date.now();
+    const known = pending.get(key);
+    if (known) known.n++;
+    else pending.set(key, { date, count: c, n: 1 });
+    added = true;
+  }
+  if (!added) return;
+  pendingDb = d1;
+  const mine = batchNumber;
+  if (pending.size < ANALYTICS_MAX_PENDING) {
+    await sleep(Math.max(0, pendingSince + flushMs - Date.now()));
+  }
+  if (batchNumber === mine) await writeBatch();
+}
+
+/** Writes everything pending as one D1 batch. Never rejects. */
+async function writeBatch(): Promise<void> {
+  const batch = pending;
+  const d1 = pendingDb;
+  pending = new Map();
+  pendingSince = 0;
+  batchNumber++;
+  if (!d1 || batch.size === 0) return;
+  try {
+    await d1.batch([...batch.values()].map((p) => statementFor(d1, p.date, p.count, p.n)));
+  } catch (err) {
+    logEvent('warn', 'analytics_batch_not_written', {
+      counts: batch.size,
+      error: err instanceof Error ? err.name : 'error',
+    });
+  }
+}
+
+/** A view of a public item, from the beacon: batched ({@link queueCounts}). */
+export function queueView(d1: D1Database, slug: string, where: Where, now?: Date): Promise<void> {
+  return queueCounts(d1, [{ kind: 'view', slug, where }], now);
+}
+
+/** A visit from another site, from the beacon: batched ({@link queueCounts}). */
+export function queueVisit(d1: D1Database, host: string, where: Where, now?: Date): Promise<void> {
+  return queueCounts(d1, [{ kind: 'visit', host, where }], now);
 }

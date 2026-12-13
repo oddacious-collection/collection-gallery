@@ -9,21 +9,55 @@
  * - an item's slug when it has been on screen for a second ("view"), at most
  *   once per item per page load.
  *
+ * Batched (Train 8): what is seen waits up to five seconds and goes out in
+ * one beacon, or at once when the page is hidden or left. Held in this
+ * page's memory only (nothing stored), so it is the same data, sent less
+ * often.
+ *
  * Feed fragments loaded ahead of time don't count until they're shown.
  */
 
 const sent = new Set<string>();
 
-function send(fields: Record<string, string>): void {
-  if (!('sendBeacon' in navigator)) return;
-  navigator.sendBeacon('/beacon', new URLSearchParams(fields));
+/** Seen since the last beacon: item slugs, and the visit (a host, '' for none) if not yet sent. */
+let views: string[] = [];
+let visit: string | null = null;
+let timer: number | undefined;
+
+/** One beacon every few seconds at most, carrying everything since the last (Train 8). */
+const BATCH_MS = 5_000;
+/** The server reads at most this many views a beacon (analytics.ts BEACON_MAX_VIEWS). */
+const MAX_VIEWS = 20;
+
+/** Sends what's waiting, now: on the timer, and when the page is hidden or left. */
+function flush(): void {
+  window.clearTimeout(timer);
+  timer = undefined;
+  if (!('sendBeacon' in navigator)) {
+    views = [];
+    visit = null;
+    return;
+  }
+  while (views.length > 0 || visit !== null) {
+    const fields = new URLSearchParams({ k: 'b' });
+    if (visit !== null) fields.set('r', visit);
+    for (const slug of views.slice(0, MAX_VIEWS)) fields.append('s', slug);
+    views = views.slice(MAX_VIEWS);
+    visit = null;
+    navigator.sendBeacon('/beacon', fields);
+  }
+}
+
+function later(): void {
+  timer ??= window.setTimeout(flush, BATCH_MS);
 }
 
 /** An item was seen (call once it has been on screen for a second). */
 export function countView(slug: string | undefined): void {
   if (!slug || sent.has(slug)) return;
   sent.add(slug);
-  send({ k: 'view', s: slug });
+  views.push(slug);
+  later();
 }
 
 const SECOND = 1_000;
@@ -77,7 +111,8 @@ function countVisit(): void {
     document.addEventListener('visibilitychange', countVisit, { once: true });
     return;
   }
-  send({ k: 'visit', r: host });
+  visit = host;
+  later();
 }
 
 let started = false;
@@ -85,5 +120,11 @@ let started = false;
 export function startBeacon(): void {
   if (started) return;
   started = true;
+  // Whatever is waiting goes out when the visitor switches away or leaves
+  // (sendBeacon is made for exactly this: it survives the page closing).
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flush();
+  });
+  window.addEventListener('pagehide', flush);
   countVisit();
 }

@@ -17,12 +17,20 @@
  *   (d) bulk downloading: one visitor fetching many different media files
  *       in an hour; very heavy use: past the logging allowance at all, or
  *       thousands of requests in an hour.
+ *       Since Train 8 photos arrive as minute summaries (seclog.ts), whose
+ *       `files` (different photo files that minute) are added up: a file
+ *       fetched again in a later minute counts again, which only errs
+ *       towards a finding (browsers keep photos for a day).
  *   (e) limits: a visitor reaching any escalating limit's third tier; the
  *       contact form nearing its daily ceiling.
+ *   (f) traffic spike (Train 8, rec. 7): in the hour before the run, the
+ *       public site answered with an error (500 and over, the "busy" page
+ *       included) or refused a visitor at the per-visitor page limit
+ *       (`limit:render`) at least SPIKE threshold times. Emailed at once.
  *
- * (b)–(e) run hourly over the last few complete hours (a finding is made
- * once: rerunning a window adds nothing) and go out in one daily digest,
- * except (b), emailed at once. A verified crawler (Cloudflare's verified-bot
+ * (b)–(f) run hourly, (b)–(e) over the last few complete hours (a finding is
+ * made once: rerunning a window adds nothing), and go out in one daily
+ * digest, except (b) and (f), emailed at once. A verified crawler (Cloudflare's verified-bot
  * category) makes no (b)–(d) finding except (b).
  *
  * Holds IP addresses: only the admin Worker imports this module.
@@ -33,6 +41,7 @@ import { ulid } from '../ids.ts';
 import { DAILY_STORE, defang } from '../public/contact.ts';
 import {
   FINDINGS_DAYS,
+  MINUTE_SUMMARY_RULE,
   NOT_FOUND_SUMMARY_RULE,
   OVERFLOW_RULE,
   PROBE_ANSWERED_RULE,
@@ -60,7 +69,16 @@ export const DETECTION_LIMITS = {
   requests: 3000,
   /** (e) Contact messages stored today, as a share of the daily ceiling. */
   contactShare: 0.8,
+  /**
+   * (f) Public answers in an hour that were errors (500 and over, the busy
+   * page included) or per-visitor page-limit refusals. A quiet day has none;
+   * 50 is about one a minute, too many to be a one-off.
+   */
+  spike: 50,
 } as const;
+
+/** The rule the public pipeline sets on a visitor turned away by the per-visitor page limit (Train 8, rec. 5). */
+export const RENDER_LIMIT_RULE = 'limit:render';
 
 /** Each kind of finding, in plain words for the owner. */
 export const FINDING_WORDS = {
@@ -75,6 +93,7 @@ export const FINDING_WORDS = {
   flood: 'Very heavy use',
   limit_tier3: 'Blocked for a day',
   contact_ceiling: 'Contact form near its daily ceiling',
+  traffic_spike: 'Site struggling (errors or busy pages)',
   // Not a detection: each CSV download of the log, recorded before the file
   // is made (owner, 2026-12-09; security-export.ts).
   log_exported: 'Security log downloaded',
@@ -86,13 +105,30 @@ export const IMMEDIATE_KINDS: readonly FindingKind[] = [
   'admin_new_place',
   'admin_no_access',
   'probe_answered',
+  'traffic_spike',
 ];
 
-/** A request row's rule in plain words for the Security page ('' for none). */
-export function requestRuleWords(rule: string, count: number): string {
+/**
+ * A request row's rule in plain words for the Security page ('' for none).
+ * `summary` is a minute summary's `files` and `detail` (seclog.ts).
+ */
+export function requestRuleWords(
+  rule: string,
+  count: number,
+  summary: { files?: number; detail?: string } = {},
+): string {
   switch (rule) {
     case '':
       return '';
+    case MINUTE_SUMMARY_RULE: {
+      const files = summary.files ?? 0;
+      return (
+        `summary of ${count} request${count === 1 ? '' : 's'} in about a minute` +
+        (summary.detail ? ` (${summary.detail})` : '') +
+        (files > 0 ? `, ${files} different photo file${files === 1 ? '' : 's'}` : '') +
+        '; the answer shown is the worst of them'
+      );
+    }
     case OVERFLOW_RULE:
       return `summary of ${count} past the logging allowance`;
     case PROBE_SUMMARY_RULE:
@@ -443,14 +479,16 @@ interface VisitorCounts {
  */
 export function hourCountsQuery(since: string, until: string): { sql: string; binds: unknown[] } {
   const human = "bot = ''";
-  const media = "status IN (200, 206, 304) AND path LIKE '/media/%'";
+  const media = `status IN (200, 206, 304) AND path LIKE '/media/%' AND rule != '${MINUTE_SUMMARY_RULE}'`;
   const isAnswered = `rule = '${PROBE_ANSWERED_RULE}'`;
   return {
     sql: `SELECT visitor, max(ip) AS ip, max(country) AS country, max(asn) AS asn,
          sum(CASE WHEN ${isAnswered} THEN count ELSE 0 END) AS answered,
          count(DISTINCT CASE WHEN ${isAnswered} THEN path END) AS answered_paths,
          max(CASE WHEN ${isAnswered} THEN status || ' ' || path END) AS sample_answered,
-         count(DISTINCT CASE WHEN ${human} AND ${media} THEN path END) AS media_files,
+         count(DISTINCT CASE WHEN ${human} AND ${media} THEN path END)
+           + sum(CASE WHEN ${human} AND rule = '${MINUTE_SUMMARY_RULE}' THEN files ELSE 0 END)
+           AS media_files,
          sum(CASE WHEN ${human} THEN count ELSE 0 END) AS requests,
          sum(CASE WHEN ${human} AND rule = '${OVERFLOW_RULE}' THEN count ELSE 0 END) AS overflow
        FROM log_requests
@@ -514,11 +552,99 @@ async function alertAnswered(db: D1Database, alert: AlertSender, now: Date): Pro
 }
 
 /**
- * Detections (b)–(e) for the last few complete hours. Returns how many new
+ * The spike alert's query (f): the public site's errors and per-visitor
+ * page-limit refusals between `since` and `until`. Its WHERE clause repeats
+ * the partial index's (seclog migration 0002) so only those rows are read.
+ * Each row counts once (a summary row past the logging allowance stands for
+ * requests of every kind, so its count would mislead). Exported for tests.
+ */
+export function spikeQuery(since: string, until: string): { sql: string; binds: unknown[] } {
+  return {
+    sql: `SELECT coalesce(sum(CASE WHEN status >= 500 THEN 1 ELSE 0 END), 0) AS errors,
+         coalesce(sum(CASE WHEN rule = '${RENDER_LIMIT_RULE}' THEN 1 ELSE 0 END), 0) AS refused
+       FROM log_requests
+       WHERE worker = 'public' AND (status >= 500 OR rule = '${RENDER_LIMIT_RULE}')
+         AND at >= ? AND at < ?`,
+    binds: [since, until],
+  };
+}
+
+/**
+ * Detection (f): the last hour's errors and page-limit refusals against the
+ * threshold; a finding per run (keyed by the hour the run is in), so a spike
+ * that goes on makes one finding, and one email, an hour.
+ */
+async function checkSpike(db: D1Database, now: Date): Promise<NewFinding | null> {
+  const since = new Date(now.getTime() - HOUR).toISOString();
+  const until = now.toISOString();
+  const q = spikeQuery(since, until);
+  const row = await db
+    .prepare(q.sql)
+    .bind(...q.binds)
+    .first<{ errors: number; refused: number }>();
+  const errors = row?.errors ?? 0;
+  const refused = row?.refused ?? 0;
+  if (errors + refused < DETECTION_LIMITS.spike) return null;
+  return {
+    kind: 'traffic_spike',
+    dedupeKey: until.slice(0, 13),
+    visitor: '',
+    ip: '',
+    country: '',
+    asn: null,
+    since,
+    until,
+    count: errors + refused,
+    detail:
+      `In the hour to ${until.slice(11, 16)} UTC the public site answered ${errors} request${errors === 1 ? '' : 's'} ` +
+      `with an error or its "busy" page and turned away ${refused} at the per-visitor page limit`,
+  };
+}
+
+/**
+ * Emails the owner at once about traffic spikes not yet emailed (one email
+ * a run); marked emailed only if it went, so a failed email is tried again
+ * the next hour (and the daily digest carries it meanwhile).
+ */
+async function alertSpike(db: D1Database, alert: AlertSender, now: Date): Promise<void> {
+  const { results: found } = await db
+    .prepare(
+      `SELECT kind, dedupe_key AS dedupeKey, count, detail
+       FROM log_findings WHERE kind = 'traffic_spike' AND notified_at IS NULL
+       ORDER BY at LIMIT 24`,
+    )
+    .all<Pick<Finding, 'kind' | 'dedupeKey' | 'count' | 'detail'>>();
+  const latest = found.at(-1);
+  if (!latest) return;
+  const lines = [
+    'The public site looks overwhelmed: many visitors got an error or the "busy, please',
+    'try again later" page.',
+    '',
+    `${oneLine(latest.detail, 300)}.`,
+  ];
+  if (found.length > 1) lines.push(`(Also ${found.length - 1} earlier hour(s) not yet emailed.)`);
+  lines.push(
+    '',
+    'Usually this is a burst of visitors (a popular post somewhere) and passes by itself;',
+    'cached pages and photos keep being served. What to look at and what you can switch,',
+    'step by step: docs/runbooks/traffic-spike.md in the project (Workers and D1 metrics in',
+    'the Cloudflare dashboard, the rate-limiting rule, and the emergency switch).',
+    "Who is asking is on the admin's Security page. Another email follows each hour this goes on.",
+  );
+  const sent = await alert(
+    `Site struggling: ${latest.count} errors or busy pages in an hour`,
+    lines.join('\n'),
+  );
+  if (!sent) return;
+  for (const f of found) await markNotified(db, f.kind, f.dedupeKey, now);
+}
+
+/**
+ * Detections (b)–(e) for the last few complete hours, and (f) for the last hour. Returns how many new
  * findings were made. `content` is the content database (security events and
- * contact messages, for (e)). With `alert`, an attack path answered is
- * emailed at once (or retried, if an earlier email failed); without, it
- * waits for the digest.
+ * contact messages, for (e)). With `alert`, an attack path answered and a
+ * traffic spike are emailed at once (or retried, if an earlier email
+ * failed); without, they wait for the digest.
  */
 export async function runDetections(
   seclog: D1Database,
@@ -632,7 +758,13 @@ export async function runDetections(
       detail: `${stored} contact messages stored today; at ${DAILY_STORE} the form takes no more until tomorrow`,
     });
   }
-  if (alert) await alertAnswered(seclog, alert, now);
+  // (f) A traffic spike in the hour before this run.
+  const spike = await checkSpike(seclog, now);
+  if (spike) await add(spike);
+  if (alert) {
+    await alertAnswered(seclog, alert, now);
+    await alertSpike(seclog, alert, now);
+  }
   return made;
 }
 
@@ -798,6 +930,9 @@ export interface LoggedRequest {
   rayId: string;
   bot: string;
   count: number;
+  /** Minute summaries only (seclog.ts): different photo files, and how many of each kind. */
+  files: number;
+  detail: string;
 }
 
 /**
@@ -814,7 +949,8 @@ export async function visitorRequests(
     .prepare(
       `SELECT r.at, r.worker, r.ip, r.country, r.asn, coalesce(n.org, '') AS asOrg, r.method,
          r.host, r.path, r.status, r.rule, coalesce(u.text, '') AS userAgent,
-         r.referrer_host AS referrerHost, r.identity, r.ray_id AS rayId, r.bot, r.count
+         r.referrer_host AS referrerHost, r.identity, r.ray_id AS rayId, r.bot, r.count,
+         r.files, r.detail
        FROM log_requests r
        LEFT JOIN log_user_agents u ON u.id = r.ua_id
        LEFT JOIN log_networks n ON n.asn = r.asn
