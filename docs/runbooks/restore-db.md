@@ -19,6 +19,23 @@ npx.cmd wrangler d1 time-travel restore cg-staging --timestamp=2026-12-01T03:00:
 ```
 
 Time Travel replaces the **whole** database with its state at that moment.
+
+**Right after the restore, move the public change counter on** (Train 8).
+The public site keeps copies of its pages and photos under the counter's
+number. Time Travel puts the old number back too, and a copy kept under that
+number before the restore could show something the restore was meant to
+undo (an item made public by mistake, say). One command makes the number
+larger than any used before, so every old copy is ignored:
+
+```powershell
+npx.cmd wrangler d1 execute cg-staging --remote --command "UPDATE public_version SET version = max(version + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)) WHERE id = 1"
+```
+
+(Production: the same with `cg-production`. If you restored to a moment
+before the counter existed, the command says there is no such table: apply
+the migrations, `npm run db:migrate:staging`, which create it with a fresh
+number.) Within about 15 seconds the site serves only fresh pages.
+
 Afterwards, run `npm run leak:staging` to check
 nothing private became public, and check the admin item list.
 
@@ -55,6 +72,9 @@ only) as `B2_VERIFY_KEY_ID` / `B2_VERIFY_APP_KEY`.
    (`--keep`), point the Workers' `database_id` at it, deploy, then run the
    checks below. Steps: `docs/runbooks/restore-drill.md`, "Using the same
    steps for a real restore".
+
+A restore from a backup needs no counter step: the new database's migrations
+make a fresh number, and loading the data moves it on.
 
 ## Checks after any restore
 

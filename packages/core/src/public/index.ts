@@ -22,6 +22,7 @@ import { visitorFromRequest } from './contact.ts';
 import { logRequest, takeRule, type RequestLogBindings } from '../seclog.ts';
 import { cachedPage, defaultCache, edgeCacheFor, pageCacheable, storePage } from './edge-cache.ts';
 import { mediaNotFound } from './media.ts';
+import { currentPublicVersion } from './public-version.ts';
 
 // ---------------------------------------------------------------- data access
 
@@ -84,6 +85,19 @@ export {
   storePage,
   type EdgeCache,
 } from './edge-cache.ts';
+export {
+  PUBLIC_VERSION_CHECK_MS,
+  PUBLIC_VERSION_DC_COPY_MS,
+  PUBLIC_VERSION_STALE_MS,
+  PUBLIC_VERSION_TABLES,
+  currentPublicVersion,
+  publicVersionTriggerNames,
+  knownPublicVersion,
+  resetPublicVersionForTests,
+  stampUsable,
+  type PublicVersionDeps,
+  type PublicVersionStamp,
+} from './public-version.ts';
 export { hotlinkAllowed, hotlinkRefused } from './hotlink.ts';
 export {
   ContactForm,
@@ -242,6 +256,13 @@ export interface PublicPipelineOptions<Env = unknown> {
    * 5). Left out: the data centre's own (`caches.default`). Tests pass theirs.
    */
   cache?: () => Cache | null;
+  /**
+   * The database holding the public change counter (Train 8, I-1). Given,
+   * the pipeline confirms the counter once per request before routing, so
+   * `knownPublicVersion()` is as fresh as it can be inside the app. Left
+   * out (tests), nothing is confirmed.
+   */
+  publicVersion?: (env: Env) => { db: D1Database };
 }
 
 export function createPublicPipeline<Env extends object>(
@@ -326,6 +347,16 @@ export function createPublicPipeline<Env extends object>(
         withSecurityHeaders(errorResponse(405, { Allow: 'GET, HEAD' }), headerOpts),
         'method',
       );
+    }
+    // The change counter (I-1): confirmed before routing, at most every ~2 s
+    // per isolate (public-version.ts). Never throws.
+    if (options.publicVersion) {
+      await currentPublicVersion({
+        db: options.publicVersion(env).db,
+        cache: options.cache ? options.cache() : defaultCache(),
+        waitUntil: (p) => ctx.waitUntil(p),
+        origin: config.PUBLIC_ORIGIN,
+      });
     }
     // PUB-13: only embed pages may be framed by other websites.
     const embeddable = path.startsWith('/embed/');

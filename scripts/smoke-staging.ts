@@ -4,10 +4,12 @@
  *
  * Required env: STAGING_PUBLIC_URL, STAGING_ADMIN_URL, CF_ACCESS_CLIENT_ID,
  * CF_ACCESS_CLIENT_SECRET (an Access service token allowed on the PUBLIC
- * staging app only).
+ * staging app only), CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID (the
+ * change-counter trigger check, a read-only query; Train 8).
  */
 import { securityHeaders } from '../packages/core/src/headers.ts';
 import { isCloudflareManagedRobots } from './lib/managed-robots.ts';
+import { checkPublicVersionTriggers } from './lib/public-version-check.ts';
 
 function env(name: string): string {
   const v = process.env[name];
@@ -183,6 +185,10 @@ check(
 //    ever stopped doing so, the Worker's own validation must still refuse.
 const forged = await get(`${adminUrl}/`, { 'Cf-Access-Jwt-Assertion': 'a.b.c' });
 check(forged.status !== 200, `admin / with forged JWT is refused (got ${forged.status})`);
+
+// Train 8: the public change counter and its triggers exist (migration
+// 0026); without them cached copies would outlive a hide (INV-1).
+checkPublicVersionTriggers('staging', check);
 
 if (failures.length > 0) {
   console.error(`\n${failures.length} smoke check(s) failed.`);
