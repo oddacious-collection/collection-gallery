@@ -181,7 +181,12 @@ describe('edge caching of pages (M7 step 5)', () => {
       expect(res.headers.get(RULE_HEADER)).toBeNull();
       expect(res.headers.get('set-cookie')).toBeNull();
     }
-    expect(app).toHaveBeenCalledTimes(2);
+    // Rendered twice (never from a copy); a server error also asks the app
+    // for the busy page each time (I-2), which isn't counted here.
+    const renders = app.mock.calls.filter(
+      (c) => new URL((c as unknown as [Request])[0].url).pathname !== '/busy',
+    );
+    expect(renders).toHaveLength(2);
     expect(await cache.match(`${PUBLIC_ORIGIN}/item/x`)).toBeUndefined();
   });
 
