@@ -1,4 +1,4 @@
-import { expect, type APIResponse } from '@playwright/test';
+import { expect, type APIResponse, type Page } from '@playwright/test';
 import {
   securityHeaders,
   type HeaderOptions,
@@ -44,4 +44,18 @@ export function expectSecurityHeaders(
 /** INV-3 / SEC-08: the public host never sets cookies. */
 export function expectNoCookies(res: HeaderSource): void {
   expect(res.headers()['set-cookie']).toBeUndefined();
+}
+
+/**
+ * On phones (under 40rem, D-205) a list's view switch, Newest | Oldest and
+ * the category toggle sit inside its "Feed · Filter" button: open it there.
+ * On wider screens they are in view already, and this does nothing.
+ */
+export async function openListToolsOnPhones(page: Page): Promise<void> {
+  const phone = await page.evaluate(() => matchMedia('(max-width: 39.99rem)').matches);
+  if (!phone) return;
+  const panel = page.locator('.list-head > .filter-panel');
+  if (await panel.evaluate((d) => (d as HTMLDetailsElement).open)) return;
+  await panel.locator('> summary').click();
+  await expect(panel).toHaveAttribute('open', '');
 }

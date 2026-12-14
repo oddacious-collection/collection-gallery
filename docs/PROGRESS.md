@@ -28,9 +28,30 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 - **`/contact?item=<old address>` and tag-filtered searches still take 3–4 database round trips → small, any public train** (Train 7 lane S, #133). Both are rare; a tag-filtered search waits for the tag-redirect check on purpose, so a redirecting address never counts against the visitor's search limit.
 - **More like this: require a tag on 3+ public items → after you've looked at real rows** (lane K, #115, D-173). A one-line change; it would also drop genuine rare pairs.
 - **css-what advisories (OSV exception, #112) → with a routine update.** Three medium advisories (2026-12-10) in a build-time-only dependency of svgo; the fix arrives when svgo or Astro moves to css-what 8.1.0. The exception expires 2027-01-10, so the weekly scan re-checks it.
-- **Category pages: subcategories beside the items: built as Train 9** (D-203; see "Train 9" below). Follow-ups: (1) Lighthouse re-measured after the deploy (see "Train 9", "After the deploy"); (2) optional, small: on phones the list header above the first item (item count, Surprise me, Play slideshow, the view switch, Filter and sort, the toggle) still takes about 340 px, so on a 375 × 812 phone the first photo starts about 100 px above the bottom of the screen; a more compact header would show more of it (it would change home and search too).
+- **Category pages: subcategories beside the items: built as Train 9** (D-203; see "Train 9" below). Follow-ups: (1) Lighthouse re-measured after the deploy (see "Train 9", "After the deploy"); (2) the phone list header above the first item: **built as Train 10** (D-205; see "Train 10" below).
 - Optional read-only MCP server (after M7), takedown helper, copyright registration package.
 - **Not wanted (owner, 2026-12-10):** the CC BY-SA option for Wikimedia ("Let's not do the wikipedia thing"); desktop HEIC decoding ("ok skip the HEIC decoder for desktop": the free workarounds are enough, uploading from the iPhone, the "Most Compatible" camera format, Windows Photos "Save as" JPEG; the decoder would be a 1–1.5 MB LGPL parser in the admin; revisit only if HEIC files from the PC become a regular nuisance).
+
+## Train 10: a shorter list header on phones (D-205; built 2026-12-14)
+
+You asked for the items to show without scrolling; after Train 9 the list header (count, Surprise me, Play slideshow, the view switch, Filter and sort, and on category pages the "only items filed directly here" toggle) still took about 300 px on a phone. You use a Pro Max (430 × 932); it was tested with 375 × 812 (the smallest in use) and 393 × 852 (iPhone 14–16). Of three mockups you chose **B, one "View and filter" button** (2026-12-14).
+
+- **Phones (under 640 px), on home, category and search pages:** Surprise me and Play slideshow on one row; below them the item count and one button that names the current view, e.g. **"Feed · Filter"** (a small dot when filters are on). Opening it shows the view switch, Newest | Oldest (home) and the category toggle, then the filters as before. Changing view on a phone now takes two taps instead of one.
+- **Computers and tablets:** unchanged. Measured before and after at 1280 and 768 px wide: every header control and photo at the same position.
+- **First photo's top, measured locally (CSS px; screen height in brackets):**
+
+  | Page     | 375 × 812 | 393 × 852 | 430 × 932 (yours) |
+  | -------- | --------- | --------- | ----------------- |
+  | Home     | 604 → 440 | 604 → 440 | 604 → 440         |
+  | Category | 716 → 503 | 686 → 503 | 643 → 461         |
+  | Search   | 690 → 539 | 690 → 539 | 648 → 497         |
+
+  On your phone the category page now leaves about 470 px of screen for the first photo instead of 290 (Safari's own bars take some of the screen, the same before and after).
+
+- **Accessibility:** every control in the phone header is at least 44 px tall and wide; the button opens with the keyboard and announces open or closed; each control exists once for screen readers (the other copy is hidden, not just moved off screen); axe passes closed and open. At 320 px the button moves under the count.
+- **Speed and load (D-204):** CSS and a little HTML only (a second copy of the view links, a few hundred bytes); no script, no database request, no browser request added; pages stay cached under the change counter.
+- **Privacy and security:** no new data shown; the same public filter options; no change to the security headers.
+- **Tests:** a new end-to-end test (`list-head-compact.spec.ts`: first photo position at 375 and 393 px wide on all three pages, no sideways scrolling, 44 px targets, the button on the count's row without covering it, keyboard, the "(on)" state, axe closed and open, computers unchanged); five existing tests open the button first on the iPhone test browser.
 
 ## Train 9: category pages, subcategories beside the items (in production 2026-12-14: train-final run 49202063884, main a6fb538; #152; D-203)
 

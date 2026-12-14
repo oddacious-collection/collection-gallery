@@ -122,6 +122,17 @@ const itemsEager = 4;
 const description = category.description
   ? summarize(markdownToText(category.description))
   : `${category.name}: ${category.itemCount} item${category.itemCount === 1 ? '' : 's'}.`;
+// Only items filed directly here | Include subcategories: beside the header
+// on computers, inside "Feed · Filter" on phones (D-205).
+const toggle =
+  children.length === 0
+    ? null
+    : descendants
+      ? {
+          href: `${self}?sub=0${view === 'feed' ? '' : `&view=${view}`}`,
+          label: 'Only items filed directly here',
+        }
+      : { href: `${self}${keep}`, label: 'Include subcategories' };
 ---
 
 <Base
@@ -181,34 +192,38 @@ const description = category.description
           {children.length > 0 &&
             (descendants ? ', including subcategories' : ' filed directly here')}
         </h2>
-        <a class="surprise" href={`/shuffle${scopeQuery(context)}`} data-surprise>
-          Surprise me
-        </a>
-        <a class="surprise" href={`/slideshow${contextQuery(context)}`}>
-          Play slideshow
-        </a>
-        <ViewSwitch view={view} defaultView="feed" />
-      </div>
-      <FilterPanel
-        context={context}
-        categories={below}
-        tags={allTags}
-        fields={filterFields}
-        showCategories={below.length > 0}
-        keep={{
-          ...(view === 'feed' ? {} : { view }),
-          ...(descendants ? {} : { sub: '0' }),
-        }}
-      />
-      {children.length > 0 && (
-        <p class="muted small">
-          {descendants ? (
-            <a href={`${self}?sub=0${view === 'feed' ? '' : `&view=${view}`}`}>
-              Only items filed directly here
-            </a>
-          ) : (
-            <a href={`${self}${keep}`}>Include subcategories</a>
+        <div class="list-actions">
+          <a class="surprise" href={`/shuffle${scopeQuery(context)}`} data-surprise>
+            Surprise me
+          </a>
+          <a class="surprise" href={`/slideshow${contextQuery(context)}`}>
+            Play slideshow
+          </a>
+        </div>
+        <ViewSwitch view={view} defaultView="feed" class="list-wide" />
+        <FilterPanel
+          context={context}
+          categories={below}
+          tags={allTags}
+          fields={filterFields}
+          showCategories={below.length > 0}
+          keep={{
+            ...(view === 'feed' ? {} : { view }),
+            ...(descendants ? {} : { sub: '0' }),
+          }}
+          view={view}
+          defaultView="feed"
+        >
+          {toggle && (
+            <p slot="quick" class="fp-toggle">
+              <a href={toggle.href}>{toggle.label}</a>
+            </p>
           )}
+        </FilterPanel>
+      </div>
+      {toggle && (
+        <p class="muted small list-wide">
+          <a href={toggle.href}>{toggle.label}</a>
         </p>
       )}
       {shown === 0 && <p class="muted">No items filed directly here.</p>}

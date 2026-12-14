@@ -1827,6 +1827,207 @@ body.bare :focus-visible {
   cursor: pointer;
 }
 
+/*
+ * A list's header (home, category, search; D-205). The filter panel sits in
+ * the header. Computers: as before, every control in view, the panel on its
+ * own row below. Phones (under 40rem): Surprise me and Play slideshow on one
+ * row, then the count with a "Feed · Filter" button beside it, which holds
+ * the view switch, Newest | Oldest and the category toggle above the
+ * filters; the computer copies (.list-wide) are hidden, so each control is
+ * met once. The button overlaps the count's row (both in grid row 2) and
+ * the count leaves room for it, so it doesn't move when opened.
+ */
+.list-actions {
+  display: contents;
+}
+
+.list-head > .filter-panel {
+  flex: 1 0 100%;
+  margin: 0.5rem 0 0;
+}
+
+.list-head {
+  margin-bottom: 1.25rem;
+}
+
+.fp-phone,
+.fp-quick {
+  display: none;
+}
+
+/* The summary is a flex box, which drops the text's leading space. */
+.fp-on {
+  margin-left: 0.3em;
+}
+
+@media (max-width: 39.99rem) {
+  /* (Media queries count 16 px to the rem: under 640 px.) */
+  .list-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    margin: 0.75rem 0 0.75rem;
+  }
+
+  .list-wide {
+    display: none;
+  }
+
+  .list-actions {
+    grid-row: 1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .list-actions .surprise,
+  .intro-actions .surprise {
+    min-height: 2.75rem;
+  }
+
+  /* The same size as on category and search pages, so both fit one row. */
+  .intro .intro-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    font-size: 1rem;
+  }
+
+  /* A panel without the phone button (search with no matches): below. */
+  .list-head > .filter-panel {
+    grid-row: 3;
+    margin-top: 0.5rem;
+  }
+
+  .list-head .list-count {
+    grid-row: 2;
+    grid-column: 1;
+    align-self: start;
+    display: flex;
+    align-items: center;
+    min-height: 2.75rem;
+    padding-right: 11.75rem;
+    font-size: 1rem;
+    line-height: 1.3;
+  }
+
+  .list-head > .filter-panel.has-quick {
+    grid-row: 2;
+    grid-column: 1;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .filter-panel.has-quick > summary {
+    width: max-content;
+    min-height: 2.75rem;
+    margin-left: auto;
+    gap: 0.5rem;
+    padding: 0.3rem 1rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: var(--surface);
+    list-style: none;
+  }
+
+  .filter-panel.has-quick > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  /* A chevron drawn with borders: nothing for a screen reader to read. */
+  .filter-panel.has-quick > summary::after {
+    content: '';
+    width: 0.45rem;
+    height: 0.45rem;
+    margin: -0.2rem 0 0 0.1rem;
+    border-right: 2px solid currentcolor;
+    border-bottom: 2px solid currentcolor;
+    transform: rotate(45deg);
+  }
+
+  .filter-panel.has-quick[open] > summary::after {
+    margin-top: 0.25rem;
+    transform: rotate(-135deg);
+  }
+
+  .filter-panel.has-quick .fp-wide {
+    display: none;
+  }
+
+  .filter-panel.has-quick .fp-phone {
+    display: inline;
+  }
+
+  /* Filters on: a dot on the button; the words stay for screen readers. */
+  .filter-panel.has-quick .fp-on {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .filter-panel.has-quick.is-on > summary::before {
+    content: '';
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--bronze);
+  }
+
+  .filter-panel.has-quick > .fp-body {
+    margin-top: 0.5rem;
+    padding: 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+  }
+
+  .filter-panel.has-quick .fp-quick {
+    display: grid;
+    justify-items: start;
+    gap: 0.75rem;
+    padding-bottom: 0.9rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .fp-quick .view-switch a {
+    min-height: 2.75rem;
+  }
+
+  .fp-toggle {
+    margin: 0;
+  }
+
+  .fp-toggle a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+  }
+}
+
+/* Very narrow (320 px, or a phone zoomed in): the button gets its own row
+   under the count, and the view switch inside stays on one line. */
+@media (max-width: 21.99rem) {
+  .list-head .list-count {
+    padding-right: 0;
+  }
+
+  .list-head > .filter-panel.has-quick {
+    grid-row: 3;
+    margin-top: 0.25rem;
+  }
+
+  .fp-quick .view-switch a {
+    padding: 0.3rem 0.5rem;
+  }
+}
+
 /* ------------------------------------------------------------ Surprise me (PUB-09, D-83) */
 
 .surprise {

@@ -9,7 +9,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './test.ts';
-import { PUBLIC } from './helpers.ts';
+import { PUBLIC, openListToolsOnPhones } from './helpers.ts';
 
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -59,7 +59,8 @@ test.describe('phones: one sideways row of chips', () => {
     const tops = await chips.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top));
     expect(new Set(tops).size).toBe(1);
     expect(await nav.locator('ul').evaluate((ul) => getComputedStyle(ul).overflowX)).toBe('auto');
-    // The toggle is still there, below the chips.
+    // The toggle is still there, inside "Feed · Filter" on phones (D-205).
+    await openListToolsOnPhones(page);
     await expect(page.getByRole('link', { name: 'Only items filed directly here' })).toBeVisible();
   });
 

@@ -42,16 +42,19 @@ const { context, view, grid, feed, total, page, size, offset } = list;
     <p class="list-count muted">
       {total} item{total === 1 ? '' : 's'}
     </p>
-    <SortSwitch sort={context.sort} />
-    <ViewSwitch view={view} defaultView="feed" />
+    <SortSwitch sort={context.sort} class="list-wide" />
+    <ViewSwitch view={view} defaultView="feed" class="list-wide" />
+    <FilterPanel
+      context={context}
+      categories={list.categories}
+      tags={list.tags}
+      fields={list.fields}
+      keep={view === 'feed' ? {} : { view }}
+      view={view}
+      defaultView="feed"
+      order
+    />
   </div>
-  <FilterPanel
-    context={context}
-    categories={list.categories}
-    tags={list.tags}
-    fields={list.fields}
-    keep={view === 'feed' ? {} : { view }}
-  />
   {total === 0 && !hasListFilters(context) && <p class="muted">Nothing posted yet.</p>}
   {grid && view === 'grid' && <CardGrid cards={grid.cards} context={context} eagerCount={4} />}
   {grid && view === 'masonry' && (
