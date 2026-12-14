@@ -63,6 +63,14 @@ don't count). It lives in `apps/public/wrangler.jsonc` (the production
 section, the render limiter's `limit`). Changing it means a code change and a
 production deploy, so ask Claude; it isn't an in-the-moment switch.
 
+**Fetch everything fresh (rarely needed):** if a page or photo looks stale
+or wrong, one command makes every stored copy unreachable within about 15
+seconds, without a deploy:
+`npx.cmd wrangler d1 execute cg-production --remote --command "UPDATE public_version SET version = max(version + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)) WHERE id = 1"`.
+Under heavy load it costs one full refill of the cache (every page and photo
+is built again once per data centre), so don't use it to "help" during a
+spike: an ordinary edit in the admin does the same thing for what changed.
+
 ## 4. Read replication on/off (Train 8 lane D)
 
 D1 can keep read-only copies of the database in other regions and answer
