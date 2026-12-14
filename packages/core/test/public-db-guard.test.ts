@@ -6,74 +6,114 @@
  * (INV-1). The binding itself (`primaryDb()`) is for writes, from a fixed
  * list of files. A new file that needs the main database belongs on that
  * list only if it writes; say why next to it.
+ *
+ * The checks read the raw source, comments included (no comment stripping to
+ * fool with a `//` inside a string): a comment that names a forbidden thing
+ * fails too, so reword it.
  */
 import { describe, expect, it } from 'vitest';
 
-const SOURCES = import.meta.glob('../../../apps/public/src/**/*.{ts,astro}', {
+const APP = import.meta.glob('../../../apps/public/src/**/*.{ts,astro}', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
+const CORE = import.meta.glob('../src/public/**/*.ts', {
   query: '?raw',
   import: 'default',
   eager: true,
 }) as Record<string, string>;
 
-const rel = (path: string) => path.replace('../../../apps/public/src/', '');
+const rel = (path: string) =>
+  path.replace('../../../apps/public/src/', 'app:').replace('../src/public/', 'core:');
+const ALL = { ...APP, ...CORE };
 
 /** May mention `env.DB`: the accessor itself, and the Worker entry (the pipeline's counter and counts). */
-const BINDING_ALLOWED = new Set(['lib/db.ts', 'worker.ts']);
+const BINDING_ALLOWED = new Set(['app:lib/db.ts', 'app:worker.ts']);
+
+/** May name `withSession` at all: the counter read and the one place that opens read sessions. */
+const SESSION_ALLOWED = new Set(['core:read-session.ts', 'core:public-version.ts']);
 
 /** May call `primaryDb()` (the main database): write paths only. */
 const PRIMARY_ALLOWED: Record<string, string> = {
-  'pages/beacon.ts': 'view and visit counts (writes)',
-  'pages/like.ts': 'likes: writes, and the like state, which is not public data',
-  'pages/contact.astro': 'the contact form: stores the message, bursts, counts (writes)',
-  'pages/search.astro': 'searches that found nothing are counted (a write)',
-  'lib/visitor-limiter.ts': 'limit events (a write)',
-  'lib/db.ts': 'defines it',
+  'app:pages/beacon.ts': 'view and visit counts (writes)',
+  'app:pages/like.ts': 'likes: writes, and the like state, which is not public data',
+  'app:pages/contact.astro': 'the contact form: stores the message, bursts, counts (writes)',
+  'app:pages/search.astro': 'searches that found nothing are counted (a write)',
+  'app:lib/visitor-limiter.ts': 'limit events (a write)',
+  'app:lib/db.ts': 'defines it',
 };
 
-/** Comments out of the way, so a comment that mentions `env.DB` is fine. */
-function code(source: string): string {
-  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
-}
+const offenders = (sources: Record<string, string>, bad: (source: string) => boolean) =>
+  Object.entries(sources)
+    .filter(([, source]) => bad(source))
+    .map(([path]) => rel(path))
+    .sort();
 
-describe('public app database access (lane D)', () => {
-  it('finds the app sources', () => {
-    expect(Object.keys(SOURCES).length).toBeGreaterThan(30);
-    expect(Object.keys(SOURCES).map(rel)).toContain('pages/item/[slug].astro');
+describe('public database access (lane D)', () => {
+  it('finds the sources', () => {
+    expect(Object.keys(APP).length).toBeGreaterThan(30);
+    expect(Object.keys(APP).map(rel)).toContain('app:pages/item/[slug].astro');
+    expect(Object.keys(CORE).map(rel)).toContain('core:read-session.ts');
   });
 
-  it('no file reads the database binding directly, except the accessor and the Worker entry', () => {
-    const offenders = Object.entries(SOURCES)
-      .filter(([path]) => !BINDING_ALLOWED.has(rel(path)))
-      .filter(([, source]) => {
-        const c = code(source);
-        // env.DB, env['DB'], const { DB } = env, and opening sessions by hand.
-        return (
-          /\benv\s*(\.|\?\.)\s*DB\b/.test(c) ||
-          /\benv\s*\[\s*['"`]DB['"`]\s*\]/.test(c) ||
-          /\{[^}]*\bDB\b[^}]*\}\s*=\s*env\b/.test(c) ||
-          /\bwithSession\s*\(/.test(c)
-        );
-      })
-      .map(([path]) => rel(path));
-    expect(offenders).toEqual([]);
+  it('no app file reads the database binding directly, except the accessor and the Worker entry', () => {
+    const app = Object.fromEntries(
+      Object.entries(APP).filter(([path]) => !BINDING_ALLOWED.has(rel(path))),
+    );
+    // env.DB, env?.DB, env['DB'], and `x.env.DB` through a namespace import.
+    expect(
+      offenders(
+        app,
+        (s) =>
+          /\benv\s*(\.|\?\.)\s*DB\b/.test(s) || /\benv\s*(\?\.)?\s*\[\s*['"`]DB['"`]\s*\]/.test(s),
+      ),
+    ).toEqual([]);
+  });
+
+  it('no app file renames `env` (an alias would hide env.DB from the check above)', () => {
+    const app = Object.fromEntries(
+      Object.entries(APP).filter(([path]) => !BINDING_ALLOWED.has(rel(path))),
+    );
+    expect(
+      offenders(
+        app,
+        (s) =>
+          // import { env as cfEnv } from 'cloudflare:workers'
+          /\benv\s+as\s+[\w$]+/.test(s) ||
+          // const e = env;  const { DB } = env;  f(env)
+          /=\s*env\s*(;|,|\)|$)/m.test(s) ||
+          /\(\s*env\s*\)/.test(s) ||
+          // import * as cf from 'cloudflare:workers'
+          /import\s*\*\s*as\s+[\w$]+\s+from\s+['"]cloudflare:workers['"]/.test(s),
+      ),
+    ).toEqual([]);
+  });
+
+  it('only the read-session module and the counter name withSession; nothing asks for an unconstrained session', () => {
+    const others = Object.fromEntries(
+      Object.entries(ALL).filter(([path]) => !SESSION_ALLOWED.has(rel(path))),
+    );
+    // The bare token: also catches db['withSession'](...).
+    expect(offenders(others, (s) => /withSession/.test(s))).toEqual([]);
+    // A session that may start on any copy, however old: never, anywhere.
+    expect(offenders(ALL, (s) => /first-unconstrained/.test(s))).toEqual([]);
   });
 
   it('only the listed write paths use the main database', () => {
-    const users = Object.entries(SOURCES)
-      .filter(([, source]) => /\bprimaryDb\s*\(/.test(code(source)))
-      .map(([path]) => rel(path))
-      .sort();
-    expect(users).toEqual(Object.keys(PRIMARY_ALLOWED).sort());
+    expect(offenders(APP, (s) => /\bprimaryDb\b/.test(s))).toEqual(
+      Object.keys(PRIMARY_ALLOWED).sort(),
+    );
   });
 
-  it('every page that reads public data takes the read session from its own request', () => {
-    for (const [path, source] of Object.entries(SOURCES)) {
-      const c = code(source);
-      // Wherever the accessor is called, it is handed the request's locals.
-      for (const m of c.matchAll(/\bpublicDb\s*\(([^)]*)\)/g)) {
-        const arg = (m[1] ?? '').trim();
-        if (rel(path) === 'lib/db.ts') continue;
-        expect([rel(path), arg]).toEqual([rel(path), expect.stringMatching(/locals$/)]);
+  it('every call of the accessor is handed the request locals', () => {
+    for (const [path, source] of Object.entries(APP)) {
+      if (rel(path) === 'app:lib/db.ts') continue;
+      for (const m of source.matchAll(/\bpublicDb\s*\(([^)]*)\)/g)) {
+        expect([rel(path), (m[1] ?? '').trim()]).toEqual([
+          rel(path),
+          expect.stringMatching(/locals$/),
+        ]);
       }
     }
   });
