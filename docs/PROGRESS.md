@@ -6,6 +6,8 @@
 
 Claude acts as the developer and a partner: it challenges ideas, numbers and designs that don't fit the goal, gives cost and risk (money, moving parts, what can break) at each kickoff and whenever something adds infrastructure, puts mid-task ideas in the backlog below and decides when they fit, and says when to start a fresh session.
 
+**Performance is part of every feature (owner, 2026-12-14, D-204):** "We should always be able to take a busy traffic day with a few million visits at least." Before building, each public change says whether it stays cacheable under the change counter, how many database requests it adds per page view or per visitor-minute, and that it makes no per-item requests on page load; changes to the request path get the staging load test against Train 8's numbers, and heavy uncached work goes to you with its cost first.
+
 **Checking work, in proportion (agreed 2026-12-02; the owner left the how to Claude, as long as nothing is weakened):**
 
 - **While building:** lint, typecheck and the unit tests for what changed (seconds).
@@ -38,7 +40,7 @@ You looked at `/category/meteorites` and said the items should start on the firs
 - **Phones and narrower windows:** one row of chips above the items, scrolling sideways.
 - **On a subcategory** (e.g. Pallasites), the parent's list stays, with the current one highlighted, so you can move between siblings.
 - **Unchanged:** breadcrumbs, the "only items filed directly here / include subcategories" toggle, the view switch (feed, grid, list, masonry) and filters. Links keep the chosen view.
-- **Speed:** the photo tiles are gone from category pages, so the first item's photo is the page's first image and loads alone (D-190); one database query fewer, still one round trip. The `/collections` tiles are unchanged.
+- **Speed and load (D-204):** the photo tiles are gone from category pages, so the first item's photo is the page's first image and loads alone (D-190). On a cache miss a category page makes **two database queries fewer** than before (the subcategory covers: the cover picks and their photos, never kept in memory); everything else is unchanged (the category list's names and counts come from memory, D-197), still one round trip, no new browser requests, and pages stay cached under the change counter as before. The `/collections` tiles are unchanged.
 - **Privacy and security:** names and counts come from the same public category list as before (public items only); CSS only, no script, no change to the security headers.
 - **Tests:** a new end-to-end test (phone: first item and its photo on the first screen, one row of chip links; computer: column left of the items and sticky, feed full width, keyboard focus, photo widths; accessibility checks on both); the local privacy-leak suite passed in CI.
 - **Measured locally (375 × 812 phone):** the first item now starts at about 700 px (it was below the tiles, about 1,200 px).
