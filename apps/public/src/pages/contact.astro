@@ -33,6 +33,10 @@ import {
 import Base from '../layouts/Base.astro';
 import { photoAlt, sourceFor } from '../lib/images.ts';
 import { contactConfigured, siteInfo } from '../lib/site.ts';
+import { primaryDb, publicDb } from '../lib/db.ts';
+
+// Public reads: this request's read session (lib/db.ts, Train 8 lane D).
+const db = publicDb(Astro.locals);
 
 const url = new URL(Astro.request.url);
 // NFR-01: the settings (read once, shared with the layout through
@@ -40,7 +44,7 @@ const url = new URL(Astro.request.url);
 // together: one database round trip. Only a publicly visible item comes back.
 const linkedSlug =
   Astro.request.method === 'POST' ? '' : (url.searchParams.get('item') ?? '').slice(0, 200);
-const linkedPending = linkedSlug ? getPublicItemDetail(env.DB, linkedSlug) : null;
+const linkedPending = linkedSlug ? getPublicItemDetail(db, linkedSlug) : null;
 // Not awaited if the settings read fails: keep a failure here from going unhandled.
 linkedPending?.catch(() => undefined);
 const site = await siteInfo(Astro.locals);
@@ -68,12 +72,12 @@ if (Astro.request.method === 'POST') {
   const burst = await env.CONTACT_LIMITER.limit({ key: `contact:${visitor.visitor}` });
   let outcome: ContactOutcome;
   if (!burst.success) {
-    await recordBurst(env.DB, visitor, raw);
+    await recordBurst(primaryDb(), visitor, raw);
     outcome = { ok: false, reason: 'busy' };
   } else {
     outcome = await handleContact(
       {
-        DB: env.DB,
+        DB: primaryDb(),
         EMAIL: env.EMAIL,
         TURNSTILE_SECRET: env.TURNSTILE_SECRET ?? '',
         CONTACT_TO: env.CONTACT_TO ?? '',
@@ -96,7 +100,7 @@ if (Astro.request.method === 'POST') {
   if (outcome.ok) {
     // Feature use (M6 step 3): a photo request sent, counted per day only.
     if (raw['about'] === 'photo')
-      waitUntil(count(env.DB, { metric: 'photo_request' }).catch(() => undefined));
+      waitUntil(count(primaryDb(), { metric: 'photo_request' }).catch(() => undefined));
     return Astro.redirect('/contact?sent=1', 303);
   }
   Astro.response.status = outcome.reason === 'invalid' ? 400 : 429;
@@ -138,12 +142,12 @@ let item = !slug
   ? null
   : linkedPending && slug === linkedSlug
     ? await linkedPending
-    : await getPublicItemDetail(env.DB, slug);
+    : await getPublicItemDetail(db, slug);
 if (slug && !item) {
-  const lookup = await getPublicItemBySlug(env.DB, slug);
+  const lookup = await getPublicItemBySlug(db, slug);
   const current =
     lookup.kind === 'item' ? lookup.item.slug : lookup.kind === 'redirect' ? lookup.slug : null;
-  item = current ? await getPublicItemDetail(env.DB, current) : null;
+  item = current ? await getPublicItemDetail(db, current) : null;
 }
 const photos = item?.media ?? [];
 const about =

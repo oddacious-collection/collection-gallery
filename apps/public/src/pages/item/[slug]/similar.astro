@@ -8,18 +8,21 @@
  * PUB-15: a draft, private, wishlist, trashed or unknown item gets the same
  * 404 as its other pages.
  */
-import { env } from 'cloudflare:workers';
 import { SIMILAR_MAX, getPublicItemBySlug, similarItems } from '@cg/core/public';
 import Base from '../../../layouts/Base.astro';
 import CardGrid from '../../../components/CardGrid.astro';
 import CardList from '../../../components/CardList.astro';
+import { publicDb } from '../../../lib/db.ts';
+
+// Public reads: this request's read session (lib/db.ts, Train 8 lane D).
+const db = publicDb(Astro.locals);
 
 const slug = String(Astro.params['slug']);
-const lookup = await getPublicItemBySlug(env.DB, slug);
+const lookup = await getPublicItemBySlug(db, slug);
 if (lookup.kind !== 'item') return new Response(null, { status: 404 });
 const item = lookup.item;
 const list = Astro.url.searchParams.get('view') === 'list';
-const { cards } = await similarItems(env.DB, item.slug, {
+const { cards } = await similarItems(db, item.slug, {
   limit: SIMILAR_MAX,
   withCategories: list,
 });

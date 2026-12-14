@@ -19,11 +19,14 @@ import {
   edgeCacheFor,
   hotlinkAllowed,
   hotlinkRefused,
+  knownPublicVersion,
   mediaNotFound,
+  publicReadStamp,
   servePublicMedia,
 } from '@cg/core/public';
+import { publicDb } from '../../lib/db.ts';
 
-export const GET: APIRoute = async ({ params, request }) => {
+export const GET: APIRoute = async ({ params, request, locals }) => {
   const config = loadConfig(PublicConfigSchema, env);
   // Our own pages are on the public host; a file opened directly on the
   // media host asks for its ranges from there.
@@ -31,17 +34,26 @@ export const GET: APIRoute = async ({ params, request }) => {
     ? [config.PUBLIC_ORIGIN, config.MEDIA_ORIGIN]
     : [config.PUBLIC_ORIGIN];
   if (!hotlinkAllowed(request, own)) return hotlinkRefused();
+  // Verdicts are keyed by the stamp this request's read session was opened
+  // under (lane D), never a newer one another request confirmed meanwhile:
+  // with read replication the verdict may come from a database copy that is
+  // only that new.
   const edge = edgeCacheFor(
     config.EDGE_CACHE_SECONDS,
     waitUntil,
     undefined,
-    undefined,
+    publicReadStamp(locals, knownPublicVersion),
     Date.now,
     env.CF_VERSION_METADATA.id,
   );
   return (
-    (await servePublicMedia(env.DB, env.MEDIA_PUBLIC, String(params['key']), request, edge)) ??
-    mediaNotFound()
+    (await servePublicMedia(
+      publicDb(locals),
+      env.MEDIA_PUBLIC,
+      String(params['key']),
+      request,
+      edge,
+    )) ?? mediaNotFound()
   );
 };
 

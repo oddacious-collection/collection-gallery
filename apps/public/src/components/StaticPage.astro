@@ -5,10 +5,13 @@
  * with the pen name, address and default licence filled in. Restricted
  * Markdown (SEC-06); links may be relative to this site.
  */
-import { env } from 'cloudflare:workers';
 import { getPublicPage, renderMarkdown, type PageSlug } from '@cg/core/public';
 import Base from '../layouts/Base.astro';
 import { absolute, formatDate, siteInfo } from '../lib/site.ts';
+import { publicDb } from '../lib/db.ts';
+
+// Public reads: this request's read session (lib/db.ts, Train 8 lane D).
+const db = publicDb(Astro.locals);
 
 interface Props {
   slug: PageSlug;
@@ -17,7 +20,7 @@ const { slug } = Astro.props;
 // NFR-01: the settings (shared with the layout through Astro.locals) and the
 // page's own text are read together: one database round trip.
 const page = await getPublicPage(
-  env.DB,
+  db,
   slug,
   siteInfo(Astro.locals).then((site) => ({
     owner: site.owner,

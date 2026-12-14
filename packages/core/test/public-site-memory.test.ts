@@ -105,8 +105,8 @@ describe('memory under the change counter (I-1 rule)', () => {
   it('without a confirmed counter, nothing is kept: every call reads', async () => {
     // The real source: lane A's counter, never confirmed in a unit test.
     const { read, state } = countedRead(() => ['a']);
-    await remembered('tags', read);
-    await remembered('tags', read);
+    await remembered('tags', env.DB, read);
+    await remembered('tags', env.DB, read);
     expect(state.calls).toBe(2);
     expect(rememberedOnly('tags')).toBeUndefined();
   });
@@ -114,9 +114,9 @@ describe('memory under the change counter (I-1 rule)', () => {
   it('reuses a copy while the counter is unchanged and freshly confirmed', async () => {
     useFakeCounter();
     const { read, state } = countedRead(() => ['a']);
-    expect(await remembered('tags', read)).toEqual(['a']);
+    expect(await remembered('tags', env.DB, read)).toEqual(['a']);
     clock.now += 30_000;
-    expect(await remembered('tags', read)).toEqual(['a']);
+    expect(await remembered('tags', env.DB, read)).toEqual(['a']);
     expect(rememberedOnly('tags')).toEqual(['a']);
     expect(state.calls).toBe(1);
   });
@@ -125,11 +125,11 @@ describe('memory under the change counter (I-1 rule)', () => {
     useFakeCounter();
     let value = 'before';
     const { read, state } = countedRead(() => value);
-    expect(await remembered('settings', read)).toBe('before');
+    expect(await remembered('settings', env.DB, read)).toBe('before');
     value = 'after';
     bump();
     expect(rememberedOnly('settings')).toBeUndefined();
-    expect(await remembered('settings', read)).toBe('after');
+    expect(await remembered('settings', env.DB, read)).toBe('after');
     expect(state.calls).toBe(2);
   });
 
@@ -137,14 +137,14 @@ describe('memory under the change counter (I-1 rule)', () => {
     useFakeCounter();
     let value = 'kept';
     const { read, state } = countedRead(() => value);
-    await remembered('categories', read);
+    await remembered('categories', env.DB, read);
     clock.now = clock.confirmedAt + PUBLIC_VERSION_STALE_MS - 1;
     expect(rememberedOnly('categories')).toBe('kept');
     clock.now = clock.confirmedAt + PUBLIC_VERSION_STALE_MS;
     expect(rememberedOnly('categories')).toBeUndefined();
     value = 'fresh';
-    expect(await remembered('categories', read)).toBe('fresh');
-    expect(await remembered('categories', read)).toBe('fresh');
+    expect(await remembered('categories', env.DB, read)).toBe('fresh');
+    expect(await remembered('categories', env.DB, read)).toBe('fresh');
     expect(state.calls).toBe(3);
     // A stamp from well in the future is no better than a stale one.
     clock.now = clock.confirmedAt - 10_000;
@@ -154,12 +154,12 @@ describe('memory under the change counter (I-1 rule)', () => {
   it('a failed read fails: no older copy is used in its place', async () => {
     useFakeCounter();
     const { read, state } = countedRead(() => 'old');
-    await remembered('filter-fields', read);
+    await remembered('filter-fields', env.DB, read);
     bump();
     state.fail = true;
-    await expect(remembered('filter-fields', read)).rejects.toThrow(/overloaded/);
+    await expect(remembered('filter-fields', env.DB, read)).rejects.toThrow(/overloaded/);
     clock.now = clock.confirmedAt + PUBLIC_VERSION_STALE_MS;
-    await expect(remembered('filter-fields', read)).rejects.toThrow(/overloaded/);
+    await expect(remembered('filter-fields', env.DB, read)).rejects.toThrow(/overloaded/);
     expect(rememberedOnly('filter-fields')).toBeUndefined();
   });
 
@@ -169,13 +169,13 @@ describe('memory under the change counter (I-1 rule)', () => {
       bump(); // the database changed while this read was running
       return 'possibly old';
     };
-    expect(await remembered('site-license', read)).toBe('possibly old');
+    expect(await remembered('site-license', env.DB, read)).toBe('possibly old');
     expect(rememberedOnly('site-license')).toBeUndefined();
   });
 
   it('kept copies are frozen, so no request can change what the next one sees', async () => {
     useFakeCounter();
-    const list = await remembered('categories', async () => [{ slug: 'a', name: 'A' }]);
+    const list = await remembered('categories', env.DB, async () => [{ slug: 'a', name: 'A' }]);
     expect(Object.isFrozen(list)).toBe(true);
     expect(Object.isFrozen(list[0])).toBe(true);
     expect(() => (list as Array<{ slug: string }>).push({ slug: 'b' })).toThrow(TypeError);

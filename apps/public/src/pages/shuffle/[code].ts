@@ -9,15 +9,15 @@
  * once, under Surprise me).
  */
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import { SHUFFLE_CODE, shufflePick } from '@cg/core/public';
 import { visitorAllowed } from '../../lib/visitor-limiter.ts';
 import { contextFromUrl, contextQuery, listScope, scopeQuery } from '../../lib/context.ts';
 import { surpriseGo, surpriseLimited } from '../../lib/surprise.ts';
 import { withRememberedSearch } from '../../lib/search-memory.ts';
+import { publicDb } from '../../lib/db.ts';
 
 export const GET: APIRoute = async (context) => {
-  const { params, request, url } = context;
+  const { params, request, url, locals } = context;
   const code = String(params['code'] ?? '');
   const headers = { 'cache-control': 'no-store' };
   if (!SHUFFLE_CODE.test(code)) return new Response(null, { status: 404, headers });
@@ -27,9 +27,11 @@ export const GET: APIRoute = async (context) => {
     Math.max(Number.parseInt(url.searchParams.get('n') ?? '1', 10) || 1, 1),
     100_000,
   );
-  const remembered = await withRememberedSearch(request, listScope(scope), { count: false });
+  const remembered = await withRememberedSearch(request, locals, listScope(scope), {
+    count: false,
+  });
   const pickFrom = remembered.ok ? remembered.context : listScope(scope);
-  const slug = await shufflePick(env.DB, pickFrom, code, n);
+  const slug = await shufflePick(publicDb(locals), pickFrom, code, n);
   if (!slug) {
     // An empty list: back to where the visitor came from.
     const list = scopeQuery(scope);

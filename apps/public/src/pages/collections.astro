@@ -5,19 +5,22 @@
  * photo tiles (moved here from the home page), then every public category as
  * one nested list with item counts, so any collection is one click away.
  */
-import { env } from 'cloudflare:workers';
 import { categoryCovers, listPublicCategories, type PublicCategory } from '@cg/core/public';
 import Base from '../layouts/Base.astro';
 import BrowseSwitch from '../components/BrowseSwitch.astro';
 import CategoryList from '../components/CategoryList.astro';
 import CategoryTiles from '../components/CategoryTiles.astro';
 import { siteInfo } from '../lib/site.ts';
+import { publicDb } from '../lib/db.ts';
+
+// Public reads: this request's read session (lib/db.ts, Train 8 lane D).
+const db = publicDb(Astro.locals);
 
 // NFR-01: the categories, the top-level covers and the layout's settings
 // (lib/site.ts) in one database round trip.
 const [all, covers] = await Promise.all([
-  listPublicCategories(env.DB),
-  categoryCovers(env.DB, { childrenOf: null }),
+  listPublicCategories(db),
+  categoryCovers(db, { childrenOf: null }),
   siteInfo(Astro.locals),
 ]);
 const byParent = new Map<string | null, PublicCategory[]>();

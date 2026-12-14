@@ -13,15 +13,15 @@
  *   or its subcategories, so unused or work-in-progress categories stay hidden.
  */
 import { sql, type SQL } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/d1';
 import { SHUFFLE_CODE, shuffleOrder, shuffleSpot } from './shuffle.ts';
 import { SLUG_MAX_LENGTH, SLUG_PATTERN } from '../slug.ts';
 import { sortByTagName, sortTagNames } from '../tag-order.ts';
 import { LICENSE_INFO, resolveLicense, type LicenseInfo } from '../licenses.ts';
 import { publiclyVisible } from './items.ts';
 import { remembered } from './site-memory.ts';
+import { drizzleRead, type PublicReadDb } from './read-session.ts';
 
-type Db = ReturnType<typeof drizzle>;
+type Db = ReturnType<typeof drizzleRead>;
 
 // ------------------------------------------------------------------ types
 
@@ -409,13 +409,13 @@ async function shuffledIds(db: Db, ctx: ListContext): Promise<string[]> {
  * context's scope: its URL name, or null when the scope is empty.
  */
 export async function shufflePick(
-  d1: D1Database,
+  d1: PublicReadDb,
   ctx: ListContext,
   code: string,
   n: number,
 ): Promise<string | null> {
   if (!SHUFFLE_CODE.test(code)) return null;
-  const db = drizzle(d1);
+  const db = drizzleRead(d1);
   const ids = await scopeIds(db, ctx);
   if (ids.length === 0) return null;
   const { cycle, index } = shuffleSpot(n, ids.length);
@@ -454,9 +454,9 @@ async function runSearch(db: Db, ctx: ListContext & { kind: 'search' }): Promise
  * public items' internal IDs only, in the context's order. Server-side
  * only: never rendered or sent.
  */
-export async function searchResultIds(d1: D1Database, ctx: ListContext): Promise<string[]> {
+export async function searchResultIds(d1: PublicReadDb, ctx: ListContext): Promise<string[]> {
   if (ctx.kind !== 'search') return [];
-  return runSearch(drizzle(d1), ctx);
+  return runSearch(drizzleRead(d1), ctx);
 }
 
 /**
@@ -707,12 +707,12 @@ async function categoryNamesOf(db: Db, ids: ItemIds): Promise<Map<string, string
  * Kept in isolate memory under the change counter (site-memory.ts, I-1): the
  * heaviest query on a page miss (Train 8). Frozen: never change the answer.
  */
-export function listPublicCategories(d1: D1Database): Promise<PublicCategory[]> {
-  return remembered('categories', () => readPublicCategories(d1));
+export function listPublicCategories(d1: PublicReadDb): Promise<PublicCategory[]> {
+  return remembered('categories', d1, readPublicCategories);
 }
 
-async function readPublicCategories(d1: D1Database): Promise<PublicCategory[]> {
-  const db = drizzle(d1);
+async function readPublicCategories(d1: PublicReadDb): Promise<PublicCategory[]> {
+  const db = drizzleRead(d1);
   const rows = await db.all<{
     id: string;
     parentId: string | null;
@@ -766,7 +766,7 @@ export function categoryTrail(
  * Categories without a public item have no cover either way.
  */
 export async function categoryCovers(
-  d1: D1Database,
+  d1: PublicReadDb,
   which: string[] | { childrenOf: string | null },
 ): Promise<Map<string, PublicImage>> {
   const out = new Map<string, PublicImage>();
@@ -781,7 +781,7 @@ export async function categoryCovers(
     if (!validSlug(which.childrenOf)) return out;
     scope = sql`c.parent_id IN (SELECT p.id FROM categories p WHERE p.slug = ${which.childrenOf})`;
   }
-  const db = drizzle(d1);
+  const db = drizzleRead(d1);
   const pickSql = sql`
     SELECT slug, itemId FROM (
       SELECT c.slug AS slug, items.id AS itemId,
@@ -814,12 +814,12 @@ export interface CardPage {
 
 /** One page of a list (home, category, search), as cards. */
 export async function listContextCards(
-  d1: D1Database,
+  d1: PublicReadDb,
   ctx: ListContext,
   offset: number,
   limit: number,
 ): Promise<CardPage> {
-  const db = drizzle(d1);
+  const db = drizzleRead(d1);
   const plain = plainPage(ctx, offset, limit);
   if (plain) {
     // One round trip: the page, its count, photos and category names together.
@@ -841,13 +841,13 @@ export async function listContextCards(
  * read twice.
  */
 export async function listContextItems(
-  d1: D1Database,
+  d1: PublicReadDb,
   ctx: ListContext,
   offset: number,
   limit: number,
   options: { categories?: Promise<PublicCategory[]> } = {},
 ): Promise<{ items: PublicItemDetail[]; total: number }> {
-  const db = drizzle(d1);
+  const db = drizzleRead(d1);
   const plain = plainPage(ctx, offset, limit);
   if (plain) {
     // One round trip: the page, its count and every detail of its items.
@@ -885,21 +885,21 @@ async function cardsFor(db: Db, ids: string[], withCategories: boolean): Promise
  * List view needs them; the row doesn't).
  */
 export async function publicCardsFor(
-  d1: D1Database,
+  d1: PublicReadDb,
   ids: string[],
   withCategories = false,
 ): Promise<PublicCard[]> {
-  return cardsFor(drizzle(d1), ids, withCategories);
+  return cardsFor(drizzleRead(d1), ids, withCategories);
 }
 
 /** Where an item sits in a context (0-based), or null if it isn't in it. */
 export async function contextPosition(
-  d1: D1Database,
+  d1: PublicReadDb,
   ctx: ListContext,
   slug: string,
 ): Promise<number | null> {
   if (!validSlug(slug)) return null;
-  const db = drizzle(d1);
+  const db = drizzleRead(d1);
   // The list and the item's ID at the same time (NFR-01).
   const findId = () =>
     db.get<{ id: string }>(
@@ -937,7 +937,7 @@ type DetailParts = Awaited<ReturnType<typeof detailParts>>;
  * whose (public) rows it is given, so nothing of any other item leaves.
  */
 async function detailParts(
-  d1: D1Database,
+  d1: PublicReadDb,
   db: Db,
   itemIds: ItemIds,
   categories?: Promise<PublicCategory[]>,
@@ -1002,8 +1002,10 @@ async function detailParts(
       FROM item_categories ic
       WHERE ic.item_id IN (${ids})`),
       // Site-wide: kept in memory under the change counter (site-memory.ts).
-      remembered('site-license', () =>
-        db.get<{ value: string }>(sql`SELECT value FROM settings WHERE key = 'default_license'`),
+      remembered('site-license', d1, (via) =>
+        drizzleRead(via).get<{ value: string }>(
+          sql`SELECT value FROM settings WHERE key = 'default_license'`,
+        ),
       ),
     ]);
   return { media, cats, tagRows, allCats, fieldRows, picks, catLicenses, siteLicense };
@@ -1089,12 +1091,12 @@ function categoryOrder(all: PublicCategory[]): Map<string, number> {
  * page's own `listPublicCategories` answer, if it has one.
  */
 export async function getPublicItemDetail(
-  d1: D1Database,
+  d1: PublicReadDb,
   slug: string,
   options: { categories?: Promise<PublicCategory[]> } = {},
 ): Promise<PublicItemDetail | null> {
   if (!validSlug(slug)) return null;
-  const db = drizzle(d1);
+  const db = drizzleRead(d1);
   const where = sql`WHERE items.slug = ${slug} AND ${publiclyVisible}`;
   const [rows, parts] = await Promise.all([
     db.all<ItemRowLite>(sql`SELECT ${ITEM_ROW_COLUMNS} FROM items ${where} LIMIT 1`),
@@ -1111,11 +1113,11 @@ export async function getPublicItemDetail(
  * publicly visible.
  */
 export async function publicPhotoIds(
-  d1: D1Database,
+  d1: PublicReadDb,
   slug: string,
 ): Promise<{ itemId: string; slug: string; title: string; mediaIds: string[] } | null> {
   if (!validSlug(slug)) return null;
-  const db = drizzle(d1);
+  const db = drizzleRead(d1);
   const rows = await itemRows(
     db,
     (
@@ -1148,12 +1150,12 @@ export interface PublicTag {
  * Tags used on public items (never trashed ones), A–Z (D-92), each with its
  * count. Kept in memory under the change counter (site-memory.ts); frozen.
  */
-export function listPublicTags(d1: D1Database): Promise<PublicTag[]> {
-  return remembered('tags', () => readPublicTags(d1));
+export function listPublicTags(d1: PublicReadDb): Promise<PublicTag[]> {
+  return remembered('tags', d1, readPublicTags);
 }
 
-async function readPublicTags(d1: D1Database): Promise<PublicTag[]> {
-  const db = drizzle(d1);
+async function readPublicTags(d1: PublicReadDb): Promise<PublicTag[]> {
+  const db = drizzleRead(d1);
   const rows = await db.all<PublicTag>(sql`
     SELECT t.name AS name, t.slug AS slug, count(*) AS count
     FROM tags t
@@ -1180,12 +1182,12 @@ export interface PublicFilterField {
  * item that the field applies to (D-82), with those values. Admin fields are
  * never offered. Kept in memory under the change counter (site-memory.ts); frozen.
  */
-export function listPublicFilterFields(d1: D1Database): Promise<PublicFilterField[]> {
-  return remembered('filter-fields', () => readPublicFilterFields(d1));
+export function listPublicFilterFields(d1: PublicReadDb): Promise<PublicFilterField[]> {
+  return remembered('filter-fields', d1, readPublicFilterFields);
 }
 
-async function readPublicFilterFields(d1: D1Database): Promise<PublicFilterField[]> {
-  const db = drizzle(d1);
+async function readPublicFilterFields(d1: PublicReadDb): Promise<PublicFilterField[]> {
+  const db = drizzleRead(d1);
   const rows = await db.all<{
     key: string;
     label: string;
@@ -1229,9 +1231,9 @@ async function readPublicFilterFields(d1: D1Database): Promise<PublicFilterField
 }
 
 /** The current address name of a renamed or merged tag (D-84), if it is live. */
-export async function publicTagRedirect(d1: D1Database, oldSlug: string): Promise<string | null> {
+export async function publicTagRedirect(d1: PublicReadDb, oldSlug: string): Promise<string | null> {
   if (!validSlug(oldSlug)) return null;
-  const db = drizzle(d1);
+  const db = drizzleRead(d1);
   const row = await db.get<{ slug: string }>(sql`
     SELECT t.slug AS slug FROM tag_redirects r JOIN tags t ON t.id = r.tag_id
     WHERE r.old_slug = ${oldSlug} AND t.deleted_at IS NULL
@@ -1251,8 +1253,8 @@ export interface SitemapData {
  * public image sizes, under the same visibility rule as every other public
  * query (INV-1), and only categories that show publicly.
  */
-export async function listSitemap(d1: D1Database): Promise<SitemapData> {
-  const db = drizzle(d1);
+export async function listSitemap(d1: PublicReadDb): Promise<SitemapData> {
+  const db = drizzleRead(d1);
   const [rows, images, cats] = await Promise.all([
     db.all<{ id: string; slug: string }>(sql`
       SELECT items.id AS id, items.slug AS slug FROM items

@@ -17,6 +17,7 @@
  */
 import { listContextItems, type PublicImageSource } from './catalog.ts';
 import { itemDescription } from './seo.ts';
+import type { PublicReadDb } from './read-session.ts';
 
 /** How many items the feed holds. */
 export const RSS_ITEMS = 30;
@@ -32,7 +33,10 @@ export interface RssItem {
 }
 
 /** The newest public items for the feed, newest first. */
-export async function listRssItems(d1: D1Database, limit: number = RSS_ITEMS): Promise<RssItem[]> {
+export async function listRssItems(
+  d1: PublicReadDb,
+  limit: number = RSS_ITEMS,
+): Promise<RssItem[]> {
   const { items } = await listContextItems(d1, { kind: 'all' }, 0, limit);
   return items.map((item) => {
     const cover = item.media[0];

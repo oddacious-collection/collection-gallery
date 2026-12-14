@@ -7,7 +7,6 @@
  * that this visitor ran in the last few minutes (their limiter keeps the
  * key, lib/visitor-limiter.ts), doesn't.
  */
-import { env } from 'cloudflare:workers';
 import {
   defaultCache,
   rememberSearch,
@@ -15,14 +14,16 @@ import {
   type RememberedSearch,
 } from '@cg/core/public';
 import { visitorAllowed } from './visitor-limiter.ts';
+import { publicDb } from './db.ts';
 
 export function withRememberedSearch(
   request: Request,
+  locals: object,
   context: ListContext,
   options: { count?: boolean } = {},
 ): Promise<RememberedSearch> {
   return rememberSearch(
-    env.DB,
+    publicDb(locals),
     context,
     {
       cache: defaultCache(),

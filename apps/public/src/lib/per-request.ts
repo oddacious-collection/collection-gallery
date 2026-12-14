@@ -7,14 +7,17 @@
  * request, so this never shares an answer between requests. (Keeping
  * site-wide values across requests is core's site-memory.ts, under the
  * change counter, Train 8.) Asked without locals, it asks afresh every time.
+ * The read is given the locals, for the request's read session (lib/db.ts).
  */
-export function oncePerRequest<T>(read: () => Promise<T>): (locals?: object) => Promise<T> {
+export function oncePerRequest<T>(
+  read: (locals?: object) => Promise<T>,
+): (locals?: object) => Promise<T> {
   const answers = new WeakMap<object, Promise<T>>();
   return (locals) => {
     if (!locals) return read();
     let answer = answers.get(locals);
     if (!answer) {
-      answer = read();
+      answer = read(locals);
       answers.set(locals, answer);
     }
     return answer;

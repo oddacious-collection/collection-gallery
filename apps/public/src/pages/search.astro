@@ -8,7 +8,7 @@
  * A search's results are remembered for a few minutes (R-14), so its other
  * pages, views and items don't count again; only a new search does.
  */
-import { env, waitUntil } from 'cloudflare:workers';
+import { waitUntil } from 'cloudflare:workers';
 import {
   SEARCH_MAX_QUERY,
   isLikelyBot,
@@ -43,6 +43,10 @@ import {
   pageFromUrl,
   viewFromUrl,
 } from '../lib/context.ts';
+import { primaryDb, publicDb } from '../lib/db.ts';
+
+// Public reads: this request's read session (lib/db.ts, Train 8 lane D).
+const db = publicDb(Astro.locals);
 
 /** A category's URL name, as the list addresses use them. */
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -70,15 +74,15 @@ type Found =
  * remembered search (R-14) doesn't count again.
  */
 async function search(context: ListContext): Promise<Found> {
-  const remembered = await withRememberedSearch(Astro.request, context);
+  const remembered = await withRememberedSearch(Astro.request, Astro.locals, context);
   if (!remembered.ok) return { limited: true };
   if (view === 'feed') {
-    const feed = await listContextItems(env.DB, remembered.context, offset, size);
+    const feed = await listContextItems(db, remembered.context, offset, size);
     return { limited: false, results: { cards: [], total: feed.total }, feed };
   }
   return {
     limited: false,
-    results: await listContextCards(env.DB, remembered.context, offset, size),
+    results: await listContextCards(db, remembered.context, offset, size),
     feed: null,
   };
 }
@@ -92,11 +96,11 @@ async function search(context: ListContext): Promise<Found> {
 // (only a hand-made or out-of-date address does that). A search counts
 // against the visitor's limit, so with tags in the address it waits until
 // they are known not to redirect.
-const movedPending = oldTagRedirect(Astro.url, (t) => publicTagRedirect(env.DB, t));
+const movedPending = oldTagRedirect(Astro.url, (t) => publicTagRedirect(db, t));
 const listsPending = Promise.all([
-  listPublicCategories(env.DB),
-  listPublicTags(env.DB),
-  listPublicFilterFields(env.DB),
+  listPublicCategories(db),
+  listPublicTags(db),
+  listPublicFilterFields(db),
 ]);
 const sitePending = siteInfo(Astro.locals);
 const guess = SLUG.test(inCategory) ? inCategory : undefined;
@@ -142,7 +146,7 @@ if (q) {
     Astro.request.headers.get('sec-fetch-mode') === 'navigate' &&
     !isLikelyBot(Astro.request.headers.get('user-agent'))
   ) {
-    waitUntil(recordSearchMiss(env.DB, q).catch(() => undefined));
+    waitUntil(recordSearchMiss(primaryDb(), q).catch(() => undefined));
   }
 }
 Astro.response.headers.set('Cache-Control', 'no-store');

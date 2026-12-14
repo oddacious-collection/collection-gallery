@@ -20,14 +20,18 @@
  * request ends, its I/O is cancelled). Copies are deep-frozen so no caller can
  * change what the next request sees.
  *
- * Callers pass the public Worker's main database (or, later, a read session
- * of it, lane D). The admin Worker never confirms a counter, so there every
- * call simply reads.
+ * Callers pass the database the read goes through: the request's read
+ * session (lane D, read-session.ts) or the database binding itself. With read
+ * replication a session may be answered by a copy of the database, so a copy
+ * is kept under a counter value only if the session was opened under that
+ * same value (its reads are then at least that new); otherwise the answer is
+ * used once and not kept. The admin Worker never confirms a counter, so there
+ * every call simply reads.
  */
 import { sql } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/d1';
 import { publiclyVisible } from './items.ts';
 import { knownPublicVersion, stampUsable, type PublicVersionStamp } from './public-version.ts';
+import { drizzleRead, readsAtLeast, type PublicReadDb } from './read-session.ts';
 
 /** Where the counter stamp and the time come from (tests pass their own). */
 export interface VersionSource {
@@ -72,18 +76,26 @@ export function rememberedOnly<T>(name: SiteMemoryName): T | undefined {
 
 /**
  * `read()`'s answer, from memory while the I-1 rule allows, else read now
- * (and kept, if the counter didn't move during the read). Errors from the
- * read propagate: no stale copy is ever used in its place.
+ * through `db` (and kept, if the counter didn't move during the read and
+ * `db`'s reads are at least as new as that counter value: lane D). Errors
+ * from the read propagate: no stale copy is ever used in its place.
  */
-export async function remembered<T>(name: SiteMemoryName, read: () => Promise<T>): Promise<T> {
+export async function remembered<T>(
+  name: SiteMemoryName,
+  db: PublicReadDb,
+  read: (db: PublicReadDb) => Promise<T>,
+): Promise<T> {
   const before = usableStamp();
-  if (!before) return read();
+  if (!before) return read(db);
   const kept = memory.get(name);
   if (kept && kept.version === before.value) return kept.value as T;
-  const value = deepFreeze(await read());
-  // Kept only under the value seen before the read, and only if that is
-  // still the current one (a newer copy is never overwritten by an older).
-  if (usableStamp()?.value === before.value) memory.set(name, { version: before.value, value });
+  const value = deepFreeze(await read(db));
+  // Kept only under the value seen before the read, only if that is still
+  // the current one (a newer copy is never overwritten by an older), and only
+  // if the read can't have come from a database copy older than that value.
+  if (usableStamp()?.value === before.value && readsAtLeast(db, before)) {
+    memory.set(name, { version: before.value, value });
+  }
   return value;
 }
 
@@ -104,10 +116,10 @@ export function knownPublicItemSlugs(): ReadonlySet<string> | null {
  * Reads the public item addresses into memory, only when the I-1 rule allows
  * keeping them (else null, with no read: without memory the set is no use).
  */
-export async function loadPublicItemSlugs(d1: D1Database): Promise<ReadonlySet<string> | null> {
+export async function loadPublicItemSlugs(d1: PublicReadDb): Promise<ReadonlySet<string> | null> {
   if (!usableStamp()) return null;
-  return remembered('item-slugs', async () => {
-    const rows = await drizzle(d1).all<{ slug: string }>(
+  return remembered('item-slugs', d1, async (db) => {
+    const rows = await drizzleRead(db).all<{ slug: string }>(
       sql`SELECT items.slug AS slug FROM items WHERE ${publiclyVisible}`,
     );
     return new Set(rows.map((r) => r.slug));
