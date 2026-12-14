@@ -30,7 +30,9 @@
  *
  * (b)–(f) run hourly, (b)–(e) over the last few complete hours (a finding is
  * made once: rerunning a window adds nothing), and go out in one daily
- * digest, except (b) and (f), emailed at once. A verified crawler (Cloudflare's verified-bot
+ * digest, except (b) and (f), emailed at once. The digest also counts (f)'s
+ * errors and refusals over 24 hours, and goes out for that count alone when
+ * it isn't zero. A verified crawler (Cloudflare's verified-bot
  * category) makes no (b)–(d) finding except (b).
  *
  * Holds IP addresses: only the admin Worker imports this module.
@@ -570,6 +572,24 @@ export function spikeQuery(since: string, until: string): { sql: string; binds: 
 }
 
 /**
+ * The public site's errors (500 and over, the busy page included) and
+ * per-visitor page-limit refusals between `since` and `until`, by
+ * {@link spikeQuery}: for the hourly spike alert and the daily email's count.
+ */
+export async function siteTrouble(
+  db: D1Database,
+  since: string,
+  until: string,
+): Promise<{ errors: number; refused: number }> {
+  const q = spikeQuery(since, until);
+  const row = await db
+    .prepare(q.sql)
+    .bind(...q.binds)
+    .first<{ errors: number; refused: number }>();
+  return { errors: row?.errors ?? 0, refused: row?.refused ?? 0 };
+}
+
+/**
  * Detection (f): the last hour's errors and page-limit refusals against the
  * threshold; a finding per run (keyed by the hour the run is in), so a spike
  * that goes on makes one finding, and one email, an hour.
@@ -577,13 +597,7 @@ export function spikeQuery(since: string, until: string): { sql: string; binds: 
 async function checkSpike(db: D1Database, now: Date): Promise<NewFinding | null> {
   const since = new Date(now.getTime() - HOUR).toISOString();
   const until = now.toISOString();
-  const q = spikeQuery(since, until);
-  const row = await db
-    .prepare(q.sql)
-    .bind(...q.binds)
-    .first<{ errors: number; refused: number }>();
-  const errors = row?.errors ?? 0;
-  const refused = row?.refused ?? 0;
+  const { errors, refused } = await siteTrouble(db, since, until);
   if (errors + refused < DETECTION_LIMITS.spike) return null;
   return {
     kind: 'traffic_spike',
@@ -771,9 +785,32 @@ export async function runDetections(
 // ------------------------------------------------------------------ the digest
 
 /**
+ * The daily email's line about the public site's last 24 hours (owner,
+ * 2026-12-13): server errors and busy pages, and pages refused at the
+ * per-visitor limit; "0" on a good day, so the owner sees it's working.
+ * Counts only, never an address. Exported for tests.
+ */
+export function siteTroubleLines(errors: number, refused: number): string[] {
+  const lines = [
+    `Public site errors in the last 24 hours: ${errors} server error${errors === 1 ? '' : 's'} or busy page${errors === 1 ? '' : 's'}, ` +
+      `${refused} page${refused === 1 ? '' : 's'} refused at the per-visitor limit.`,
+  ];
+  if (errors + refused > 0) {
+    lines.push(
+      'A few now and then are normal. If there are many, what to look at is in',
+      'docs/runbooks/traffic-spike.md in the project.',
+    );
+  }
+  return lines;
+}
+
+/**
  * The daily digest: every finding not yet emailed, grouped by kind, in one
- * email; nothing is sent when there's nothing new. Marked as emailed only if
- * the email went, so a failed send is retried the next day.
+ * email, with a line counting the public site's errors and page-limit
+ * refusals in the last 24 hours. Sent when there are new findings or that
+ * count isn't zero; nothing on a fully quiet day. Findings are marked as
+ * emailed only if the email went, so a failed send is retried the next day.
+ * Returns how many findings were emailed.
  */
 export async function sendDigest(
   db: D1Database,
@@ -796,7 +833,26 @@ export async function sendDigest(
       count: number;
       detail: string;
     }>();
-  if (results.length === 0) return 0;
+  const trouble = await siteTrouble(
+    db,
+    new Date(now.getTime() - 24 * HOUR).toISOString(),
+    now.toISOString(),
+  );
+  const troubleLines = siteTroubleLines(trouble.errors, trouble.refused);
+  if (results.length === 0) {
+    if (trouble.errors + trouble.refused === 0) return 0;
+    await alert(
+      'Security log: no new findings, some public site errors',
+      [
+        'No new findings in the security log.',
+        '',
+        ...troubleLines,
+        '',
+        "Who was asking is on the admin's Security page.",
+      ].join('\n'),
+    );
+    return 0;
+  }
   const byKind = new Map<string, typeof results>();
   for (const f of results) {
     const list = byKind.get(f.kind);
@@ -827,6 +883,7 @@ export async function sendDigest(
     if (list.length > 10) lines.push(`  ... and ${list.length - 10} more`);
     lines.push('');
   }
+  lines.push(...troubleLines, '');
   lines.push("Details, and each address's requests, are on the admin's Security page.");
   const sent = await alert(
     `Security log: ${results.length} new finding${results.length === 1 ? '' : 's'}`,

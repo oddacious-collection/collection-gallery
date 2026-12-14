@@ -63,7 +63,8 @@ const DAILY: Array<[string, (env: Env) => Promise<unknown>]> = [
   ['security_events', (env) => purgeOldSecurityEvents(env.DB)],
   // The every-request log after 90 days, its findings after 12 months (D-98).
   ['request_log', (env) => purgeRequestLog(env.SECLOG)],
-  // The security log's findings not yet emailed, in one email (M7 step 2).
+  // The security log's findings not yet emailed, in one email (M7 step 2),
+  // with the public site's error count for the last 24 hours.
   ['security_digest', (env) => sendDigest(env.SECLOG, alerts(env))],
   // A warning before the log's database gets near D1's 10 GB (M7 review).
   ['security_log_size', (env) => checkLogSize(env.SECLOG, alerts(env))],

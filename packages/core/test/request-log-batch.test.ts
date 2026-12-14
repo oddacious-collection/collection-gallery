@@ -14,6 +14,7 @@ import {
   requestRuleWords,
   runDetections,
   sendDigest,
+  siteTrouble,
   spikeQuery,
   visitorRequests,
   type AlertSender,
@@ -448,5 +449,96 @@ describe('the spike alert (rec. 7)', () => {
       .bind(...q.binds)
       .all<{ detail: string }>();
     expect(results.map((r) => r.detail).join(' ')).toContain('log_requests_trouble_idx');
+  });
+});
+
+describe("the daily email's 24-hour error count (owner, 2026-12-13)", () => {
+  const now = new Date('2026-12-14T03:30:00Z');
+  const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
+  const trouble = (at: string, over: Partial<RequestRow> = {}) =>
+    row(at, { ip: '192.0.2.40', visitor: '192.0.2.40', status: 503, rule: 'busy', ...over });
+
+  it('counts the public errors and page-limit refusals of the last 24 hours, each row once', async () => {
+    await writeRows(env.SECLOG, [
+      trouble(ago(1)),
+      trouble(ago(24 * 60 - 1), { status: 500, rule: '' }),
+      trouble(ago(60), { status: 429, rule: RENDER_LIMIT_RULE }),
+      trouble(ago(120), { status: 429, rule: RENDER_LIMIT_RULE }),
+      // Summary rows count once, as in the hourly alert: their count stands
+      // for requests of every kind, so it would mislead.
+      trouble(ago(30), { rule: MINUTE_SUMMARY_RULE, count: 40 }),
+      trouble(ago(30), { rule: OVERFLOW_RULE, count: 900 }),
+      // Not counted: just over 24 hours ago, the run's own instant, the admin,
+      // an ordinary 404, another rule's 429.
+      trouble(ago(24 * 60 + 1)),
+      trouble(now.toISOString()),
+      trouble(ago(5), { worker: 'admin' }),
+      trouble(ago(5), { status: 404, rule: '' }),
+      trouble(ago(5), { status: 429, rule: 'limit:search' }),
+    ]);
+    expect(await siteTrouble(env.SECLOG, ago(24 * 60), now.toISOString())).toEqual({
+      errors: 4,
+      refused: 2,
+    });
+  });
+
+  it('a quiet day (no findings, no errors): no email', async () => {
+    await writeRows(env.SECLOG, [
+      trouble(ago(24 * 60 + 5)),
+      trouble(ago(5), { worker: 'admin' }),
+      row(ago(5)),
+    ]);
+    const alert = vi.fn<AlertSender>(async () => true);
+    expect(await sendDigest(env.SECLOG, alert, now)).toBe(0);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('no findings but some errors: the same daily email, with the count and the runbook', async () => {
+    await writeRows(env.SECLOG, [
+      trouble(ago(10)),
+      trouble(ago(20)),
+      trouble(ago(30), { status: 429, rule: RENDER_LIMIT_RULE }),
+    ]);
+    const alert = vi.fn<AlertSender>(async () => true);
+    expect(await sendDigest(env.SECLOG, alert, now)).toBe(0);
+    expect(alert).toHaveBeenCalledOnce();
+    const [subject, text] = alert.mock.calls[0] ?? [];
+    expect(subject).toBe('Security log: no new findings, some public site errors');
+    expect(text).toContain(
+      'Public site errors in the last 24 hours: 2 server errors or busy pages, 1 page refused at the per-visitor limit.',
+    );
+    expect(text).toContain('docs/runbooks/traffic-spike.md');
+    expect(text).not.toMatch(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/);
+  });
+
+  it('findings and no errors: the line says 0, without the runbook', async () => {
+    await writeRows(env.SECLOG, [
+      row(ago(60), { visitor: '192.0.2.41', ip: '192.0.2.41', rule: OVERFLOW_RULE, count: 900 }),
+    ]);
+    await runDetections(env.SECLOG, env.DB, now);
+    const alert = vi.fn<AlertSender>(async () => true);
+    expect(await sendDigest(env.SECLOG, alert, now)).toBe(1);
+    const [subject, text] = alert.mock.calls[0] ?? [];
+    expect(subject).toBe('Security log: 1 new finding');
+    expect(text).toContain(
+      'Public site errors in the last 24 hours: 0 server errors or busy pages, 0 pages refused at the per-visitor limit.',
+    );
+    expect(text).not.toContain('traffic-spike.md');
+    expect(text).not.toMatch(/\b192\.0\.2\./);
+  });
+
+  it('findings and errors: one email with both', async () => {
+    await writeRows(env.SECLOG, [
+      row(ago(60), { visitor: '192.0.2.41', ip: '192.0.2.41', rule: OVERFLOW_RULE, count: 900 }),
+      trouble(ago(5)),
+    ]);
+    await runDetections(env.SECLOG, env.DB, now);
+    const alert = vi.fn<AlertSender>(async () => true);
+    expect(await sendDigest(env.SECLOG, alert, now)).toBe(1);
+    expect(alert).toHaveBeenCalledOnce();
+    const text = alert.mock.calls[0]?.[1] ?? '';
+    expect(text).toContain('Very heavy use');
+    expect(text).toContain('1 server error or busy page, 0 pages refused');
+    expect(text).toContain('docs/runbooks/traffic-spike.md');
   });
 });
