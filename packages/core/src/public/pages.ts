@@ -4,7 +4,6 @@
  * to be shown.
  */
 import { eq } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/d1';
 import { sitePages } from '../db/schema.ts';
 import type { LicenseInfo } from '../licenses.ts';
 import { markdownToText } from './markdown.ts';
@@ -15,6 +14,7 @@ import {
   type PageSlug,
 } from './page-defaults.ts';
 import { summarize } from './seo.ts';
+import { drizzleRead, type PublicReadDb } from './read-session.ts';
 
 export interface PublicPage {
   title: string;
@@ -38,12 +38,12 @@ export interface PageSite {
  * two cost one database round trip, not two (NFR-01).
  */
 export async function getPublicPage(
-  d1: D1Database,
+  d1: PublicReadDb,
   slug: PageSlug,
   siteOrPending: PageSite | Promise<PageSite>,
 ): Promise<PublicPage> {
   const [[row], site] = await Promise.all([
-    drizzle(d1).select().from(sitePages).where(eq(sitePages.slug, slug)).limit(1),
+    drizzleRead(d1).select().from(sitePages).where(eq(sitePages.slug, slug)).limit(1),
     siteOrPending,
   ]);
   const fallback =

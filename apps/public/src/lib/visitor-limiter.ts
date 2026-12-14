@@ -35,6 +35,7 @@ import {
   visitorFromRequest,
   worthKeeping,
 } from '@cg/core/public';
+import { primaryDb } from './db.ts';
 
 type States = Partial<Record<LimitAction, ActionState>>;
 
@@ -194,7 +195,7 @@ export async function visitorAllowed(
   }
   if (answer.record) {
     try {
-      await recordLimitBlock(env.DB, who, action, answer.record);
+      await recordLimitBlock(primaryDb(), who, action, answer.record);
     } catch (err) {
       logEvent('error', 'limit_event_not_recorded', {
         action,

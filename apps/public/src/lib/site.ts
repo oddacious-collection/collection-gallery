@@ -8,9 +8,11 @@ import {
   remembered,
   rememberedOnly,
   type LicenseInfo,
+  type PublicReadDb,
   type PublicSettings,
 } from '@cg/core/public';
 import { oncePerRequest } from './per-request.ts';
+import { publicDb } from './db.ts';
 
 /** Until the owner names the site in Settings (ADM-15). */
 export const DEFAULT_SITE_NAME = 'Collection Gallery';
@@ -43,8 +45,8 @@ export interface SiteInfo {
  * which the page starts alongside its own queries (NFR-01). A failed read
  * fails the page (the busy page); no stale copy is used in its place.
  */
-export const siteInfo: (locals?: object) => Promise<SiteInfo> = oncePerRequest(() =>
-  remembered('settings', readSiteInfo),
+export const siteInfo: (locals?: object) => Promise<SiteInfo> = oncePerRequest((locals) =>
+  remembered('settings', publicDb(locals), readSiteInfo),
 );
 
 /** The site as it is before the owner changes any setting. */
@@ -69,8 +71,8 @@ export function siteInfoForNotFound(locals?: object): Promise<SiteInfo> {
   return siteInfo(locals).catch(() => defaultSiteInfo());
 }
 
-async function readSiteInfo(): Promise<SiteInfo> {
-  return fromSettings(await getPublicSettings(env.DB));
+async function readSiteInfo(db: PublicReadDb): Promise<SiteInfo> {
+  return fromSettings(await getPublicSettings(db));
 }
 
 function fromSettings(s: PublicSettings): SiteInfo {

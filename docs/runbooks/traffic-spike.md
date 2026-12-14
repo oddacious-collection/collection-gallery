@@ -63,7 +63,39 @@ don't count). It lives in `apps/public/wrangler.jsonc` (the production
 section, the render limiter's `limit`). Changing it means a code change and a
 production deploy, so ask Claude; it isn't an in-the-moment switch.
 
-## 4. Emergency only: Under Attack mode
+## 4. Read replication on/off (Train 8 lane D)
+
+D1 can keep read-only copies of the database in other regions and answer
+page reads from the nearest one, so reads are spread over several copies
+instead of all hitting the main database. Writes (likes, counts, the contact
+form) always go to the main database. It costs nothing extra (billing is by
+rows read and written either way). The site's code is ready for it whether
+it is on or off: each request reads from a copy only once that copy has
+caught up with the change counter, so a hidden item can't come back from a
+lagging copy (INV-1).
+
+- **Switch on:** Cloudflare dashboard → **Storage & Databases → D1** → the
+  database (`cg-staging` first; `cg-production` only at a train's final run,
+  when Claude asks) → **Settings** → **Enable Read Replication**.
+- **Check it works:** the same database's **Metrics** page breaks requests
+  down by the region that answered them. With replication on and visitors
+  from several continents you should see more than one region; the site
+  itself should look and behave exactly the same.
+- **Switch off** (if something looks wrong after switching on): the same
+  **Settings** page, if it offers a disable switch. If it doesn't, Cloudflare's
+  documented way is the API (an API token with **D1 Edit** permission; your
+  account ID and the database ID are on the database's overview page):
+
+  ```powershell
+  curl.exe -X PUT "https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/d1/database/<DATABASE_ID>" `
+    -H "Authorization: Bearer <API_TOKEN>" -H "Content-Type: application/json" `
+    --data '{\"read_replication\":{\"mode\":\"disabled\"}}'
+  ```
+
+  Copies may keep answering for up to 24 hours after switching off; that is
+  safe (the same catch-up rule applies). No deploy is needed either way.
+
+## 5. Emergency only: Under Attack mode
 
 Cloudflare dashboard → your domain → **Overview** (or **Security →
 Settings**) → **Under Attack Mode** → On.
@@ -78,7 +110,7 @@ as the attack ends**, and tell Claude so it is noted in PROGRESS.
 Don't use Bot Fight Mode or other "challenge everyone" settings as standing
 settings: they set cookies too.
 
-## 5. Afterwards
+## 6. Afterwards
 
 - Put the rate-limiting rule back to 200 and Under Attack mode off.
 - Tell Claude what you saw (the alert, the Security page, the metrics), so

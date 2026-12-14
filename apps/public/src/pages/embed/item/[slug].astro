@@ -4,16 +4,19 @@
  * its first photo (a video shows its poster), the title, the credit line and
  * licence, and a link back. Unknown and non-public items get the one 404.
  */
-import { env } from 'cloudflare:workers';
 import { getPublicItemDetail } from '@cg/core/public';
 import EmbedLayout from '../../../layouts/EmbedLayout.astro';
 import Photo from '../../../components/Photo.astro';
 import { photoAlt } from '../../../lib/images.ts';
 import { absolute, siteInfo } from '../../../lib/site.ts';
+import { publicDb } from '../../../lib/db.ts';
 
-const item = await getPublicItemDetail(env.DB, String(Astro.params['slug']));
+// Public reads: this request's read session (lib/db.ts, Train 8 lane D).
+const db = publicDb(Astro.locals);
+
+const item = await getPublicItemDetail(db, String(Astro.params['slug']));
 if (!item) return new Response(null, { status: 404 });
-const site = await siteInfo();
+const site = await siteInfo(Astro.locals);
 const href = absolute(`/item/${encodeURIComponent(item.slug)}`);
 const first = item.media[0];
 const year = (item.postedAt ?? new Date().toISOString()).slice(0, 4);

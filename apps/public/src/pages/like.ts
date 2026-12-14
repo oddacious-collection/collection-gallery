@@ -31,6 +31,7 @@ import {
   RULE_HEADER,
 } from '@cg/core/public';
 import { visitorAllowed } from '../lib/visitor-limiter.ts';
+import { primaryDb } from '../lib/db.ts';
 
 const noStore = { 'cache-control': 'no-store' };
 const MAX_BODY = 256;
@@ -41,11 +42,11 @@ export const GET: APIRoute = async ({ request, url }) => {
   let liked = false;
   const { success } = await env.LIKE_CHECK_LIMITER.limit({ key: `likecheck:${visitor}` });
   if (success && !isLikelyBot(request.headers.get('user-agent'))) {
-    liked = await likedToday(env.DB, slug, visitor);
+    liked = await likedToday(primaryDb(), slug, visitor);
   }
-  const settings = await getPublicSettings(env.DB);
+  const settings = await getPublicSettings(primaryDb());
   const body: { liked: boolean; count?: number } = { liked };
-  if (settings.like_count_public === '1') body.count = await likeCount(env.DB, slug);
+  if (settings.like_count_public === '1') body.count = await likeCount(primaryDb(), slug);
   return Response.json(body, { headers: noStore });
 };
 
@@ -69,7 +70,7 @@ export const POST: APIRoute = async ({ request }) => {
     slug = '';
   }
   try {
-    await likeItem(env.DB, slug, visitorFromRequest(request).visitor, whereFrom(request));
+    await likeItem(primaryDb(), slug, visitorFromRequest(request).visitor, whereFrom(request));
   } catch (err) {
     logEvent('warn', 'like_not_recorded', { error: err instanceof Error ? err.name : 'error' });
   }
@@ -77,8 +78,8 @@ export const POST: APIRoute = async ({ request }) => {
   // press. "Liked" for every slug: the same answer whatever exists.
   const body: { liked: boolean; count?: number } = { liked: true };
   try {
-    const settings = await getPublicSettings(env.DB);
-    if (settings.like_count_public === '1') body.count = await likeCount(env.DB, slug);
+    const settings = await getPublicSettings(primaryDb());
+    if (settings.like_count_public === '1') body.count = await likeCount(primaryDb(), slug);
   } catch {
     // The like is in; the count is a nicety.
   }

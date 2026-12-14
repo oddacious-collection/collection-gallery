@@ -6,7 +6,6 @@
  * the vertical feed by default, or as a grid (?view=grid); owner feedback
  * 2026-11-24. Categories without any public item give the standard 404.
  */
-import { env } from 'cloudflare:workers';
 import {
   categoryCovers,
   categoryTrail,
@@ -43,6 +42,10 @@ import {
 } from '../../lib/context.ts';
 import { mediaUrl } from '../../lib/images.ts';
 import { siteInfo } from '../../lib/site.ts';
+import { publicDb } from '../../lib/db.ts';
+
+// Public reads: this request's read session (lib/db.ts, Train 8 lane D).
+const db = publicDb(Astro.locals);
 
 const slug = String(Astro.params['slug']);
 // Train 8: with the category list in memory (core site-memory.ts), a
@@ -65,17 +68,15 @@ const offset = (page - 1) * size;
 // answer (the list and covers select by this slug; the feed's items reuse the
 // category list), and each applies the public rules itself (INV-1). For an
 // unknown or hidden category their answers are simply not used.
-const allPending = listPublicCategories(env.DB);
+const allPending = listPublicCategories(db);
 const [all, moved, allTags, filterFields, covers, grid, feed] = await Promise.all([
   allPending,
-  oldTagRedirect(Astro.url, (t) => publicTagRedirect(env.DB, t)),
-  listPublicTags(env.DB),
-  listPublicFilterFields(env.DB),
-  categoryCovers(env.DB, { childrenOf: slug }),
-  view !== 'feed' ? listContextCards(env.DB, context, offset, size) : null,
-  view === 'feed'
-    ? listContextItems(env.DB, context, offset, size, { categories: allPending })
-    : null,
+  oldTagRedirect(Astro.url, (t) => publicTagRedirect(db, t)),
+  listPublicTags(db),
+  listPublicFilterFields(db),
+  categoryCovers(db, { childrenOf: slug }),
+  view !== 'feed' ? listContextCards(db, context, offset, size) : null,
+  view === 'feed' ? listContextItems(db, context, offset, size, { categories: allPending }) : null,
   // The layout's settings (lib/site.ts), read alongside.
   siteInfo(Astro.locals),
 ]);

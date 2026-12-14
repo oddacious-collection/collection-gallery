@@ -37,10 +37,10 @@
  * then the card loader for the cards shown.
  */
 import { sql } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/d1';
 import { publicCardsFor, type PublicCard } from './catalog.ts';
 import { publiclyVisible } from './items.ts';
 import { shuffleOrder } from './shuffle.ts';
+import { drizzleRead, type PublicReadDb } from './read-session.ts';
 
 /** Cards in the row under an item. */
 export const SIMILAR_ROW = 6;
@@ -131,11 +131,11 @@ export function orderSimilar<T extends { slug: string; score: number }>(
  * page gets cards from `similarItems`). Empty for an unknown or hidden slug.
  */
 export async function similarRanking(
-  d1: D1Database,
+  d1: PublicReadDb,
   slug: string,
   now: Date = new Date(),
 ): Promise<Array<{ id: string; slug: string; score: number }>> {
-  const db = drizzle(d1);
+  const db = drizzleRead(d1);
   const raw = await db.all<{
     id: string;
     slug: string;
@@ -188,7 +188,7 @@ export async function similarRanking(
  * hidden slug, or an item that shares nothing.
  */
 export async function similarItems(
-  d1: D1Database,
+  d1: PublicReadDb,
   slug: string,
   opts: { limit?: number; withCategories?: boolean; now?: Date } = {},
 ): Promise<{ cards: PublicCard[]; total: number }> {

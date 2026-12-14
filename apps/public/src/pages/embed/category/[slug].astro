@@ -5,18 +5,21 @@
  * small photos, and a link back. A category with no public items doesn't
  * exist publicly, so it gets the one 404 (D-54).
  */
-import { env } from 'cloudflare:workers';
 import { listContextCards, listPublicCategories } from '@cg/core/public';
 import EmbedLayout from '../../../layouts/EmbedLayout.astro';
 import Photo from '../../../components/Photo.astro';
 import { absolute, siteInfo } from '../../../lib/site.ts';
+import { publicDb } from '../../../lib/db.ts';
+
+// Public reads: this request's read session (lib/db.ts, Train 8 lane D).
+const db = publicDb(Astro.locals);
 
 const slug = String(Astro.params['slug']);
-const category = (await listPublicCategories(env.DB)).find((c) => c.slug === slug);
+const category = (await listPublicCategories(db)).find((c) => c.slug === slug);
 if (!category) return new Response(null, { status: 404 });
 const [{ cards, total }, site] = await Promise.all([
-  listContextCards(env.DB, { kind: 'category', slug, descendants: true }, 0, 6),
-  siteInfo(),
+  listContextCards(db, { kind: 'category', slug, descendants: true }, 0, 6),
+  siteInfo(Astro.locals),
 ]);
 const href = absolute(`/category/${encodeURIComponent(slug)}`);
 // Kept at the edge under the public change counter like any page (Train 8).

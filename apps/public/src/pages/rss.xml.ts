@@ -1,8 +1,8 @@
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
 import { listRssItems, rssXml } from '@cg/core/public';
 import { absolute, siteInfo } from '../lib/site.ts';
 import { mediaUrl } from '../lib/images.ts';
+import { publicDb } from '../lib/db.ts';
 
 /**
  * rss.xml (D-NEW-P-2): the newest public items as an RSS 2.0 feed, linked
@@ -10,8 +10,8 @@ import { mediaUrl } from '../lib/images.ts';
  * it). No Cache-Control of its own, like the other pages: the edge cache
  * keeps it for at most 60 s, so hiding an item leaves the feed in time.
  */
-export const GET: APIRoute = async () => {
-  const [site, items] = await Promise.all([siteInfo(), listRssItems(env.DB)]);
+export const GET: APIRoute = async ({ locals }) => {
+  const [site, items] = await Promise.all([siteInfo(locals), listRssItems(publicDb(locals))]);
   const body = rssXml(
     {
       title: site.name,

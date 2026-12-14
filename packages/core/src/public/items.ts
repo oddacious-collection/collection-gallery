@@ -8,9 +8,9 @@
  *   are never returned: a ULID encodes its creation time, which is admin data.
  */
 import { and, desc, eq, isNull, lt, or, type SQL } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/d1';
 import { items, slugRedirects } from '../db/schema.ts';
 import { SLUG_MAX_LENGTH, SLUG_PATTERN } from '../slug.ts';
+import { drizzleRead, type PublicReadDb } from './read-session.ts';
 
 /** The only definition of a publicly visible item. */
 export const publiclyVisible: SQL = and(
@@ -48,9 +48,12 @@ function isValidSlug(slug: string): boolean {
  * all give the same `not_found` (PUB-15); an old slug redirects only if the
  * item is public now.
  */
-export async function getPublicItemBySlug(d1: D1Database, slug: string): Promise<PublicItemLookup> {
+export async function getPublicItemBySlug(
+  d1: PublicReadDb,
+  slug: string,
+): Promise<PublicItemLookup> {
   if (!isValidSlug(slug)) return { kind: 'not_found' };
-  const db = drizzle(d1);
+  const db = drizzleRead(d1);
   const [item] = await db
     .select(PUBLIC_ITEM_COLUMNS)
     .from(items)
@@ -76,11 +79,11 @@ export interface PublicItemPage {
 
 /** Public items, newest first, with keyset paging (stable while items are added). */
 export async function listPublicItems(
-  d1: D1Database,
+  d1: PublicReadDb,
   opts: { limit?: number; after?: { postedAt: string; slug: string } } = {},
 ): Promise<PublicItemPage> {
   const limit = Math.min(Math.max(opts.limit ?? 24, 1), 100);
-  const db = drizzle(d1);
+  const db = drizzleRead(d1);
   const where: SQL[] = [publiclyVisible];
   if (opts.after) {
     const { postedAt, slug } = opts.after;

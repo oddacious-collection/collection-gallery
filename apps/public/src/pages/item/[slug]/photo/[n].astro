@@ -6,18 +6,21 @@
  * loads until it is played, and captions (D-65) are in the player's menu.
  * Previous/next/close are plain links; scripts/viewer.ts adds ←/→/Esc keys.
  */
-import { env } from 'cloudflare:workers';
 import { getPublicItemDetail } from '@cg/core/public';
 import Base from '../../../../layouts/Base.astro';
 import { largest, mediaUrl, photoAlt, sourceFor, srcset } from '../../../../lib/images.ts';
 import { siteInfo } from '../../../../lib/site.ts';
+import { publicDb } from '../../../../lib/db.ts';
+
+// Public reads: this request's read session (lib/db.ts, Train 8 lane D).
+const db = publicDb(Astro.locals);
 
 const slug = String(Astro.params['slug']);
 // Digits only: `1.bak` or `1x` is not photo 1 (the M7 active scan found them all
 // answering as the photo page, each a separate page to build and cache).
 const raw = String(Astro.params['n']);
 const n = /^[1-9][0-9]{0,3}$/.test(raw) ? Number(raw) : NaN;
-const item = await getPublicItemDetail(env.DB, slug);
+const item = await getPublicItemDetail(db, slug);
 const image = item && Number.isInteger(n) && n >= 1 ? item.media[n - 1] : undefined;
 if (!item || !image) return new Response(null, { status: 404 });
 const base = `/item/${encodeURIComponent(item.slug)}`;
@@ -25,7 +28,7 @@ const count = item.media.length;
 const big = largest(image);
 const video = image.video;
 // D-102: asking to use exactly this photo or video.
-const { contactOpen } = await siteInfo();
+const { contactOpen } = await siteInfo(Astro.locals);
 const askHref = `/contact?item=${encodeURIComponent(item.slug)}&photo=${n}`;
 const kind = video ? 'video' : 'photo';
 const alt = photoAlt(image, item.title);

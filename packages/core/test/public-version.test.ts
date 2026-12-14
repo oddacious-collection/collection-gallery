@@ -69,7 +69,12 @@ beforeEach(() => {
 describe('currentPublicVersion', () => {
   it('reads the real counter from the database (migration 0026)', async () => {
     const stamp = await currentPublicVersion({ db: env.DB, cache: null, waitUntil, now });
-    expect(stamp).toEqual({ value: await realVersion(), confirmedAt: clock });
+    // With the bookmark of the 'first-primary' session it was read in (lane D).
+    expect(stamp).toEqual({
+      value: await realVersion(),
+      confirmedAt: clock,
+      bookmark: expect.stringMatching(/^[0-9a-f-]+$/) as unknown as string,
+    });
     expect(knownPublicVersion()).toEqual(stamp);
   });
 

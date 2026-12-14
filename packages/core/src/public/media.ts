@@ -20,7 +20,6 @@
  * and conditional requests (`If-None-Match` → 304).
  */
 import { sql } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/d1';
 import { RANDOM_KEY_PATTERN } from '../ids.ts';
 import { publiclyVisible } from './items.ts';
 import {
@@ -30,6 +29,7 @@ import {
   storeVerdict,
   type EdgeCache,
 } from './edge-cache.ts';
+import { drizzleRead, type PublicReadDb } from './read-session.ts';
 
 /**
  * A visitor's own browser may keep a file for a day (MED-10's long-lived
@@ -81,7 +81,7 @@ export function parseRange(header: string | null, size: number): ByteRange | nul
 
 /** The public file response for `key`, or null for a 404. */
 export async function servePublicMedia(
-  d1: D1Database,
+  d1: PublicReadDb,
   bucket: R2Bucket,
   key: string,
   request: Request,
@@ -91,7 +91,7 @@ export async function servePublicMedia(
   if (!RANDOM_KEY_PATTERN.test(key)) return null;
   let format = edge ? await cachedVerdict(edge, request) : undefined;
   if (format === undefined) {
-    const db = drizzle(d1);
+    const db = drizzleRead(d1);
     const row = await db.get<{ format: string }>(sql`
       SELECT v.format AS format
       FROM media_variants v

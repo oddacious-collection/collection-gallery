@@ -31,6 +31,7 @@
  */
 import { logEvent } from '../errors.ts';
 import { searchResultIds, toFtsQuery, type ListContext } from './catalog.ts';
+import type { PublicReadDb } from './read-session.ts';
 
 /** How long a search's result list is remembered. */
 export const SEARCH_MEMORY_SECONDS = 300;
@@ -144,7 +145,7 @@ async function remember(cache: Cache, key: string, ids: string[], now: number): 
  * remembered and attached; refused when the visitor is over the limit.
  */
 export async function rememberSearch(
-  d1: D1Database,
+  d1: PublicReadDb,
   ctx: ListContext,
   deps: SearchMemoryDeps,
   options: { count?: boolean } = {},

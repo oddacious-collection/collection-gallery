@@ -6,7 +6,6 @@
  * query here selects allowlisted public fields from public rows only.
  */
 import { inArray } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/d1';
 import {
   ConfigError,
   PublicConfigSchema,
@@ -32,6 +31,7 @@ import {
 import { cacheableAddress } from './cache-keys.ts';
 import { mediaNotFound } from './media.ts';
 import { currentPublicVersion } from './public-version.ts';
+import { bindPublicReads, drizzleRead, type PublicReadDb } from './read-session.ts';
 
 // ---------------------------------------------------------------- data access
 
@@ -120,6 +120,16 @@ export {
   type PublicVersionDeps,
   type PublicVersionStamp,
 } from './public-version.ts';
+// Train 8 lane D: D1 read replication, one read session per request.
+export {
+  bindPublicReads,
+  drizzleRead,
+  openPublicReads,
+  publicReadStamp,
+  publicReadsFor,
+  readsAtLeast,
+  type PublicReadDb,
+} from './read-session.ts';
 export { hotlinkAllowed, hotlinkRefused } from './hotlink.ts';
 export {
   ContactForm,
@@ -230,8 +240,8 @@ export const PUBLIC_SETTING_KEYS = [
 export type PublicSettingKey = (typeof PUBLIC_SETTING_KEYS)[number];
 export type PublicSettings = Partial<Record<PublicSettingKey, string>>;
 
-export async function getPublicSettings(db: D1Database): Promise<PublicSettings> {
-  const rows = await drizzle(db)
+export async function getPublicSettings(db: PublicReadDb): Promise<PublicSettings> {
+  const rows = await drizzleRead(db)
     .select({ key: settings.key, value: settings.value })
     .from(settings)
     .where(inArray(settings.key, [...PUBLIC_SETTING_KEYS]));
@@ -304,8 +314,9 @@ export interface PublicPipelineOptions<Env = unknown> {
   /**
    * The database holding the public change counter (Train 8, I-1). Given,
    * the pipeline confirms the counter once per request before routing, so
-   * `knownPublicVersion()` is as fresh as it can be inside the app. Left
-   * out (tests), nothing is confirmed.
+   * `knownPublicVersion()` is as fresh as it can be inside the app, and
+   * binds the request's read session to it (lane D: `publicReadsFor`). Left
+   * out (tests), nothing is confirmed and pages read the main database.
    */
   publicVersion?: (env: Env) => { db: D1Database };
   /**
@@ -419,6 +430,11 @@ export function createPublicPipeline<Env extends object>(
           now,
         })
       : null;
+    // Read replication (lane D, read-session.ts): every public read of this
+    // request goes to one session started from the counter's bookmark, so
+    // nothing it reads is older than the value its copies are keyed by.
+    // Writes keep using the database binding (the main database).
+    if (options.publicVersion) bindPublicReads(ctx, options.publicVersion(env).db, stamp, now());
     // PUB-13: only embed pages may be framed by other websites.
     const embeddable = path.startsWith('/embed/');
     // Once media has its own host, it serves files only, and the public

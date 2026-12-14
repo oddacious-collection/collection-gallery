@@ -30,6 +30,7 @@ import {
   whereFrom,
   type QueuedCount,
 } from '@cg/core/public';
+import { primaryDb } from '../lib/db.ts';
 
 /** Room for a full batch: BEACON_MAX_VIEWS slugs of up to 80 characters and a host. */
 const MAX_BODY = 2_048;
@@ -71,6 +72,6 @@ export const POST: APIRoute = async ({ request, url }) => {
     for (const slug of slugs) counts.push({ kind: 'view', slug, where });
   }
   // Settles once the batch is written; never rejects (failures are logged there).
-  if (counts.length > 0) waitUntil(queueCounts(env.DB, counts));
+  if (counts.length > 0) waitUntil(queueCounts(primaryDb(), counts));
   return done();
 };

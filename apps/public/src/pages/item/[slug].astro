@@ -11,7 +11,6 @@
  * PUB-15: draft, private, wishlist, trashed and unknown items all get the
  * same 404. An old slug of a public item answers 301 to the current one.
  */
-import { env } from 'cloudflare:workers';
 import {
   contextPosition,
   getPublicItemBySlug,
@@ -32,11 +31,15 @@ import { contextFromUrl, contextQuery, itemHref, scopeQuery } from '../../lib/co
 import { withRememberedSearch } from '../../lib/search-memory.ts';
 import { mediaUrl } from '../../lib/images.ts';
 import { absolute, siteInfo } from '../../lib/site.ts';
+import { publicDb } from '../../lib/db.ts';
+
+// Public reads: this request's read session (lib/db.ts, Train 8 lane D).
+const db = publicDb(Astro.locals);
 
 const slug = String(Astro.params['slug']);
 /** PUB-15: the one answer for an address that isn't a public item (or an old one's 301). */
 async function notPublic(): Promise<Response> {
-  const lookup = await getPublicItemBySlug(env.DB, slug);
+  const lookup = await getPublicItemBySlug(db, slug);
   if (lookup.kind === 'redirect') {
     return Astro.redirect(`/item/${encodeURIComponent(lookup.slug)}${Astro.url.search}`, 301);
   }
@@ -56,41 +59,39 @@ let context: ListContext = contextFromUrl(Astro.url);
 // unknown or hidden slug their answers are simply not used. A search's
 // position waits for the item, as before: a new search counts against the
 // visitor's limit (R-14), and a missing item must not spend it.
-const categoriesPending = listPublicCategories(env.DB);
-const similarPending = similarItems(env.DB, slug);
-const listedPending = context.kind === 'search' ? null : contextPosition(env.DB, context, slug);
+const categoriesPending = listPublicCategories(db);
+const similarPending = similarItems(db, slug);
+const listedPending = context.kind === 'search' ? null : contextPosition(db, context, slug);
 // Not awaited when the item is missing: keep a failure there from going unhandled.
 categoriesPending.catch(() => undefined);
 similarPending.catch(() => undefined);
 listedPending?.catch(() => undefined);
 const [item] = await Promise.all([
-  getPublicItemDetail(env.DB, slug, { categories: categoriesPending }),
+  getPublicItemDetail(db, slug, { categories: categoriesPending }),
   siteInfo(Astro.locals),
   // Fills the address memory for the next requests (one read per change per
   // isolate, alongside; nothing when memory can't be used). Its failure
   // doesn't fail the page.
-  publicSlugs ? null : loadPublicItemSlugs(env.DB).catch(() => null),
+  publicSlugs ? null : loadPublicItemSlugs(db).catch(() => null),
 ]);
 if (!item) return notPublic();
 
 // Search words in the address (R-14): a remembered search is reused; a new
 // one counts against the visitor's search limit. Over the limit, the item
 // is shown on its own (never stored at the edge for anyone else).
-const remembered = await withRememberedSearch(Astro.request, context);
+const remembered = await withRememberedSearch(Astro.request, Astro.locals, context);
 if (remembered.ok) context = remembered.context;
 else {
   context = { kind: 'all' };
   Astro.response.headers.set('Cache-Control', 'no-store');
 }
 let position =
-  listedPending && remembered.ok
-    ? await listedPending
-    : await contextPosition(env.DB, context, slug);
+  listedPending && remembered.ok ? await listedPending : await contextPosition(db, context, slug);
 if (position === null) {
   context = { kind: 'all' };
-  position = (await contextPosition(env.DB, context, slug)) ?? 0;
+  position = (await contextPosition(db, context, slug)) ?? 0;
 }
-const around = await listContextCards(env.DB, context, Math.max(position - 1, 0), 3);
+const around = await listContextCards(db, context, Math.max(position - 1, 0), 3);
 const prev = position > 0 ? around.cards[0] : undefined;
 const next = around.cards[position > 0 ? 2 : 1];
 const total = around.total;

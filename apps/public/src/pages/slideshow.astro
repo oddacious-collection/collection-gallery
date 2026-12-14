@@ -15,25 +15,32 @@
  * remembered (R-14): a new search counts against the search limit, and over
  * it the visitor gets "try again later".
  */
-import { env } from 'cloudflare:workers';
 import { listContextItems } from '@cg/core/public';
 import Base from '../layouts/Base.astro';
 import { contextFromUrl, contextQuery, itemHref } from '../lib/context.ts';
 import { withRememberedSearch } from '../lib/search-memory.ts';
 import { largest, mediaUrl, photoAlt, sourceFor, srcset } from '../lib/images.ts';
 import { siteInfo } from '../lib/site.ts';
+import { publicDb } from '../lib/db.ts';
 
-const remembered = await withRememberedSearch(Astro.request, contextFromUrl(Astro.url));
+// Public reads: this request's read session (lib/db.ts, Train 8 lane D).
+const db = publicDb(Astro.locals);
+
+const remembered = await withRememberedSearch(
+  Astro.request,
+  Astro.locals,
+  contextFromUrl(Astro.url),
+);
 if (!remembered.ok) return Astro.rewrite('/try-again-later?for=search');
 const context = remembered.context;
 const asked = Number.parseInt(Astro.url.searchParams.get('i') ?? '0', 10);
-const { total } = await listContextItems(env.DB, context, 0, 0);
+const { total } = await listContextItems(db, context, 0, 0);
 if (total === 0) return new Response(null, { status: 404 });
 const i = Number.isInteger(asked) && asked >= 0 && asked < total ? asked : 0;
-const { items } = await listContextItems(env.DB, context, i, 1);
+const { items } = await listContextItems(db, context, i, 1);
 const item = items[0];
 if (!item) return new Response(null, { status: 404 });
-const site = await siteInfo();
+const site = await siteInfo(Astro.locals);
 Astro.response.headers.set('Cache-Control', 'no-store');
 
 const query = contextQuery(context);

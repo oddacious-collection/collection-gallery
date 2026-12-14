@@ -34,6 +34,13 @@ export interface PublicVersionStamp {
    * time that copy was read from the database).
    */
   confirmedAt: number;
+  /**
+   * The D1 bookmark taken right after the counter was read (Train 8 lane D):
+   * a read session started from it sees the database at least as new as
+   * `value` (read-session.ts). Absent when the database gave none (no
+   * sessions, or a data centre copy written before lane D).
+   */
+  bookmark?: string;
 }
 
 /**
@@ -76,6 +83,14 @@ export const PUBLIC_VERSION_DC_COPY_MS = 10_000;
 
 /** On the data centre's copy: when its value was read from the database (ms since 1970). */
 const CONFIRMED_HEADER = 'x-cg-confirmed-at';
+/** On the data centre's copy: the bookmark read with the value (lane D). */
+const BOOKMARK_HEADER = 'x-cg-bookmark';
+/**
+ * What a bookmark may look like (D1's are hex groups joined by dashes). The
+ * copy is written only by this module, but a value that doesn't fit is
+ * ignored rather than handed to `withSession`.
+ */
+const BOOKMARK_PATTERN = /^[A-Za-z0-9._:-]{1,256}$/;
 /** The path of the data centre's copy, on the site's own origin (see `copyKey`). */
 export const PUBLIC_VERSION_KEY_PATH = '/.cg-cache/public-version';
 /** Used when the caller gives no origin. */
@@ -175,11 +190,20 @@ async function fromDataCentre(
   ) {
     return null;
   }
-  return { value, confirmedAt: Math.min(confirmedAt, now) };
+  const bookmark = hit.headers.get(BOOKMARK_HEADER);
+  return {
+    value,
+    confirmedAt: Math.min(confirmedAt, now),
+    ...(bookmark && BOOKMARK_PATTERN.test(bookmark) ? { bookmark } : {}),
+  };
 }
 
 async function fromDatabase(deps: PublicVersionDeps, key: Request, now: number) {
-  const row = await deps.db
+  // Read on the main database (lane D): a `'first-primary'` session sends its
+  // first query there, and its bookmark afterwards covers this value.
+  const session =
+    typeof deps.db.withSession === 'function' ? deps.db.withSession('first-primary') : null;
+  const row = await (session ?? deps.db)
     .prepare('SELECT version FROM public_version WHERE id = 1')
     .first<{ version: number | string }>();
   // No row (it should always exist): nothing is confirmed, so copies age out.
@@ -188,7 +212,9 @@ async function fromDatabase(deps: PublicVersionDeps, key: Request, now: number) 
   }
   const value = String(row.version);
   if (!VALUE_PATTERN.test(value)) throw new Error('public_version value invalid');
-  const stamp = { value, confirmedAt: now };
+  const taken = session?.getBookmark() ?? null;
+  const bookmark = taken && BOOKMARK_PATTERN.test(taken) ? taken : undefined;
+  const stamp: PublicVersionStamp = { value, confirmedAt: now, ...(bookmark ? { bookmark } : {}) };
   if (deps.cache) {
     const cache = deps.cache;
     deps.waitUntil(
@@ -200,6 +226,7 @@ async function fromDatabase(deps: PublicVersionDeps, key: Request, now: number) 
               'content-type': 'text/plain',
               'cache-control': `max-age=${PUBLIC_VERSION_DC_COPY_MS / 1000}`,
               [CONFIRMED_HEADER]: String(now),
+              ...(bookmark ? { [BOOKMARK_HEADER]: bookmark } : {}),
             },
           }),
         )
