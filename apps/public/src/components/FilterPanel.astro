@@ -5,9 +5,17 @@
  * Options come only from public data: public categories, tags on public
  * items, public choice and number fields with their values in use.
  * scripts/filters.ts adds a search box over the tag list.
+ *
+ * On phones (D-205) it is also the list's one "View and filter" control: the
+ * button reads "Feed · Filter" (the current view), and opening it shows the
+ * view switch, Newest | Oldest (home) and the category toggle (the `quick`
+ * slot) above the filters. Computers keep those in the list's header; CSS
+ * shows only one copy, so assistive technology meets each control once.
  */
 import type { ListContext, PublicCategory, PublicFilterField, PublicTag } from '@cg/core/public';
-import { hasListFilters } from '../lib/context.ts';
+import { LIST_VIEW_LABELS, hasListFilters, type ListView } from '../lib/context.ts';
+import SortSwitch from './SortSwitch.astro';
+import ViewSwitch from './ViewSwitch.astro';
 
 interface Props {
   context: ListContext;
@@ -18,8 +26,24 @@ interface Props {
   keep: Record<string, string>;
   /** Hide the category choices (a category page filters by subcategory chips). */
   showCategories?: boolean;
+  /** The list's view: phones show it on the button and the view switch inside (D-205). */
+  view?: ListView | undefined;
+  defaultView?: ListView;
+  /** Newest | Oldest inside, for phones (home). */
+  order?: boolean;
 }
-const { context, categories, tags, fields, keep, showCategories = true } = Astro.props;
+const {
+  context,
+  categories,
+  tags,
+  fields,
+  keep,
+  showCategories = true,
+  view,
+  defaultView = 'feed',
+  order = false,
+} = Astro.props;
+const quick = view !== undefined || order || Astro.slots.has('quick');
 const f = context.filters ?? {};
 const search = context.kind === 'search';
 const sort = context.sort ?? (search ? 'best' : 'newest');
@@ -69,165 +93,182 @@ const clear = (() => {
 })();
 ---
 
-<details class="filter-panel" open={active}>
-  <summary>Filter and sort{active ? ' (on)' : ''}</summary>
-  <form method="get" action={Astro.url.pathname}>
-    {Object.entries(keep).map(([name, value]) => (
-      <input type="hidden" name={name} value={value} />
-    ))}
-    <div class="filter-row">
-      <label for="f-sort">Sort</label>
-      <select id="f-sort" name="sort">
-        {search && (
-          <option value="best" selected={sort === 'best'}>
-            Best match
-          </option>
-        )}
-        <option value="newest" selected={sort === 'newest'}>
-          Newest first
-        </option>
-        <option value="oldest" selected={sort === 'oldest'}>
-          Oldest first
-        </option>
-        <option value="title" selected={sort === 'title'}>
-          Title A–Z
-        </option>
-        <option value="title-desc" selected={sort === 'title-desc'}>
-          Title Z–A
-        </option>
-        <option value="category" selected={sort === 'category'}>
-          By category
-        </option>
-      </select>
-    </div>
-
-    {showCategories && tree.length > 0 && (
-      <fieldset>
-        <legend>Categories (any of them)</legend>
-        <ul class="filter-checks">
-          {tree.map((c) => (
-            <li class={`depth-${Math.min(c.depth, 3)}`}>
-              <label>
-                <input
-                  type="checkbox"
-                  name="cat"
-                  value={c.slug}
-                  checked={f.categories?.includes(c.slug)}
-                />
-                {c.name} <span class="muted">({c.itemCount})</span>
-              </label>
-            </li>
-          ))}
-        </ul>
-      </fieldset>
+<details class:list={['filter-panel', { 'has-quick': quick, 'is-on': active }]} open={active}>
+  <summary>
+    <span class="fp-wide">Filter and sort</span>
+    {quick && (
+      <span class="fp-phone">
+        {view ? `${LIST_VIEW_LABELS[view]} · Filter` : 'View and filter'}
+      </span>
     )}
-
-    {tags.length > 0 && (
-      <fieldset data-tag-filter>
-        <legend>Tags (all of them)</legend>
-        <label class="visually-hidden" for="f-tag-search">
-          Find a tag
-        </label>
-        <input
-          id="f-tag-search"
-          type="search"
-          placeholder="Find a tag"
-          data-tag-search
-          hidden
-          form="none"
-        />
-        <ul class="filter-checks">
-          {topTags.map((t) => (
-            <li data-tag-name={t.name.toLowerCase()}>
-              <label>
-                <input
-                  type="checkbox"
-                  name="tag"
-                  value={t.slug}
-                  checked={f.tags?.includes(t.slug)}
-                />
-                {t.name} <span class="muted">({t.count})</span>
-              </label>
-            </li>
-          ))}
-        </ul>
-        {moreTags.length > 0 && (
-          <details class="more-tags" open={moreTags.some((t) => f.tags?.includes(t.slug))}>
-            <summary>More tags ({moreTags.length})</summary>
-            <ul class="filter-checks">
-              {moreTags.map((t) => (
-                <li data-tag-name={t.name.toLowerCase()}>
-                  <label>
-                    <input
-                      type="checkbox"
-                      name="tag"
-                      value={t.slug}
-                      checked={f.tags?.includes(t.slug)}
-                    />
-                    {t.name} <span class="muted">({t.count})</span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-      </fieldset>
-    )}
-
-    <fieldset>
-      <legend>Posted</legend>
-      <div class="filter-row">
-        <label for="f-from">From</label>
-        <input id="f-from" name="from" type="month" value={f.from ?? ''} />
-        <label for="f-to">To</label>
-        <input id="f-to" name="to" type="month" value={f.to ?? ''} />
+    {active && <span class="fp-on"> (on)</span>}
+  </summary>
+  <div class="fp-body">
+    {quick && (
+      <div class="fp-quick">
+        {view && <ViewSwitch view={view} defaultView={defaultView} />}
+        {order && <SortSwitch sort={context.sort} />}
+        <slot name="quick" />
       </div>
-    </fieldset>
+    )}
+    <form method="get" action={Astro.url.pathname}>
+      {Object.entries(keep).map(([name, value]) => (
+        <input type="hidden" name={name} value={value} />
+      ))}
+      <div class="filter-row">
+        <label for="f-sort">Sort</label>
+        <select id="f-sort" name="sort">
+          {search && (
+            <option value="best" selected={sort === 'best'}>
+              Best match
+            </option>
+          )}
+          <option value="newest" selected={sort === 'newest'}>
+            Newest first
+          </option>
+          <option value="oldest" selected={sort === 'oldest'}>
+            Oldest first
+          </option>
+          <option value="title" selected={sort === 'title'}>
+            Title A–Z
+          </option>
+          <option value="title-desc" selected={sort === 'title-desc'}>
+            Title Z–A
+          </option>
+          <option value="category" selected={sort === 'category'}>
+            By category
+          </option>
+        </select>
+      </div>
 
-    {fields.map((field) => {
-      const current = fieldValue(field.key);
-      return field.type === 'select' ? (
-        <div class="filter-row">
-          <label for={`f-${field.key}`}>{field.label}</label>
-          <select id={`f-${field.key}`} name={`f.${field.key}`}>
-            <option value="">Any</option>
-            {field.options.map((o) => (
-              <option value={o} selected={current?.value === o}>
-                {o}
-              </option>
-            ))}
-          </select>
-        </div>
-      ) : (
+      {showCategories && tree.length > 0 && (
         <fieldset>
-          <legend>{field.label}</legend>
-          <div class="filter-row">
-            <label for={`f-${field.key}-min`}>From</label>
-            <input
-              id={`f-${field.key}-min`}
-              name={`f.${field.key}.min`}
-              type="number"
-              step="any"
-              placeholder={field.min === null ? '' : String(field.min)}
-              value={current?.min ?? ''}
-            />
-            <label for={`f-${field.key}-max`}>To</label>
-            <input
-              id={`f-${field.key}-max`}
-              name={`f.${field.key}.max`}
-              type="number"
-              step="any"
-              placeholder={field.max === null ? '' : String(field.max)}
-              value={current?.max ?? ''}
-            />
-          </div>
+          <legend>Categories (any of them)</legend>
+          <ul class="filter-checks">
+            {tree.map((c) => (
+              <li class={`depth-${Math.min(c.depth, 3)}`}>
+                <label>
+                  <input
+                    type="checkbox"
+                    name="cat"
+                    value={c.slug}
+                    checked={f.categories?.includes(c.slug)}
+                  />
+                  {c.name} <span class="muted">({c.itemCount})</span>
+                </label>
+              </li>
+            ))}
+          </ul>
         </fieldset>
-      );
-    })}
+      )}
 
-    <div class="filter-actions">
-      <button type="submit">Show</button>
-      {(active || context.sort) && <a href={clear}>Clear</a>}
-    </div>
-  </form>
+      {tags.length > 0 && (
+        <fieldset data-tag-filter>
+          <legend>Tags (all of them)</legend>
+          <label class="visually-hidden" for="f-tag-search">
+            Find a tag
+          </label>
+          <input
+            id="f-tag-search"
+            type="search"
+            placeholder="Find a tag"
+            data-tag-search
+            hidden
+            form="none"
+          />
+          <ul class="filter-checks">
+            {topTags.map((t) => (
+              <li data-tag-name={t.name.toLowerCase()}>
+                <label>
+                  <input
+                    type="checkbox"
+                    name="tag"
+                    value={t.slug}
+                    checked={f.tags?.includes(t.slug)}
+                  />
+                  {t.name} <span class="muted">({t.count})</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          {moreTags.length > 0 && (
+            <details class="more-tags" open={moreTags.some((t) => f.tags?.includes(t.slug))}>
+              <summary>More tags ({moreTags.length})</summary>
+              <ul class="filter-checks">
+                {moreTags.map((t) => (
+                  <li data-tag-name={t.name.toLowerCase()}>
+                    <label>
+                      <input
+                        type="checkbox"
+                        name="tag"
+                        value={t.slug}
+                        checked={f.tags?.includes(t.slug)}
+                      />
+                      {t.name} <span class="muted">({t.count})</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </fieldset>
+      )}
+
+      <fieldset>
+        <legend>Posted</legend>
+        <div class="filter-row">
+          <label for="f-from">From</label>
+          <input id="f-from" name="from" type="month" value={f.from ?? ''} />
+          <label for="f-to">To</label>
+          <input id="f-to" name="to" type="month" value={f.to ?? ''} />
+        </div>
+      </fieldset>
+
+      {fields.map((field) => {
+        const current = fieldValue(field.key);
+        return field.type === 'select' ? (
+          <div class="filter-row">
+            <label for={`f-${field.key}`}>{field.label}</label>
+            <select id={`f-${field.key}`} name={`f.${field.key}`}>
+              <option value="">Any</option>
+              {field.options.map((o) => (
+                <option value={o} selected={current?.value === o}>
+                  {o}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <fieldset>
+            <legend>{field.label}</legend>
+            <div class="filter-row">
+              <label for={`f-${field.key}-min`}>From</label>
+              <input
+                id={`f-${field.key}-min`}
+                name={`f.${field.key}.min`}
+                type="number"
+                step="any"
+                placeholder={field.min === null ? '' : String(field.min)}
+                value={current?.min ?? ''}
+              />
+              <label for={`f-${field.key}-max`}>To</label>
+              <input
+                id={`f-${field.key}-max`}
+                name={`f.${field.key}.max`}
+                type="number"
+                step="any"
+                placeholder={field.max === null ? '' : String(field.max)}
+                value={current?.max ?? ''}
+              />
+            </div>
+          </fieldset>
+        );
+      })}
+
+      <div class="filter-actions">
+        <button type="submit">Show</button>
+        {(active || context.sort) && <a href={clear}>Clear</a>}
+      </div>
+    </form>
+  </div>
 </details>

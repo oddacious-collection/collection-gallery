@@ -195,6 +195,14 @@ export const PAGE_SIZE = 24;
 export const LIST_VIEWS = ['feed', 'grid', 'list', 'masonry'] as const;
 export type ListView = (typeof LIST_VIEWS)[number];
 
+/** Each view's name, as the view switch and the phone's "Feed · Filter" button show it. */
+export const LIST_VIEW_LABELS: Record<ListView, string> = {
+  feed: 'Feed',
+  grid: 'Grid',
+  list: 'List',
+  masonry: 'Masonry',
+};
+
 export function viewFromUrl(url: URL, fallback: ListView): ListView {
   const v = url.searchParams.get('view');
   return (LIST_VIEWS as readonly string[]).includes(v ?? '') ? (v as ListView) : fallback;

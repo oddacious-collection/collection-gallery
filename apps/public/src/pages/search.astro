@@ -190,27 +190,31 @@ Astro.response.headers.set('Cache-Control', 'no-store');
         </h2>
         {results.total > 0 && (
           <>
-            <a class="surprise" href={`/shuffle${scopeQuery(context)}`} data-surprise>
-              Surprise me
-            </a>
-            <a class="surprise" href={`/slideshow${contextQuery(context)}`}>
-              Play slideshow
-            </a>
-            <ViewSwitch view={view} defaultView="grid" />
+            <div class="list-actions">
+              <a class="surprise" href={`/shuffle${scopeQuery(context)}`} data-surprise>
+                Surprise me
+              </a>
+              <a class="surprise" href={`/slideshow${contextQuery(context)}`}>
+                Play slideshow
+              </a>
+            </div>
+            <ViewSwitch view={view} defaultView="grid" class="list-wide" />
           </>
         )}
+        <FilterPanel
+          context={context}
+          categories={allCategories}
+          tags={allTags}
+          fields={filterFields}
+          keep={{
+            q,
+            ...(scope ? { in: scope.slug } : {}),
+            ...(view === 'grid' ? {} : { view }),
+          }}
+          view={results.total > 0 ? view : undefined}
+          defaultView="grid"
+        />
       </div>
-      <FilterPanel
-        context={context}
-        categories={allCategories}
-        tags={allTags}
-        fields={filterFields}
-        keep={{
-          q,
-          ...(scope ? { in: scope.slug } : {}),
-          ...(view === 'grid' ? {} : { view }),
-        }}
-      />
       {results.total === 0 ? (
         <p class="muted">Try fewer or shorter words.</p>
       ) : (

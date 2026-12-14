@@ -10,7 +10,14 @@ import AxeBuilder from '@axe-core/playwright';
 import { type APIRequestContext, type Page } from '@playwright/test';
 import { VISITOR_LIMITS, nextAllowedAt } from '../../packages/core/src/visitor-limit.ts';
 import { expect, test } from './test.ts';
-import { MEDIA, PUBLIC, expectNoCookies, expectSecurityHeaders, firstParty } from './helpers.ts';
+import {
+  MEDIA,
+  PUBLIC,
+  expectNoCookies,
+  expectSecurityHeaders,
+  firstParty,
+  openListToolsOnPhones,
+} from './helpers.ts';
 import {
   HIDDEN_SLUGS,
   PUBLIC_SLUGS,
@@ -876,6 +883,7 @@ test.describe('browsing lists (owner feedback 2026-11-24)', () => {
   test('category pages show the feed by default, with a Grid switch', async ({ page }) => {
     await page.goto(`${PUBLIC}/category/meteorites`);
     await expect(page.locator('[data-feed] > article')).toHaveCount(3);
+    await openListToolsOnPhones(page);
     await expect(page.getByRole('link', { name: 'Feed' })).toHaveAttribute('aria-current', 'page');
     await page.getByRole('link', { name: 'Grid' }).click();
     await expect(page).toHaveURL(/\/category\/meteorites\?view=grid$/);

@@ -6,7 +6,7 @@
  */
 import type { Page } from '@playwright/test';
 import { expect, test } from './test.ts';
-import { PUBLIC } from './helpers.ts';
+import { PUBLIC, openListToolsOnPhones } from './helpers.ts';
 import { HIDDEN_SLUGS, SENTINELS } from './seed-data.ts';
 
 const slugs = (page: Page) =>
@@ -30,6 +30,7 @@ test.describe('home page = the feed (D-NEW-C-1)', () => {
     const html = await page.content();
     for (const s of SENTINELS) expect(html).not.toContain(s);
     // The feed's own controls and view switch, as on any list.
+    await openListToolsOnPhones(page);
     await expect(page.getByRole('navigation', { name: 'View' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Feed' })).toHaveAttribute('aria-current', 'page');
   });
@@ -38,6 +39,7 @@ test.describe('home page = the feed (D-NEW-C-1)', () => {
     page,
   }) => {
     await page.goto(`${PUBLIC}/?view=list&page=1`);
+    await openListToolsOnPhones(page);
     const order = page.getByRole('navigation', { name: 'Order' });
     await expect(order.getByRole('link', { name: 'Newest' })).toHaveAttribute(
       'aria-current',
@@ -48,6 +50,7 @@ test.describe('home page = the feed (D-NEW-C-1)', () => {
       '/?view=list&sort=oldest',
     );
     await page.goto(`${PUBLIC}/?sort=oldest`);
+    await openListToolsOnPhones(page);
     await expect(order.getByRole('link', { name: 'Oldest' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -57,6 +60,8 @@ test.describe('home page = the feed (D-NEW-C-1)', () => {
     expect((await slugs(page))[0]).toBe('signed-poetry-chapbook');
     // Another sort chosen in Filter and sort: neither is marked.
     await page.goto(`${PUBLIC}/?sort=title`);
+    await openListToolsOnPhones(page);
+    await expect(order.getByRole('link')).toHaveCount(2);
     await expect(order.locator('[aria-current]')).toHaveCount(0);
   });
 
@@ -151,6 +156,7 @@ test.describe('home page without JavaScript (D-NEW-C-1)', () => {
 
   test('Newest | Oldest and Latest | Collections are plain links', async ({ page }) => {
     await page.goto(`${PUBLIC}/`);
+    await openListToolsOnPhones(page);
     await page
       .getByRole('navigation', { name: 'Order' })
       .getByRole('link', { name: 'Oldest' })

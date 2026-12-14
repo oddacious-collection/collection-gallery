@@ -3,13 +3,15 @@
  * Newest | Oldest, in view above the list (D-NEW-C-1): two links that keep
  * the visitor's view and filters and start from the top. Filter and sort
  * still offers every sort; with another one chosen, neither is current.
+ * Phones show it inside "Feed · Filter" instead (D-205).
  */
 import type { ListSort } from '@cg/core/public';
 
 interface Props {
   sort: ListSort | undefined;
+  class?: string;
 }
-const { sort } = Astro.props;
+const { sort, class: extra } = Astro.props;
 const href = (to: 'newest' | 'oldest') => {
   const url = new URL(Astro.url);
   url.searchParams.delete('page');
@@ -20,7 +22,7 @@ const href = (to: 'newest' | 'oldest') => {
 const current = sort ?? 'newest';
 ---
 
-<nav class="view-switch" aria-label="Order">
+<nav class:list={['view-switch', extra]} aria-label="Order">
   <a href={href('newest')} aria-current={current === 'newest' ? 'page' : undefined}>
     Newest
   </a>
