@@ -1,13 +1,14 @@
 ---
 /**
- * A category (PUB-07): breadcrumbs, subcategories (photo tiles, discovery
- * step 3: the same tiles and covers as the home page), and its
- * items, including those in subcategories (toggle with ?sub=0). Items show as
+ * A category (PUB-07, D-203): breadcrumbs, its subcategories as a list
+ * beside the items (a sticky left column on wide screens, one sideways-
+ * scrolling row of chips on phones; CSS only), and its items, including
+ * those in subcategories (toggle with ?sub=0). The items start on the first
+ * screen, and the first item's photo is the page's first image. Items show as
  * the vertical feed by default, or as a grid (?view=grid); owner feedback
  * 2026-11-24. Categories without any public item give the standard 404.
  */
 import {
-  categoryCovers,
   categoryTrail,
   listContextCards,
   listContextItems,
@@ -25,7 +26,6 @@ import {
 import Base from '../../layouts/Base.astro';
 import CardGrid from '../../components/CardGrid.astro';
 import CardList from '../../components/CardList.astro';
-import CategoryTiles from '../../components/CategoryTiles.astro';
 import FilterPanel from '../../components/FilterPanel.astro';
 import FeedList from '../../components/FeedList.astro';
 import Pager from '../../components/Pager.astro';
@@ -65,16 +65,15 @@ const size = view === 'feed' ? FEED_PAGE_SIZE : PAGE_SIZE;
 const offset = (page - 1) * size;
 // NFR-01: every query starts at once, so an edge-cache miss waits for one
 // database round trip, not one after another. None of them needs another's
-// answer (the list and covers select by this slug; the feed's items reuse the
-// category list), and each applies the public rules itself (INV-1). For an
+// answer (the list selects by this slug; the feed's items reuse the category
+// list), and each applies the public rules itself (INV-1). For an
 // unknown or hidden category their answers are simply not used.
 const allPending = listPublicCategories(db);
-const [all, moved, allTags, filterFields, covers, grid, feed] = await Promise.all([
+const [all, moved, allTags, filterFields, grid, feed] = await Promise.all([
   allPending,
   oldTagRedirect(Astro.url, (t) => publicTagRedirect(db, t)),
   listPublicTags(db),
   listPublicFilterFields(db),
-  categoryCovers(db, { childrenOf: slug }),
   view !== 'feed' ? listContextCards(db, context, offset, size) : null,
   view === 'feed' ? listContextItems(db, context, offset, size, { categories: allPending }) : null,
   // The layout's settings (lib/site.ts), read alongside.
@@ -88,6 +87,18 @@ const below = all.filter(
   (c) => c.slug !== slug && categoryTrail(all, c.slug).some((step) => step.slug === slug),
 );
 const children = all.filter((c) => c.parentSlug === slug);
+// The subcategory list (D-203): this category's own subcategories; on one
+// without any, its parent's, so the list stays put as the visitor moves
+// between siblings. Names and counts come from the public category list
+// (public items only, INV-1); "All …" is the parent itself.
+const listParent =
+  children.length > 0
+    ? category
+    : category.parentSlug
+      ? all.find((c) => c.slug === category.parentSlug)
+      : undefined;
+const listed = listParent ? all.filter((c) => c.parentSlug === listParent.slug) : [];
+const subnav = listParent && listed.length > 0 ? [listParent, ...listed] : [];
 
 const total = grid?.total ?? feed?.total ?? 0;
 const shown = grid?.cards.length ?? feed?.items.length ?? 0;
@@ -104,12 +115,10 @@ const ogAlt =
 const trail = categoryTrail(all, slug);
 const self = `/category/${encodeURIComponent(slug)}`;
 const keep = view === 'feed' ? '' : `?view=${view}`;
-// NFR-01: only the photos first on screen load at once, with priority. With
-// subcategory tiles, those are the tiles (CategoryTiles eagerCount): the
-// items' photos below then load lazily, so they don't take the tiles'
-// bandwidth on a phone (Lighthouse: the feed's first photo, below the fold
-// but high priority, was most of this page's 3 s).
-const itemsEager = children.length > 0 ? 0 : 4;
+// NFR-01: only the photos first on screen load at once, with priority. The
+// subcategory list has no photos (D-203), so the items' are the page's first:
+// the feed's first photo loads alone (D-190), a grid's first covers eagerly.
+const itemsEager = 4;
 const description = category.description
   ? summarize(markdownToText(category.description))
   : `${category.name}: ${category.itemCount} item${category.itemCount === 1 ? '' : 's'}.`;
@@ -143,70 +152,85 @@ const description = category.description
   <h1>{category.name}</h1>
   {category.description && <div class="prose" set:html={renderMarkdown(category.description)} />}
 
-  {children.length > 0 && (
-    <section aria-labelledby="subcats-h">
-      <h2 id="subcats-h">Subcategories</h2>
-      <CategoryTiles categories={children} covers={covers} suffix={keep} small eagerCount={2} />
-    </section>
-  )}
+  <div class={subnav.length > 0 ? 'cat-layout has-subnav' : 'cat-layout'}>
+    {subnav.length > 0 && (
+      <nav class="subnav" aria-label="Subcategories">
+        <ul>
+          {subnav.map((c, i) => (
+            <li>
+              <a
+                href={`/category/${encodeURIComponent(c.slug)}${keep}`}
+                aria-current={c.slug === slug ? 'page' : undefined}
+              >
+                <span>{i === 0 ? `All ${c.name}` : c.name}</span>{' '}
+                <span class="subnav-count">
+                  {c.itemCount}
+                  <span class="visually-hidden"> {c.itemCount === 1 ? 'item' : 'items'}</span>
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    )}
 
-  <section aria-labelledby="items-h">
-    <div class="list-head">
-      <h2 id="items-h" class="list-count">
-        {total} item{total === 1 ? '' : 's'}
-        {children.length > 0 &&
-          (descendants ? ', including subcategories' : ' filed directly here')}
-      </h2>
-      <a class="surprise" href={`/shuffle${scopeQuery(context)}`} data-surprise>
-        Surprise me
-      </a>
-      <a class="surprise" href={`/slideshow${contextQuery(context)}`}>
-        Play slideshow
-      </a>
-      <ViewSwitch view={view} defaultView="feed" />
-    </div>
-    <FilterPanel
-      context={context}
-      categories={below}
-      tags={allTags}
-      fields={filterFields}
-      showCategories={below.length > 0}
-      keep={{
-        ...(view === 'feed' ? {} : { view }),
-        ...(descendants ? {} : { sub: '0' }),
-      }}
-    />
-    {children.length > 0 && (
-      <p class="muted small">
-        {descendants ? (
-          <a href={`${self}?sub=0${view === 'feed' ? '' : `&view=${view}`}`}>
-            Only items filed directly here
-          </a>
-        ) : (
-          <a href={`${self}${keep}`}>Include subcategories</a>
-        )}
-      </p>
-    )}
-    {shown === 0 && <p class="muted">No items filed directly here.</p>}
-    {grid && view === 'grid' && (
-      <CardGrid cards={grid.cards} context={context} eagerCount={itemsEager} />
-    )}
-    {grid && view === 'masonry' && (
-      <CardGrid cards={grid.cards} context={context} eagerCount={itemsEager} layout="masonry" />
-    )}
-    {grid && view === 'list' && <CardList cards={grid.cards} context={context} />}
-    {feed && feed.items.length > 0 && (
-      <FeedList
-        items={feed.items}
+    <section aria-labelledby="items-h">
+      <div class="list-head">
+        <h2 id="items-h" class="list-count">
+          {total} item{total === 1 ? '' : 's'}
+          {children.length > 0 &&
+            (descendants ? ', including subcategories' : ' filed directly here')}
+        </h2>
+        <a class="surprise" href={`/shuffle${scopeQuery(context)}`} data-surprise>
+          Surprise me
+        </a>
+        <a class="surprise" href={`/slideshow${contextQuery(context)}`}>
+          Play slideshow
+        </a>
+        <ViewSwitch view={view} defaultView="feed" />
+      </div>
+      <FilterPanel
         context={context}
-        offset={offset}
-        total={total}
-        contextQuery={contextQuery(context)}
-        eagerFirst={itemsEager > 0}
+        categories={below}
+        tags={allTags}
+        fields={filterFields}
+        showCategories={below.length > 0}
+        keep={{
+          ...(view === 'feed' ? {} : { view }),
+          ...(descendants ? {} : { sub: '0' }),
+        }}
       />
-    )}
-    <Pager page={page} total={total} pageSize={size} feed={view === 'feed'} />
-  </section>
+      {children.length > 0 && (
+        <p class="muted small">
+          {descendants ? (
+            <a href={`${self}?sub=0${view === 'feed' ? '' : `&view=${view}`}`}>
+              Only items filed directly here
+            </a>
+          ) : (
+            <a href={`${self}${keep}`}>Include subcategories</a>
+          )}
+        </p>
+      )}
+      {shown === 0 && <p class="muted">No items filed directly here.</p>}
+      {grid && view === 'grid' && (
+        <CardGrid cards={grid.cards} context={context} eagerCount={itemsEager} />
+      )}
+      {grid && view === 'masonry' && (
+        <CardGrid cards={grid.cards} context={context} eagerCount={itemsEager} layout="masonry" />
+      )}
+      {grid && view === 'list' && <CardList cards={grid.cards} context={context} />}
+      {feed && feed.items.length > 0 && (
+        <FeedList
+          items={feed.items}
+          context={context}
+          offset={offset}
+          total={total}
+          contextQuery={contextQuery(context)}
+        />
+      )}
+      <Pager page={page} total={total} pageSize={size} feed={view === 'feed'} />
+    </section>
+  </div>
 </Base>
 
 <script>

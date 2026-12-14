@@ -949,6 +949,120 @@ main {
   color: var(--muted);
 }
 
+/*
+ * A category's subcategories (D-203): no photos, so the items start on the
+ * first screen. On phones, one row of chips that scrolls sideways, edge to
+ * edge (a cut-off chip at the edge shows there is more); the links are the
+ * row's focus stops, so the keyboard scrolls it too. On wide screens, a
+ * sticky list in a narrow left column beside the items. The column only
+ * appears from 68rem (1088 px, scrollbar included), where the feed beside
+ * it still gets its full 46rem (13rem + 1.5rem gap + 46rem + main's
+ * padding, at 17 px to the rem, is 1063 px, plus up to 25 px of scrollbar),
+ * so no photo is drawn smaller than without it.
+ */
+.subnav ul {
+  list-style: none;
+  display: flex;
+  gap: 0.5rem;
+  margin: 0.75rem -1rem 0;
+  padding: 0.25rem 1rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.subnav li {
+  flex: none;
+}
+
+.subnav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.3rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color 150ms var(--ease),
+    border-color 150ms var(--ease);
+}
+
+.subnav a:hover {
+  border-color: var(--line-strong);
+  background: var(--chip);
+}
+
+.subnav-count {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.subnav a[aria-current='page'] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.subnav a[aria-current='page'] .subnav-count {
+  color: inherit;
+}
+
+@media (min-width: 68rem) {
+  .cat-layout.has-subnav {
+    display: grid;
+    grid-template-columns: 13rem minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+  }
+
+  .subnav {
+    position: sticky;
+    top: 1rem;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+    margin-top: 1.5rem;
+  }
+
+  .subnav ul {
+    flex-direction: column;
+    gap: 0.125rem;
+    margin: 0;
+    padding: 0.25rem;
+    overflow-x: visible;
+  }
+
+  .subnav li {
+    flex: initial;
+  }
+
+  .subnav a {
+    display: flex;
+    justify-content: space-between;
+    min-height: 2.5rem;
+    padding: 0.4rem 0.75rem;
+    border-color: transparent;
+    border-radius: var(--radius-sm);
+    background: none;
+    white-space: normal;
+  }
+
+  /*
+   * Grid and masonry cards beside the column: three columns of at most 15rem
+   * (255 px), never wider than the 16rem their `sizes` says
+   * (lib/photo-sizes.ts), so a card's photo is never drawn wider than the
+   * file chosen for it (no softer photos).
+   */
+  .has-subnav .card-grid,
+  .has-subnav .card-masonry {
+    max-width: calc(3 * 15rem + 2 * 1.25rem);
+  }
+}
+
 .small {
   font-size: 0.9rem;
 }
