@@ -879,20 +879,19 @@ test.describe('browsing lists (owner feedback 2026-11-24)', () => {
     await expect(page.getByRole('link', { name: 'Feed' })).toHaveAttribute('aria-current', 'page');
     await page.getByRole('link', { name: 'Grid' }).click();
     await expect(page).toHaveURL(/\/category\/meteorites\?view=grid$/);
-    // The items' grid (the subcategory tiles above are a grid of their own).
+    // The items' grid.
     await expect(page.locator('section[aria-labelledby="items-h"] .card-grid .card')).toHaveCount(
       3,
     );
     await expect(page.locator('[data-feed]')).toHaveCount(0);
-    // Subcategories are photo tiles (discovery step 3), and keep the chosen view.
-    const tiles = page.locator('section[aria-labelledby="subcats-h"]');
-    await expect(tiles.getByRole('heading', { name: 'Subcategories' })).toBeVisible();
-    const tile = tiles.getByRole('link', { name: /Pallasites/ });
-    await expect(tile).toHaveAttribute('href', '/category/pallasites?view=grid');
-    await expect(tile).toContainText('1 item');
-    // The cover is the subcategory's public photo (decorative: the name is the label).
-    await expect(tile.locator('img')).toHaveAttribute('alt', '');
-    await expect(tile.locator('img')).toHaveAttribute('src', /\/media\//);
+    // Subcategories are a list of links beside the items (D-203), and keep the chosen view.
+    const subnav = page.getByRole('navigation', { name: 'Subcategories' });
+    const sub = subnav.getByRole('link', { name: /Pallasites/ });
+    await expect(sub).toHaveAttribute('href', '/category/pallasites?view=grid');
+    await expect(sub).toContainText('1');
+    const all = subnav.getByRole('link', { name: /All Meteorites/ });
+    await expect(all).toHaveAttribute('href', '/category/meteorites?view=grid');
+    await expect(all).toHaveAttribute('aria-current', 'page');
   });
 
   test('a list feed keeps its own address; the pill follows the item on screen', async ({
@@ -952,8 +951,9 @@ test.describe('reflow at 400 % zoom (WCAG 1.4.10; M7 step 8)', () => {
         const width = document.documentElement.clientWidth;
         const wide = [...document.querySelectorAll<HTMLElement>('body *')]
           .filter((el) => el.getBoundingClientRect().right > width + 1)
-          // Carousels scroll sideways by design, inside their own box.
-          .filter((el) => !el.closest('.slides'))
+          // Carousels and a category's row of subcategory chips (D-203)
+          // scroll sideways by design, inside their own box.
+          .filter((el) => !el.closest('.slides, .subnav ul'))
           .map((el) => `${el.tagName.toLowerCase()}.${el.className}`.slice(0, 60));
         return { scroll: document.documentElement.scrollWidth - width, wide: wide.slice(0, 5) };
       });

@@ -7,11 +7,7 @@
  * Needs the seeded data (public-site.spec.ts).
  */
 import type { Browser, Page } from '@playwright/test';
-import {
-  CAROUSEL_SIZES,
-  CARD_SIZES,
-  SMALL_TILE_SIZES,
-} from '../../apps/public/src/lib/photo-sizes.ts';
+import { CAROUSEL_SIZES, CARD_SIZES } from '../../apps/public/src/lib/photo-sizes.ts';
 import { expect, test } from './test.ts';
 import { PUBLIC } from './helpers.ts';
 
@@ -19,22 +15,26 @@ const prioritized = (page: Page, scope: string) =>
   page.locator(`${scope} img[loading="eager"][fetchpriority="high"]`);
 
 test.describe('first photo priority', () => {
-  test('a category with subcategories: the tiles first, the feed below waits', async ({ page }) => {
+  test('a category with subcategories: the feed photo is the first image (D-203)', async ({
+    page,
+  }) => {
     await page.goto(`${PUBLIC}/category/meteorites`);
-    const tiles = page.locator('section[aria-labelledby="subcats-h"] img');
-    await expect(tiles.first()).toHaveAttribute('loading', 'eager');
-    await expect(tiles.first()).toHaveAttribute('fetchpriority', 'high');
-    await expect(tiles.first()).toHaveAttribute('sizes', SMALL_TILE_SIZES);
-    await expect(prioritized(page, '[data-feed]')).toHaveCount(0);
-    await expect(page.locator('[data-feed] img').first()).toHaveAttribute('loading', 'lazy');
+    // The subcategory list has no photos, so the first item's photo comes first.
+    await expect(page.locator('nav.subnav')).toBeVisible();
+    await expect(page.locator('nav.subnav img')).toHaveCount(0);
+    await expect(prioritized(page, '[data-feed]')).toHaveCount(1);
+    const first = page.locator('main img').first();
+    await expect(first).toHaveAttribute('fetchpriority', 'high');
+    expect(await first.evaluate((img) => img.closest('[data-feed]') !== null)).toBe(true);
+    await expect(page.locator('img[fetchpriority="high"]')).toHaveCount(1);
   });
 
-  test('a category with subcategories, as a grid: no item card is prioritized', async ({
+  test('a category with subcategories, as a grid: the first item cards are prioritized', async ({
     page,
   }) => {
     await page.goto(`${PUBLIC}/category/meteorites?view=grid`);
-    await expect(prioritized(page, 'section[aria-labelledby="subcats-h"]').first()).toBeVisible();
-    await expect(prioritized(page, 'section[aria-labelledby="items-h"]')).toHaveCount(0);
+    await expect(prioritized(page, 'section[aria-labelledby="items-h"]').first()).toBeVisible();
+    await expect(page.locator('main img').first()).toHaveAttribute('fetchpriority', 'high');
   });
 
   test('a category without subcategories: the feed photo first', async ({ page }) => {
