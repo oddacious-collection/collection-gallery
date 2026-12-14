@@ -108,10 +108,21 @@ check((await robots.text()).includes('Disallow: /'), 'staging robots.txt disallo
 
 // Static files are served without running the Worker, from the generated
 // `_headers`: check the deployed staging policy is on them too (TST-04).
-const css = /href="(\/_astro\/[^"]+\.css)"/.exec(homeHtml)?.[1];
+// Cloudflare rolls a new version out over some seconds: just after a deploy, a
+// page from the new version can be followed by a stylesheet request answered
+// by the old one (404; seen in production 2026-12-14). Only a 404 is retried,
+// for up to a minute, with the stylesheet a fresh home page links each time;
+// the headers are checked on the last answer either way.
+let css = /href="(\/_astro\/[^"]+\.css)"/.exec(homeHtml)?.[1];
 check(css !== undefined, 'public / links a built stylesheet');
 if (css !== undefined) {
-  const asset = await get(`${publicUrl}${css}`, serviceToken);
+  let asset = await get(`${publicUrl}${css}`, serviceToken);
+  for (let tries = 1; asset.status === 404 && tries <= 6; tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 10_000));
+    const fresh = await (await get(`${publicUrl}/`, serviceToken)).text();
+    css = /href="(\/_astro\/[^"]+\.css)"/.exec(fresh)?.[1] ?? css;
+    asset = await get(`${publicUrl}${css}`, serviceToken);
+  }
   check(asset.status === 200, `public static asset → 200 (got ${asset.status})`);
   for (const [name, value] of Object.entries(
     securityHeaders({ host: 'public', environment: 'staging' }),
