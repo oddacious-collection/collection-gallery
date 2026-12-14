@@ -774,6 +774,29 @@ describe('the busy page (I-2)', () => {
     expect(await res.text()).toBe('busy page');
   });
 
+  it.each([
+    ['Astro error page (500.astro, status forced to 500)', '/item/x', 'busy'],
+    ['API route that throws (bare 500)', '/like?s=x', ''],
+    ['photo route that throws (bare 500)', '/media/a.webp', ''],
+    ['a 502 from anywhere', '/feed?offset=1', ''],
+  ])('an app server error is never sent: %s → the busy page, 503', async (_, path, rule) => {
+    const app = vi.fn(async (req: Request) => {
+      if (new URL(req.url).pathname === '/busy') {
+        return new Response('busy page', { status: 503, headers: { [RULE_HEADER]: 'busy' } });
+      }
+      return new Response('error page', {
+        status: path === '/feed?offset=1' ? 502 : 500,
+        headers: rule ? { [RULE_HEADER]: rule } : {},
+      });
+    });
+    const res = await call(app, path);
+    expect(res.status).toBe(503);
+    expect(await res.text()).toBe('busy page');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('retry-after')).toBeNull();
+    expect(res.headers.get(RULE_HEADER)).toBeNull();
+  });
+
   it('when the app has no busy page, the plain 503', async () => {
     const app = vi.fn(async () => {
       throw new Error('everything is down');

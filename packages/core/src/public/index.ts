@@ -466,6 +466,19 @@ export function createPublicPipeline<Env extends object>(
       headers.delete('retry-after');
       return { rule, response: new Response(base.body, { status, headers }) };
     };
+    /**
+     * The app's answer, but never a server error (I-2): Astro serves our
+     * 500.astro (the busy page) with status 500 whatever it sets, and an API
+     * route that throws (media, likes) answers a bare 500. Both become the
+     * busy page with 503 (seen in the Train 8 staging load test). 503 itself
+     * (the busy page, its own refusals) passes through.
+     */
+    const fromApp = async (appRequest: Request): Promise<Rendered> => {
+      const out = takeRule(await app(appRequest, env, ctx));
+      if (out.response.status < 500 || out.response.status === 503) return out;
+      await out.response.body?.cancel();
+      return busy(503, out.rule === 'busy' ? 'busy' : 'error');
+    };
     /** Rec. 5: may this visitor have one more uncached render? Fails open. */
     const renderAllowed = async (): Promise<boolean> => {
       const limiter = options.renderLimiter?.(env);
@@ -536,7 +549,7 @@ export function createPublicPipeline<Env extends object>(
         // The busy page is for the pipeline only (I-2): from outside, the
         // ordinary 404, so nobody can fill the error alert with it.
         result = (await renderAllowed())
-          ? takeRule(await app(new Request(`${url.origin}${NOT_FOUND_PATH}`), env, ctx))
+          ? await fromApp(new Request(`${url.origin}${NOT_FOUND_PATH}`))
           : await limited();
       } else if (needsKey && !edge) {
         // The counter hasn't been confirmed for 60 s (or ever): nothing that
@@ -552,22 +565,20 @@ export function createPublicPipeline<Env extends object>(
         if (hit) result = headOnly({ rule: '', response: hit });
         else if (!(await renderAllowed())) result = await limited();
         else if (edge) {
-          const out = await renderOnce(pageKey(edge, address.url), async () =>
-            takeRule(await app(appRequest, env, ctx)),
-          );
+          const out = await renderOnce(pageKey(edge, address.url), async () => fromApp(appRequest));
           if (out.store) storePage(edge, address.url, out.store);
           result = headOnly(out);
         } else {
-          result = headOnly(takeRule(await app(appRequest, env, ctx)));
+          result = headOnly(await fromApp(appRequest));
         }
       } else if (read && !media && !UNCOUNTED.some((p) => path === p || path.startsWith(`${p}/`))) {
         // Any other render (slideshow, unknown addresses and their 404s).
-        result = (await renderAllowed()) ? takeRule(await app(request, env, ctx)) : await limited();
+        result = (await renderAllowed()) ? await fromApp(request) : await limited();
       } else {
         // Search, Surprise me, contact, likes, beacons, media files: their
         // own limits, never counted here. The app's note of which rule
         // refused the request, if any (seclog.ts).
-        result = takeRule(await app(request, env, ctx));
+        result = await fromApp(request);
       }
       return deliver(result);
     } catch {
