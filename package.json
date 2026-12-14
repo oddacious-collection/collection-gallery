@@ -56,7 +56,7 @@
     "prettier-plugin-astro": "1.1.2",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",
-    "wrangler": "4.170.0"
+    "wrangler": "4.171.1"
   },
   "overrides": {
     "ws": "8.23.0",
