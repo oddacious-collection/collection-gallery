@@ -7,7 +7,9 @@
  *
  * Measured locally before the change (first photo's top, CSS px): home 604,
  * category 716 (375 × 812) / 686 (393 × 852), search 690. After: home 440,
- * category 503, search 539. The limits below leave room for other fonts.
+ * category 503, search 539. The limits leave room for other fonts: CI's
+ * Linux WebKit draws wider text, which wraps a row (home 525 at 375 px wide,
+ * header-to-photo up to 184), and still sit well inside the old values.
  * Needs the seeded data (public-site.spec.ts).
  */
 import AxeBuilder from '@axe-core/playwright';
@@ -42,9 +44,9 @@ async function expectTapTarget(l: Locator): Promise<void> {
 
 // The first photo's top must be at most this far down the page.
 const LIMITS = [
-  { path: '/', top: 500 },
-  { path: '/category/meteorites', top: 560 },
-  { path: '/search?q=meteorite', top: 600 },
+  { path: '/', top: 560 },
+  { path: '/category/meteorites', top: 620 },
+  { path: '/search?q=meteorite', top: 630 },
 ];
 
 for (const size of [
@@ -61,7 +63,7 @@ for (const size of [
         expect(photo.y).toBeLessThan(top);
         // From the header's first row to the photo (it was 228–328 px).
         const head = await box(page.locator('.list-head'));
-        expect(photo.y - head.y).toBeLessThan(170);
+        expect(photo.y - head.y).toBeLessThan(200);
         // Nothing needs sideways scrolling.
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
       });
@@ -110,7 +112,7 @@ for (const size of [
       // The open panel starts below the count's row; the button stays put.
       expect((await box(summary)).y).toBe(b.y);
       expect((await box(page.locator('.fp-body'))).y).toBeGreaterThan(count.y + count.height);
-      await expect(page.getByRole('button', { name: 'Show' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Show', exact: true })).toBeVisible();
     });
 
     test('the keyboard opens it and reaches the view switch', async ({ page, browserName }) => {
