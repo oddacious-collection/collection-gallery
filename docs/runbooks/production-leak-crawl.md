@@ -192,8 +192,19 @@ A failure means private data **may be visible to anyone right now**.
    - **Or roll the public Worker back** to the version before the deploy:
      `npx.cmd wrangler rollback --config apps/public/wrangler.jsonc --env production`
      (check `npx.cmd wrangler rollback --help` first; it asks which version).
-   - Pages are kept at the edge for at most 60 seconds (D-113 (6)), so the
-     leak stops showing within a minute of either.
+   - **How fast it stops showing (Train 8, D-195):**
+     - Closing behind Access: at once.
+     - A rollback or a fixing deploy: at once, because stored copies are
+       labelled with the Worker version that made them and a different
+       version never serves them.
+     - Fixing the data in the admin (hiding the item, editing the text):
+       within about 15 seconds, because every public change moves the
+       change counter.
+     - To force everything fresh without a deploy:
+       `npx.cmd wrangler d1 execute cg-production --remote --command "UPDATE public_version SET version = max(version + 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)) WHERE id = 1"`
+       (about 15 seconds).
+     - A visitor's own browser may still show a photo it already loaded,
+       for up to a day (D-119 (7)).
 4. **Then fix it** with a test that would have caught it (a sentinel in
    `tests/leak/sentinels.sql` for the column that leaked), and record what
    happened in PROGRESS.
