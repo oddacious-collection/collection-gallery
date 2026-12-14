@@ -248,10 +248,21 @@ if (!accessOnly) {
     );
 
     // Static files carry the same headers from the generated `_headers`.
-    const css = /href="(\/_astro\/[^"]+\.css)"/.exec(homeHtml)?.[1];
+    // Cloudflare rolls a new version out over some seconds: just after a
+    // deploy, a page from the new version can be followed by a stylesheet
+    // request answered by the old one (404). Only a 404 is retried, for up to
+    // a minute, with the stylesheet a fresh home page links each time; the
+    // headers are checked on the last answer either way.
+    let css = /href="(\/_astro\/[^"]+\.css)"/.exec(homeHtml)?.[1];
     check(css !== undefined, 'apex / links a built stylesheet');
     if (css !== undefined) {
-      const asset = await get(`${publicOrigin}${css}`, auth);
+      let asset = await get(`${publicOrigin}${css}`, auth);
+      for (let tries = 1; asset.status === 404 && tries <= 6; tries++) {
+        await new Promise((resolve) => setTimeout(resolve, 10_000));
+        const fresh = await (await get(`${publicOrigin}/`, auth)).text();
+        css = /href="(\/_astro\/[^"]+\.css)"/.exec(fresh)?.[1] ?? css;
+        asset = await get(`${publicOrigin}${css}`, auth);
+      }
       check(asset.status === 200, `apex static asset → 200 (got ${asset.status})`);
       for (const [name, value] of Object.entries(
         securityHeaders({ host: 'public', environment: 'production' }),
