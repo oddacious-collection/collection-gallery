@@ -16,6 +16,8 @@ import { drizzle } from 'drizzle-orm/d1';
 import { media, mediaVariants } from '../db/schema.ts';
 import { ULID_PATTERN } from '../ids.ts';
 import { slices } from './db-util.ts';
+import { DomainError } from './domain-error.ts';
+import { getItem } from './items.ts';
 
 /** Items per Browse page. */
 export const BROWSE_PAGE = 60;
@@ -299,6 +301,7 @@ export async function categoryNamesForItems(
 const RETURN_PAGES: ReadonlyArray<{ path: string; under: boolean; label: string }> = [
   { path: '/browse', under: true, label: 'Back to browse' },
   { path: '/review/scroll', under: false, label: 'Back to the review scroll' },
+  { path: '/review', under: false, label: 'Back to the review queue' },
   { path: '/items', under: false, label: 'Back to the item list' },
 ];
 const BASE = 'https://admin.invalid';
@@ -308,7 +311,7 @@ const SAFE_HASH = /^#[A-Za-z0-9_-]{1,80}$/;
  * The editor's "Back to …" link, from the `back` value in its address.
  *
  * Only a path on this admin site, on one of the pages that send people to
- * the editor (Browse, the review scroll, the item list), is accepted, so a
+ * the editor (Browse, the review scroll and queue, the item list), is accepted, so a
  * crafted link can't send the owner to another site or anywhere unexpected.
  * Anything else: null (no link is shown).
  */
@@ -338,4 +341,58 @@ export function safeReturnPath(
   if (!page) return null;
   const hash = SAFE_HASH.test(url.hash) ? url.hash : '';
   return { href: `${url.pathname}${url.search}${hash}`, label: page.label };
+}
+
+/** The editor's way back when its address names none (or a refused one). */
+export const DEFAULT_RETURN = '/items';
+
+/**
+ * Where the editor goes after Publish, Make private or Back to draft
+ * (Train 12): the page the owner came from (safeReturnPath, else the item
+ * list), with `changed=<item>` so that page confirms what happened
+ * (changedNote). The query is rebuilt with URLSearchParams, so the result
+ * holds no `{id}`-style placeholder the editor's script would fill in.
+ */
+export function returnAfterChange(back: string | null | undefined, itemId: string): string {
+  const url = new URL(safeReturnPath(back)?.href ?? DEFAULT_RETURN, BASE);
+  url.searchParams.set('changed', itemId);
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+/** The confirmation a list shows after the editor changed an item's status. */
+export interface ChangedNote {
+  title: string;
+  status: 'draft' | 'public' | 'private';
+  /** The public page, for a public item only. */
+  url: string | null;
+}
+
+/**
+ * The confirmation for `?changed=<id>` on a page the editor returns to: the
+ * item's status as it is now (so a stale or hand-made address can't claim
+ * something that isn't true). Null for anything that isn't an item's ID, an
+ * unknown item, the trash or the wishlist.
+ */
+export async function changedNote(
+  d1: D1Database,
+  raw: string | null | undefined,
+  publicOrigin: string,
+): Promise<ChangedNote | null> {
+  if (!raw || !ULID_PATTERN.test(raw)) return null;
+  let item;
+  try {
+    item = await getItem(d1, raw);
+  } catch (err) {
+    if (err instanceof DomainError) return null;
+    throw err;
+  }
+  if (item.deletedAt !== null || item.kind !== 'owned') return null;
+  return {
+    title: item.title,
+    status: item.status,
+    url:
+      item.status === 'public'
+        ? new URL(`/item/${encodeURIComponent(item.slug)}`, publicOrigin).href
+        : null,
+  };
 }

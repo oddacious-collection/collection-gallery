@@ -6,12 +6,16 @@ import {
   getItem,
   listCategoryTree,
   listRevisions,
+  safeReturnPath,
 } from '@cg/core/admin';
 import type { RevisionSnapshot } from '@cg/core/admin';
 import Admin from '../../../layouts/Admin.astro';
 import { shortDateTime, usd } from '../../../lib/format.ts';
 
 const id = String(Astro.params['id']);
+// The editor's way back (Train 12), kept for the links back to the editor.
+const back = safeReturnPath(Astro.url.searchParams.get('back'));
+const editor = `/items/${id}${back ? `?back=${encodeURIComponent(back.href)}` : ''}`;
 let item;
 try {
   item = await getItem(env.DB, id);
@@ -122,7 +126,7 @@ const rows = ordered
 
 <Admin title={`History · ${item.title} · Admin`}>
   <p>
-    <a href={`/items/${id}`}>← {item.title}</a>
+    <a href={editor}>← {item.title}</a>
   </p>
   <h1>Revision history</h1>
   <p class="hint">
@@ -146,7 +150,7 @@ const rows = ordered
           <button
             class="small"
             data-api={`/api/revisions/${r.id}/restore`}
-            data-then={`redirect:/items/${id}`}
+            data-then={`redirect:${editor}`}
             data-confirm="Restore this version's content? The current version stays in the history."
           >
             Restore

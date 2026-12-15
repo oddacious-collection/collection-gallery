@@ -1,0 +1,26 @@
+---
+/**
+ * After Publish, Make private or Back to draft in the editor, the editor
+ * returns to the page the owner came from with `?changed=<id>` (Train 12,
+ * returnAfterChange). This confirms what happened, from the item's status as
+ * it is now (changedNote), with a link to the public page when it is public.
+ */
+import { env } from 'cloudflare:workers';
+import { changedNote } from '@cg/core/admin';
+
+const note = await changedNote(env.DB, Astro.url.searchParams.get('changed'), env.PUBLIC_ORIGIN);
+---
+
+{note && (
+  <p class="message ok-banner" role="status" data-changed-banner>
+    {note.status === 'public' ? (
+      <>
+        Published “{note.title}”. <a href={note.url}>View it on the public site</a>.
+      </>
+    ) : note.status === 'private' ? (
+      <>“{note.title}” is private: only you can see it.</>
+    ) : (
+      <>“{note.title}” is a draft: only you can see it.</>
+    )}
+  </p>
+)}

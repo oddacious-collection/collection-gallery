@@ -1,6 +1,7 @@
 ---
 import { env } from 'cloudflare:workers';
 import {
+  DEFAULT_RETURN,
   DomainError,
   displayFieldValue,
   getItem,
@@ -13,6 +14,8 @@ import {
   listRecords,
   listTags,
   publishBlockers,
+  returnAfterChange,
+  safeReturnPath,
   sortTagNames,
   suggestedTagsForItem,
   watermarkFor,
@@ -93,6 +96,16 @@ const REASON: Record<string, string> = {
 const publishWhy = blockers.length
   ? `Can't publish yet: ${blockers.map((b) => REASON[b] ?? b).join(' ')}`
   : undefined;
+// The page the owner came from (Train 12): the list with its filters and page,
+// Drafts, Browse or the review scroll or queue. Only those admin pages are
+// accepted (safeReturnPath); anything else falls back to the item list.
+const backParam = Astro.url.searchParams.get('back');
+const back = safeReturnPath(backParam);
+const backHref = back?.href ?? DEFAULT_RETURN;
+// Publish, Make private and Back to draft go back there, with a confirmation.
+const afterChange = `redirect:${returnAfterChange(backParam, id)}`;
+// Pages reached from here keep the way back.
+const keepBack = back ? `?back=${encodeURIComponent(back.href)}` : '';
 const nothingToSave = isPublic
   ? 'Nothing to save: every section is already saved. To hide this item from the public site, use Make private at the top of the page.'
   : 'Nothing to save: every section is already saved.';
@@ -100,7 +113,9 @@ const nothingToSave = isPublic
 
 <Admin title={`${item.title} · Admin`}>
   <p>
-    <a href="/items">← Items</a>
+    <a href={backHref} data-back-link>
+      ← {back ? back.label : 'Items'}
+    </a>
   </p>
   <h1>{item.title}</h1>
   <ItemFixPanel itemId={id} />
@@ -141,7 +156,7 @@ const nothingToSave = isPublic
           data-api={`/api/items/${id}/acquired`}
           data-method="POST"
           data-confirm="Got it? This makes a new draft with this entry's text, categories, tags and fields (no photos: add your own), and moves this wishlist entry to the trash."
-          data-then="redirect:/items/{id}"
+          data-then={`redirect:/items/{id}${keepBack}`}
         >
           I got it
         </button>
@@ -154,6 +169,7 @@ const nothingToSave = isPublic
             class="primary"
             data-api={`/api/items/${id}/status`}
             data-body='{"status":"private"}'
+            data-then={afterChange}
           >
             Make private
           </button>
@@ -165,13 +181,17 @@ const nothingToSave = isPublic
             aria-disabled={publishWhy ? 'true' : undefined}
             data-why={publishWhy}
             data-publish
-            data-then="redirect:/items?published={id}"
+            data-then={afterChange}
           >
             Publish
           </button>
         )}
         {item.status !== 'draft' && (
-          <button data-api={`/api/items/${id}/status`} data-body='{"status":"draft"}'>
+          <button
+            data-api={`/api/items/${id}/status`}
+            data-body='{"status":"draft"}'
+            data-then={afterChange}
+          >
             Back to draft
           </button>
         )}
@@ -961,7 +981,7 @@ two lines.</pre>
   <section class="card">
     <h2>History and trash</h2>
     <p>
-      <a href={`/items/${id}/revisions`}>Revision history</a> · Created{' '}
+      <a href={`/items/${id}/revisions${keepBack}`}>Revision history</a> · Created{' '}
       {shortDateTime(item.createdAt)}
     </p>
     <div class="actions">
@@ -1001,7 +1021,7 @@ two lines.</pre>
       <button type="button" data-save-all aria-disabled="true" data-why={nothingToSave}>
         Save
       </button>
-      <button type="button" class="primary" data-save-close data-href="/items">
+      <button type="button" class="primary" data-save-close data-href={backHref}>
         Save and close
       </button>
     </div>
