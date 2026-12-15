@@ -22,6 +22,7 @@ import {
   type AdminListQuery,
 } from '@cg/core/admin';
 import Admin from '../../layouts/Admin.astro';
+import ChangedBanner from '../../components/ChangedBanner.astro';
 import FixMark from '../../components/FixMark.astro';
 import { STATUS_LABEL } from '../../lib/format.ts';
 import { editHref, itemAnchor, itemCount } from '../../lib/browse.ts';
@@ -63,6 +64,7 @@ const srcOf = (sizes: Array<{ key: string; width: number; height: number }>) =>
 
 <Admin title="Review scroll · Admin">
   <h1>Review scroll</h1>
+  <ChangedBanner />
   <p class="hint">
     Scroll through big photos and mark anything to fix later; find the marks with the item list's
     "Needs fixing" filter. <a href="/help/browsing">How this works</a>.

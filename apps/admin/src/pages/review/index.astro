@@ -23,6 +23,8 @@ import {
 import CategoryChecks from '../../components/CategoryChecks.astro';
 import SuggestTags from '../../components/SuggestTags.astro';
 import Admin from '../../layouts/Admin.astro';
+import ChangedBanner from '../../components/ChangedBanner.astro';
+import { editHref } from '../../lib/browse.ts';
 
 const requested = Astro.url.searchParams.get('filter') ?? 'all';
 const filter: QueueFilter = (QUEUE_FILTERS as readonly string[]).includes(requested)
@@ -64,10 +66,15 @@ const fit = (p: { width: number; height: number }, box: number) =>
     ? { width: box, height: Math.max(1, Math.round((box * p.height) / p.width)) }
     : { width: Math.max(1, Math.round((box * p.width) / p.height)), height: box };
 const qs = (f: QueueFilter) => (f === 'all' ? '/review' : `/review?filter=${f}`);
+// The full editor comes back here, at the same place in the queue (Train 12).
+const hereUrl = new URL(qs(filter), 'https://admin.invalid');
+if (after) hereUrl.searchParams.set('after', after);
+const here = `${hereUrl.pathname}${hereUrl.search}`;
 ---
 
 <Admin title="Review imported drafts · Admin">
   <h1>Review imported drafts</h1>
+  <ChangedBanner />
   <nav class="filters" aria-label="Which drafts">
     {QUEUE_FILTERS.map((f) => (
       <a href={qs(f)} aria-current={f === filter ? 'page' : undefined}>
@@ -129,7 +136,7 @@ const qs = (f: QueueFilter) => (f === 'all' ? '/review' : `/review?filter=${f}`)
               <ul>
                 {siblings.map((s) => (
                   <li>
-                    <a href={`/items/${s.id}`}>{s.title}</a>{' '}
+                    <a href={editHref(s.id, here)}>{s.title}</a>{' '}
                     <span class="hint">
                       {s.trashed ? '(in the trash)' : s.status === 'public' ? '(published)' : ''}
                     </span>
@@ -152,7 +159,7 @@ const qs = (f: QueueFilter) => (f === 'all' ? '/review' : `/review?filter=${f}`)
         </div>
         <p class="hint">
           Originally posted {(item.originalPostedAt ?? item.postedAt)?.slice(0, 10)}.{' '}
-          <a href={`/items/${item.id}`}>Open in the full editor</a> (photos, alt text, details).
+          <a href={editHref(item.id, here)}>Open in the full editor</a> (photos, alt text, details).
         </p>
 
         <label for="review-title">Title</label>

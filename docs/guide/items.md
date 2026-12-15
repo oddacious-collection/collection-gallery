@@ -20,6 +20,8 @@ To publish, an item needs at least one **photo** and at least one **category**. 
 
 Making an item private (or moving it to the trash) removes it from the public site at once: its page, lists, search, link previews and its photos.
 
+**Publish**, **Make private**, **Back to draft** and **Save and close** take you back to the list you opened the item from: Drafts if you came from Drafts, or the item list with the same search, filters, sort and page; also Browse, the review scroll or the review queue. A note at the top confirms what changed (with a link to the public page after publishing). The link at the top of the editor goes back there too.
+
 ## Details
 
 - **Title** and **description**: the description can use simple formatting, such as **bold**, _italic_, lists and links.

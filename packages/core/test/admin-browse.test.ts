@@ -2,17 +2,20 @@
  * Admin browsing (Train 1): "Needs fixing" marks, the item list's new filters
  * (Needs fixing, Missing → Tags, filed directly here, newest first), the
  * review scroll's defaults, Browse's counts over the category tree, the
- * dashboard count, and the editor's way back.
+ * dashboard count, and the editor's way back (Train 1; Publish and the other
+ * status buttons returning there, Train 12).
  */
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import {
   browseStatusCounts,
   browseTiles,
+  changedNote,
   categoryNamesForItems,
   categoryTrail,
   coverImages,
   parseBrowseTarget,
+  returnAfterChange,
   safeReturnPath,
   uncategorizedTile,
 } from '../src/admin/browse.ts';
@@ -419,6 +422,10 @@ describe('the editor’s way back', () => {
       label: 'Back to browse',
     });
     expect(safeReturnPath('/review/scroll?page=3#item-X')?.label).toBe('Back to the review scroll');
+    expect(safeReturnPath('/review?filter=flagged&after=01ABC')).toEqual({
+      href: '/review?filter=flagged&after=01ABC',
+      label: 'Back to the review queue',
+    });
     expect(safeReturnPath('/items?fix=1')).toEqual({
       href: '/items?fix=1',
       label: 'Back to the item list',
@@ -437,7 +444,8 @@ describe('the editor’s way back', () => {
       'javascript:alert(1)',
       'browse',
       '/browsers',
-      '/review',
+      '/reviews',
+      '/review/hashtags',
       '/review/scroll/extra',
       '/items/01HZZZZZZZZZZZZZZZZZZZZZZZ',
       '/api/items',
@@ -451,5 +459,100 @@ describe('the editor’s way back', () => {
     }
     // A fragment that isn't a plain anchor is dropped, the rest kept.
     expect(safeReturnPath('/browse#"><script>')?.href).toBe('/browse');
+  });
+});
+
+describe('where the editor goes after Publish, Make private or Back to draft (Train 12)', () => {
+  const ITEM = '01HZZZZZZZZZZZZZZZZZZZZ1TE';
+
+  it('back to the Drafts view the owner came from, with the confirmation', () => {
+    const drafts = adminListHref(list('view=draft'));
+    expect(drafts).toBe('/items?view=draft');
+    expect(returnAfterChange(drafts, ITEM)).toBe(`/items?view=draft&changed=${ITEM}`);
+  });
+
+  it('back to the same filtered, searched, sorted page of the list', () => {
+    const cat = '01HZZZZZZZZZZZZZZZZZZZZCAT';
+    const from = adminListHref(list(`view=draft&q=iron&cat=${cat}&missing=tags&sort=title&page=3`));
+    const back = new URL(returnAfterChange(from, ITEM), 'https://admin.invalid');
+    expect(back.pathname).toBe('/items');
+    // The same list: re-reading the address gives the same filters and page.
+    expect(parseAdminListQuery(back.searchParams)).toEqual(list(new URL(from, back).search));
+    expect(back.searchParams.get('changed')).toBe(ITEM);
+    expect(back.searchParams.get('page')).toBe('3');
+  });
+
+  it('keeps Browse’s and the scroll’s place (the anchor stays last)', () => {
+    expect(returnAfterChange('/review/scroll?page=2#item-01ABC', ITEM)).toBe(
+      `/review/scroll?page=2&changed=${ITEM}#item-01ABC`,
+    );
+    expect(returnAfterChange('/review', ITEM)).toBe(`/review?changed=${ITEM}`);
+  });
+
+  it('falls back to the item list for a missing or tampered address', () => {
+    for (const bad of [
+      null,
+      undefined,
+      '',
+      'https://evil.example/items',
+      '//evil.example/items',
+      '/\\evil.example/items',
+      'javascript:alert(1)',
+      '/api/items/01HZZZZZZZZZZZZZZZZZZZZ1TE/status',
+      '/items/../api/items',
+      '/items\n//evil.example',
+      '/itemsx',
+    ]) {
+      expect(returnAfterChange(bad, ITEM), String(bad)).toBe(`/items?changed=${ITEM}`);
+    }
+  });
+
+  it('leaves no {id} placeholder for the editor’s script to fill in', () => {
+    const out = returnAfterChange('/items?q={slug}{id}', ITEM);
+    expect(out).not.toMatch(/[{}]/);
+    expect(new URL(out, 'https://admin.invalid').searchParams.get('q')).toBe('{slug}{id}');
+  });
+});
+
+describe('the confirmation after a status change (Train 12)', () => {
+  const ORIGIN = 'https://gallery.example';
+
+  it('says what the item is now: published (with its public page), private or a draft', async () => {
+    const cat = (await createCategory(env.DB, { name: uniq('Changed') }, ACTOR)).id;
+    const item = await createItem(env.DB, { title: uniq('Pallasite') }, ACTOR);
+    await setItemCategories(env.DB, item.id, [cat], ACTOR);
+    await photo(item.id);
+
+    expect(await changedNote(env.DB, item.id, ORIGIN)).toEqual({
+      title: item.title,
+      status: 'draft',
+      url: null,
+    });
+    const published = await setItemStatus(env.DB, item.id, 'public', ACTOR);
+    expect(await changedNote(env.DB, item.id, ORIGIN)).toEqual({
+      title: item.title,
+      status: 'public',
+      url: `${ORIGIN}/item/${published.slug}`,
+    });
+    await setItemStatus(env.DB, item.id, 'private', ACTOR);
+    expect((await changedNote(env.DB, item.id, ORIGIN))?.status).toBe('private');
+    expect((await changedNote(env.DB, item.id, ORIGIN))?.url).toBeNull();
+  });
+
+  it('shows nothing for the trash, the wishlist, unknown items or junk', async () => {
+    const trashed = await createItem(env.DB, { title: uniq('Binned') }, ACTOR);
+    await trashItem(env.DB, trashed.id, ACTOR);
+    const wish = await createItem(env.DB, { title: uniq('Wanted'), kind: 'wishlist' }, ACTOR);
+    for (const raw of [
+      trashed.id,
+      wish.id,
+      '01HZZZZZZZZZZZZZZZZZZZZZZZ',
+      null,
+      '',
+      "x' OR 1=1 --",
+      '<script>',
+    ]) {
+      expect(await changedNote(env.DB, raw, ORIGIN), String(raw)).toBeNull();
+    }
   });
 });

@@ -21,6 +21,7 @@ import {
   searchAdminItems,
 } from '@cg/core/admin';
 import Admin from '../../layouts/Admin.astro';
+import ChangedBanner from '../../components/ChangedBanner.astro';
 import { STATUS_LABEL } from '../../lib/format.ts';
 import { editHref, itemAnchor, itemCount } from '../../lib/browse.ts';
 import '../../styles/browse.css';
@@ -110,6 +111,7 @@ scrollParams.set('view', state.view);
     </ol>
   </nav>
   <h1>{name}</h1>
+  <ChangedBanner />
   <p class="hint">
     {uncategorized
       ? 'Items in no category yet, every status.'

@@ -4,12 +4,10 @@ import {
   ADMIN_LIST_PAGE,
   ADMIN_LIST_VIEWS,
   BULK_MAX,
-  DomainError,
   adminListHref,
   countReviewQueue,
   coverThumbKeys,
   fixMarksFor,
-  getItem,
   hasAdminFilters,
   listCategoryTree,
   listFields,
@@ -20,6 +18,8 @@ import {
   searchAdminItems,
 } from '@cg/core/admin';
 import Admin from '../../layouts/Admin.astro';
+import ChangedBanner from '../../components/ChangedBanner.astro';
+import { editHref } from '../../lib/browse.ts';
 import '../../styles/browse.css';
 import { LICENSE_LABEL, STATUS_LABEL, shortDateTime, usd } from '../../lib/format.ts';
 
@@ -58,22 +58,8 @@ const [thumbs, marks, rowTags] = await Promise.all([
     rows.map((r) => r.id),
   ),
 ]);
-// After "Publish" in the editor (?published=<id>): confirm, with a link to the public page.
-const publishedId = Astro.url.searchParams.get('published');
-let published: { title: string; url: string } | null = null;
-if (publishedId) {
-  try {
-    const it = await getItem(env.DB, publishedId);
-    if (it.status === 'public' && it.kind === 'owned' && it.deletedAt === null) {
-      published = {
-        title: it.title,
-        url: new URL(`/item/${encodeURIComponent(it.slug)}`, env.PUBLIC_ORIGIN).href,
-      };
-    }
-  } catch (err) {
-    if (!(err instanceof DomainError)) throw err;
-  }
-}
+// Each item's editor link carries the way back here, filters and page included (Train 12).
+const here = adminListHref(query);
 const labels: Record<View, string> = {
   all: 'All',
   draft: 'Drafts',
@@ -86,11 +72,7 @@ const labels: Record<View, string> = {
 
 <Admin title={`${labels[view]} · Admin`}>
   <h1>{view === 'trash' ? 'Trash' : 'Items'}</h1>
-  {published && (
-    <p class="message ok-banner" role="status">
-      Published “{published.title}”. <a href={published.url}>View it on the public site</a>.
-    </p>
-  )}
+  <ChangedBanner />
   <nav class="filters" aria-label="Show">
     {ADMIN_LIST_VIEWS.map((v) => (
       <a
@@ -461,7 +443,7 @@ const labels: Record<View, string> = {
               <span class="thumb" aria-hidden="true"></span>
             )}
             <span class="title">
-              <a href={`/items/${item.id}`}>{item.title}</a>
+              <a href={editHref(item.id, here)}>{item.title}</a>
             </span>
             {item.kind === 'wishlist' ? (
               <span class="badge wishlist">Wishlist</span>
