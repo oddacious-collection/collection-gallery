@@ -23,9 +23,7 @@ import { ACTOR, insertCategory, insertMedia } from './db-helpers.ts';
 let n = 0;
 const uniq = () => `${Date.now().toString(36)}${(n++).toString(36)}`;
 
-async function imported(
-  over: Partial<ImportedItemInput> & { postedAt?: string } = {},
-): Promise<string> {
+async function imported(over: Partial<ImportedItemInput> = {}): Promise<string> {
   const ts = 1_600_000_000 + n++;
   const { itemId } = await startImportedItem(
     env.DB,
@@ -33,7 +31,7 @@ async function imported(
       importKey: `ig:${ts}:${'d'.repeat(64)}`,
       title: `Imported ${uniq()}`,
       description: 'From Instagram.',
-      postedAt: over.postedAt ?? new Date(ts * 1000).toISOString(),
+      originalPostedAt: over.originalPostedAt ?? new Date(ts * 1000).toISOString(),
       sourceCaption: 'Caption',
       suggestedTags: over.suggestedTags ?? [],
       review: over.review ?? { action: 'import', titleConfidence: 'high', mentionsRemoved: 0 },
@@ -51,13 +49,13 @@ const clearQueue = () =>
 describe('review queue', () => {
   it('shows unreviewed imported drafts newest first, with flagged and repeats views', async () => {
     await clearQueue();
-    const old = await imported({ postedAt: '2016-01-01T00:00:00.000Z' });
+    const old = await imported({ originalPostedAt: '2016-01-01T00:00:00.000Z' });
     const flagged = await imported({
-      postedAt: '2018-01-01T00:00:00.000Z',
+      originalPostedAt: '2018-01-01T00:00:00.000Z',
       review: { action: 'maybe-skip', titleConfidence: 'high', mentionsRemoved: 0, note: 'Hmm' },
     });
     const repeat = await imported({
-      postedAt: '2017-01-01T00:00:00.000Z',
+      originalPostedAt: '2017-01-01T00:00:00.000Z',
       review: {
         action: 'import',
         titleConfidence: 'high',
@@ -66,7 +64,7 @@ describe('review queue', () => {
       },
     });
     const twin = await imported({
-      postedAt: '2015-01-01T00:00:00.000Z',
+      originalPostedAt: '2015-01-01T00:00:00.000Z',
       review: {
         action: 'import',
         titleConfidence: 'high',
@@ -85,6 +83,24 @@ describe('review queue', () => {
     expect((await reviewQueue(env.DB, 'repeats')).nextId).toBe(repeat);
     expect((await repeatSiblings(env.DB, repeat, 'grp')).map((s) => s.id)).toEqual([twin]);
     expect((await reviewFlags(env.DB, flagged))?.note).toBe('Hmm');
+  });
+
+  it('orders by the Instagram date, also for drafts imported before D-206', async () => {
+    await clearQueue();
+    const newer = await imported({ originalPostedAt: '2019-01-01T00:00:00.000Z' });
+    const older = await imported({ originalPostedAt: '2014-01-01T00:00:00.000Z' });
+    // An unmigrated-looking draft: its date still in posted_at, none in original_posted_at.
+    const legacy = await imported({ originalPostedAt: '2016-01-01T00:00:00.000Z' });
+    await env.DB.prepare(
+      'UPDATE items SET posted_at = original_posted_at, original_posted_at = NULL WHERE id = ?',
+    )
+      .bind(legacy)
+      .run();
+    expect((await getItem(env.DB, newer)).postedAt).toBeNull();
+    expect((await reviewQueue(env.DB, 'all')).nextId).toBe(newer);
+    expect((await reviewQueue(env.DB, 'all', newer)).nextId).toBe(legacy);
+    expect((await reviewQueue(env.DB, 'all', legacy)).nextId).toBe(older);
+    expect((await reviewQueue(env.DB, 'all', older)).nextId).toBeNull();
   });
 
   it('saves and publishes; a blocked publish keeps it in the queue with the reasons', async () => {
@@ -125,8 +141,11 @@ describe('review queue', () => {
     const item = await getItem(env.DB, id);
     expect(item).toMatchObject({ status: 'public', categoryIds: [cat] });
     expect(item.tagNames.sort()).toEqual(['Iron', 'Namibia']);
-    // Publishing keeps the Instagram date as the posted date.
-    expect(item.postedAt?.startsWith('20')).toBe(true);
+    // D-206: publishing stamps the public date now; the Instagram date stays
+    // as "Originally posted".
+    expect(item.postedAt).not.toBeNull();
+    expect(Date.parse(item.postedAt ?? '')).toBeGreaterThan(Date.now() - 60_000);
+    expect(item.originalPostedAt).toMatch(/^2020-/);
     expect((await reviewQueue(env.DB)).nextId).toBeNull();
   });
 

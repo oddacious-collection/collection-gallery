@@ -186,6 +186,7 @@ export async function exportSheet(d1: D1Database): Promise<SheetRecord[]> {
     kind: r.kind,
     status: r.status,
     posted_at: r.postedAt ?? '',
+    original_posted_at: r.originalPostedAt ?? '',
     license: r.licenseOverride ?? '',
     watermark: r.watermarkOverride,
     purchase_price_usd: cents(r.purchasePriceCents),
@@ -401,6 +402,12 @@ function planCells(
     if (v === 'bad') errors.push('posted_at is not a date');
     else if (change('posted_at', isoOrEmpty(current?.postedAt ?? null), v ?? ''))
       wanted.patch.postedAt = v;
+  }
+  if (has('original_posted_at')) {
+    const v = parseDateTime(text('original_posted_at'));
+    if (v === 'bad') errors.push('original_posted_at is not a date');
+    else if (change('original_posted_at', isoOrEmpty(current?.originalPostedAt ?? null), v ?? ''))
+      wanted.patch.originalPostedAt = v;
   }
   if (has('license')) {
     const v = text('license').trim().toLowerCase();

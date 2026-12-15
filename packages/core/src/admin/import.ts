@@ -48,7 +48,11 @@ export const ImportedItem = z.strictObject({
   importKey: z.string().regex(IMPORT_KEY_PATTERN),
   title: singleLine(TITLE_MAX),
   description: z.string().max(DESCRIPTION_MAX),
-  postedAt: z.iso.datetime({ offset: false }),
+  /**
+   * The Instagram post's date (D-206): kept admin-only as "Originally
+   * posted". The public date, posted_at, stays empty until first publish.
+   */
+  originalPostedAt: z.iso.datetime({ offset: false }),
   sourceCaption: z.string().max(10_000),
   suggestedTags: z.array(z.string().trim().min(1).max(TAG_NAME_MAX)).max(200),
   review: ImportReview,
@@ -98,7 +102,7 @@ export async function startImportedItem(
       {
         title: data.title,
         description: data.description,
-        postedAt: data.postedAt,
+        originalPostedAt: data.originalPostedAt,
         sourceCaption: data.sourceCaption,
         suggestedTags: data.suggestedTags,
       },

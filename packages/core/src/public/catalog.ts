@@ -84,6 +84,12 @@ export interface PublicItemDetail {
   title: string;
   description: string;
   postedAt: string | null;
+  /**
+   * RGT-03, D-206: the year for "Photo © {year}": the year the item was first
+   * posted anywhere (an imported item's original post), else the year it was
+   * first published here; null if neither is known. A year only, never a date.
+   */
+  creditYear: string | null;
   media: PublicImage[];
   /** Each category the item is filed in, with its path from the top level. */
   categories: Array<{ trail: Array<{ slug: string; name: string }> }>;
@@ -197,10 +203,18 @@ function noIds(ids: ItemIds): boolean {
   return Array.isArray(ids) && ids.length === 0;
 }
 
-/** The columns of `ItemRowLite`, from `items`. */
+/** The © year (D-206): four characters of a date, never more. */
+const CREDIT_YEAR_SQL = 'substr(coalesce(items.original_posted_at, items.posted_at), 1, 4)';
+
+/**
+ * The columns of `ItemRowLite`, from `items`. `creditYear` (D-206) is the only
+ * public use of the admin-only first-posted-elsewhere date, and only its year:
+ * the full date never leaves the database (a guard test pins this expression).
+ */
 const ITEM_ROW_COLUMNS = sql.raw(`items.id AS id, items.slug AS slug, items.title AS title,
            items.description AS description, items.posted_at AS postedAt,
-           items.license_override AS licenseOverride`);
+           items.license_override AS licenseOverride,
+           ${CREDIT_YEAR_SQL} AS creditYear`);
 
 /**
  * The FTS5 query for visitor input: words only, each matched as a prefix,
@@ -561,6 +575,7 @@ interface ItemRowLite {
   description: string;
   postedAt: string | null;
   licenseOverride: string | null;
+  creditYear: string | null;
 }
 
 async function itemRows(db: Db, ids: string[]): Promise<ItemRowLite[]> {
@@ -1047,6 +1062,7 @@ function assembleDetails(rows: ItemRowLite[], parts: DetailParts): PublicItemDet
     title: r.title,
     description: r.description,
     postedAt: r.postedAt,
+    creditYear: r.creditYear,
     media: media.get(r.id) ?? [],
     categories: cats
       .filter((c) => c.itemId === r.id)

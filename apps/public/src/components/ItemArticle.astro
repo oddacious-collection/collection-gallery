@@ -26,8 +26,9 @@ interface Props {
 }
 const { item, context, headingLevel, eager = false } = Astro.props;
 const { owner, contactOpen } = await siteInfo(Astro.locals);
-// RGT-03: "Photo © {year} {owner}", the year the item was first posted.
-const creditYear = (item.postedAt ?? new Date().toISOString()).slice(0, 4);
+// RGT-03: "Photo © {year} {owner}", the year the item was first posted
+// anywhere (D-206: an imported item's original post), else first published here.
+const creditYear = item.creditYear ?? String(new Date().getUTCFullYear());
 const Heading = headingLevel === 1 ? 'h1' : 'h2';
 const headingId = `t-${item.slug}`;
 // In a feed (h2), a long description shows three lines and Show more

@@ -54,6 +54,8 @@ const itemFields = {
   slug,
   kind: z.enum(ITEM_KINDS),
   postedAt: isoDateTime.nullable(),
+  /** D-206: when it was first posted elsewhere (Instagram). Admin-only. */
+  originalPostedAt: isoDateTime.nullable(),
   licenseOverride: z.enum(LICENSES).nullable(),
   watermarkOverride: z.enum(WATERMARK_OVERRIDES),
   purchasePriceCents: z.number().int().min(0).max(1_000_000_000_000).nullable(),
@@ -75,6 +77,7 @@ export const ItemCreate = z.strictObject({
   slug: slug.optional(),
   kind: itemFields.kind.default('owned'),
   postedAt: itemFields.postedAt.default(null),
+  originalPostedAt: itemFields.originalPostedAt.default(null),
   licenseOverride: itemFields.licenseOverride.default(null),
   watermarkOverride: itemFields.watermarkOverride.default('inherit'),
   purchasePriceCents: itemFields.purchasePriceCents.default(null),

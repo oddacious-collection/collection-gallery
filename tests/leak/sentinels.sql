@@ -218,6 +218,10 @@ UPDATE items SET import_key = 'ig:SENTINEL-SQL-IMPORT-KEY',
   import_review = '{"action":"import","titleConfidence":"low","note":"SENTINEL-SQL-IMPORT-NOTE","mentionsRemoved":0}'
 WHERE id = '01SENTP0000000000000000001';
 UPDATE media SET source_hash = 'SENTINEL-SQL-SOURCE-HASH-' || id WHERE id LIKE '01SENT%';
+-- Train 11 (D-206): when each item was first posted elsewhere (Instagram).
+-- Admin-only except its year: the public item's credit line shows "© 1902",
+-- but the full date, in any format, must appear nowhere (config.ts).
+UPDATE items SET original_posted_at = '1902-03-04T05:06:07.000Z' WHERE id LIKE '01SENT%';
 INSERT OR IGNORE INTO hashtag_rules (hashtag, category_id, tag_name, created_at, updated_at) VALUES
   ('sentinelsqlhashtag', NULL, 'SENTINEL-SQL-RULE-TAG', '1901-02-03T04:05:06.000Z', '1901-02-03T04:05:06.000Z');
 

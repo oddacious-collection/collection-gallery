@@ -19,7 +19,8 @@ if (!item) return new Response(null, { status: 404 });
 const site = await siteInfo(Astro.locals);
 const href = absolute(`/item/${encodeURIComponent(item.slug)}`);
 const first = item.media[0];
-const year = (item.postedAt ?? new Date().toISOString()).slice(0, 4);
+// The © year: first posted anywhere, else first published here (D-206).
+const year = item.creditYear ?? String(new Date().getUTCFullYear());
 // Kept at the edge under the public change counter like any page (Train 8).
 ---
 

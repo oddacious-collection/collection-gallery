@@ -24,7 +24,8 @@ Making an item private (or moving it to the trash) removes it from the public si
 
 - **Title** and **description**: the description can use simple formatting, such as **bold**, _italic_, lists and links.
 - **URL name**: the item's address on the public site. If you change it, the old address keeps working and forwards to the new one.
-- **Posted**: the date shown publicly. It is set when you first publish, and you can change it.
+- **Posted**: the date shown publicly, and the one lists sort by. It is set when you first publish on this site, and you can change it.
+- **Originally posted**: when the item was first posted somewhere else. For items brought in from Instagram it is the Instagram post's date. It stays private: only its year shows publicly, in the credit line under the photos (_Photo © 2014 …_). Leave it empty for things you never posted elsewhere.
 - **Licence** and **watermark**: per-item choices; they take effect when watermarks and licences go live.
 
 ## Private records

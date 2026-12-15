@@ -10,6 +10,7 @@ export const SHEET_COLUMNS = [
   'kind',
   'status',
   'posted_at',
+  'original_posted_at',
   'license',
   'watermark',
   'purchase_price_usd',

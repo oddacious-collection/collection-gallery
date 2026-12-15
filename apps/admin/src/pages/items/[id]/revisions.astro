@@ -31,6 +31,7 @@ const FIELD_LABEL: Record<string, string> = {
   kind: 'Kind',
   status: 'Visibility',
   postedAt: 'Posted at',
+  originalPostedAt: 'Originally posted',
   licenseOverride: 'License',
   watermarkOverride: 'Watermark',
   purchasePriceCents: 'Purchase price',
@@ -55,7 +56,8 @@ function changes(prev: RevisionSnapshot | undefined, cur: RevisionSnapshot): str
   for (const [key, label] of Object.entries(FIELD_LABEL)) {
     const a = prev.item[key as keyof RevisionSnapshot['item']];
     const b = cur.item[key as keyof RevisionSnapshot['item']];
-    if (JSON.stringify(a) !== JSON.stringify(b)) {
+    // A field older snapshots lack (notes, originalPostedAt) counts as empty.
+    if (JSON.stringify(a ?? null) !== JSON.stringify(b ?? null)) {
       out.push(
         key === 'description' || key === 'notes'
           ? `${label} changed`

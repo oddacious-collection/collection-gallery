@@ -18,7 +18,7 @@ const post = (over: Partial<ImportedItemInput> = {}): ImportedItemInput => ({
   importKey: `ig:${1_700_000_000 + n++}:${'a'.repeat(64)}`,
   title: 'Tagish Lake - C2 Ungrouped',
   description: 'A piece of the \\*carbon-rich\\* meteorite.',
-  postedAt: '2016-07-14T12:00:00.000Z',
+  originalPostedAt: '2016-07-14T12:00:00.000Z',
   sourceCaption: 'A piece of the *carbon-rich* meteorite. #meteorite #space',
   suggestedTags: ['meteorite', 'space'],
   review: { action: 'import', titleConfidence: 'high', mentionsRemoved: 0 },
@@ -49,14 +49,17 @@ describe('importing a post (D-70)', () => {
     expect(first).toMatchObject({ status: 'created', sourceHashes: [] });
 
     const row = await env.DB.prepare(
-      'SELECT status, title, posted_at, import_key, source_caption, suggested_tags, import_review FROM items WHERE id = ?',
+      'SELECT status, title, posted_at, original_posted_at, import_key, source_caption, suggested_tags, import_review FROM items WHERE id = ?',
     )
       .bind(first.itemId)
       .first<Record<string, string>>();
     expect(row).toMatchObject({
       status: 'draft',
       title: 'Tagish Lake - C2 Ungrouped',
-      posted_at: '2016-07-14T12:00:00.000Z',
+      // D-206: the Instagram date is "Originally posted" (admin-only); the
+      // public date stays empty until the first publish stamps it.
+      posted_at: null,
+      original_posted_at: '2016-07-14T12:00:00.000Z',
       import_key: input.importKey,
       source_caption: input.sourceCaption,
     });

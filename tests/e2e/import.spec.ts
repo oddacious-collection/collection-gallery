@@ -354,7 +354,8 @@ test('a made-up export imports as drafts, cleaned, with every photo stripped of 
   const carousel = server.drafts.get(carouselKey);
   expect(carousel?.body).toMatchObject({
     title: 'Made-up - Iron, IVA',
-    postedAt: new Date(T.carousel * 1000).toISOString(),
+    // D-206: the Instagram date is kept admin-only; the public date waits for the first publish.
+    originalPostedAt: new Date(T.carousel * 1000).toISOString(),
     review: { action: 'import', titleConfidence: 'high', mentionsRemoved: 1 },
   });
   // Caption: mis-encoding repaired, @handle and the plan's edit removed, the
@@ -367,6 +368,7 @@ test('a made-up export imports as drafts, cleaned, with every photo stripped of 
   );
   // The original caption is kept (admin-only, D-42), repaired but otherwise as written.
   expect(String(carousel?.body['sourceCaption'])).toContain('@someone_else');
+  expect(carousel?.body).not.toHaveProperty('postedAt');
 
   const maybe = server.drafts.get(importKey(T.maybe, sha256(photo(4))));
   expect(maybe?.body['review']).toMatchObject({

@@ -318,7 +318,7 @@ function init(root: HTMLElement): void {
         importKey: key,
         title,
         description: cleaned.description,
-        postedAt: new Date(post.timestamp * 1000).toISOString(),
+        originalPostedAt: new Date(post.timestamp * 1000).toISOString(),
         sourceCaption: post.caption,
         suggestedTags: cleaned.hashtags,
         review: {

@@ -121,7 +121,8 @@ const similar = await similarPending;
 // copyright (the "Licensable" badge in Google Images), and the category trail
 // as breadcrumbs. Public data only: what this page already shows.
 const site = await siteInfo(Astro.locals);
-const year = (item.postedAt ?? new Date().toISOString()).slice(0, 4);
+// The © year: first posted anywhere, else first published here (D-206).
+const year = item.creditYear ?? String(new Date().getUTCFullYear());
 const domain = new URL(absolute('/')).host;
 const usePage = absolute('/using-photos');
 // Where to get a licence (RGT-04): the photo's own "Ask to use this photo"

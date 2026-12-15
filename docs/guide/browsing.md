@@ -19,7 +19,7 @@ A category's photo is the one you chose on the [Categories](categories.md) page,
 
 Open it from **Browse**, the dashboard, or the item list's **Review these in the scroll** link. It works well on a phone.
 
-- It starts with your **drafts, newest first**: newest by when they were posted on Instagram, or by when they were added if they were never posted.
+- It starts with your **drafts, newest first**: newest by when they were published here, else when they were posted on Instagram, else when they were added.
 - Each card has a big photo, the title, the status, the categories, the **Fix later** box and an **Edit** link.
 - **Show and filter** changes what you see: drafts or everything, a category, something missing (tags, a category, a photo or alt text), only items marked **Needs fixing**, and newest or oldest first.
 - At the bottom, **Load more** adds the next 20 below, so you keep your place. **Edit** has a **Back to the review scroll** link that returns to the same card.

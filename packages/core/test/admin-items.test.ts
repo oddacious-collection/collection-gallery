@@ -17,6 +17,7 @@ import {
 } from '../src/admin/items.ts';
 import { DomainError } from '../src/admin/domain-error.ts';
 import { TagNames, hasInvisible } from '../src/admin/validation.ts';
+import { ulid } from '../src/ids.ts';
 import { ACTOR, count, insertCategory, insertMedia } from './db-helpers.ts';
 
 async function publishable(title = 'Seymchan pallasite') {
@@ -25,6 +26,24 @@ async function publishable(title = 'Seymchan pallasite') {
   await setItemCategories(env.DB, item.id, [cat], ACTOR);
   await insertMedia(item.id);
   return { item, cat };
+}
+
+/** An imported draft (D-70) as the importer makes it since D-206: no posted_at. */
+let igN = 0;
+async function importedPublishable(originalPostedAt = '2014-05-02T18:30:00.000Z') {
+  const item = await createItem(
+    env.DB,
+    { title: 'Imported meteorite', originalPostedAt },
+    ACTOR,
+    new Date(),
+    {
+      importKey: `ig:${1_399_000_000 + igN++}:${'e'.repeat(64)}`,
+    },
+  );
+  const cat = await insertCategory('Meteorites', `meteorites-${item.id.toLowerCase()}`);
+  await setItemCategories(env.DB, item.id, [cat], ACTOR);
+  await insertMedia(item.id);
+  return item;
 }
 
 async function expectDomainError(p: Promise<unknown>, code: string) {
@@ -92,6 +111,24 @@ describe('publishing (§4.1, ADM-02)', () => {
     );
     expect(again.postedAt).toBe('2026-01-01T00:00:00.000Z');
     expect(await count('audit_log', "target_id = ? AND action = 'item.status'", item.id)).toBe(3);
+  });
+
+  it('stamps an imported draft on its first publish, keeping its Instagram date (D-206)', async () => {
+    const item = await importedPublishable();
+    expect(item.postedAt).toBeNull();
+    const first = await setItemStatus(
+      env.DB,
+      item.id,
+      'public',
+      ACTOR,
+      new Date('2026-12-15T09:00:00Z'),
+    );
+    expect(first.postedAt).toBe('2026-12-15T09:00:00.000Z');
+    expect(first.originalPostedAt).toBe('2014-05-02T18:30:00.000Z');
+    await setItemStatus(env.DB, item.id, 'private', ACTOR);
+    const again = await setItemStatus(env.DB, item.id, 'public', ACTOR, new Date('2027-01-01Z'));
+    expect(again.postedAt).toBe('2026-12-15T09:00:00.000Z');
+    expect((await getItem(env.DB, item.id)).originalPostedAt).toBe('2014-05-02T18:30:00.000Z');
   });
 
   it('never lets a wishlist item be public, in code or in the database', async () => {
@@ -211,6 +248,41 @@ describe('revisions (ADM-05)', () => {
     expect(restored.description).toBe('v2 text');
     expect((await getItem(env.DB, item.id)).status).toBe('public');
     expect(await count('audit_log', "action = 'item.revision_restore'")).toBe(1);
+  });
+
+  it('restores "Originally posted"; a pre-D-206 snapshot of an imported item keeps both dates', async () => {
+    const item = await importedPublishable();
+    await setItemStatus(env.DB, item.id, 'public', ACTOR, new Date('2026-12-15T09:00:00Z'));
+    const latest = (await listRevisions(env.DB, item.id)).find(
+      (r) => r.snapshot.item.status === 'public',
+    );
+    if (!latest) throw new Error('expected the publish revision');
+    expect(latest.snapshot.item.originalPostedAt).toBe('2014-05-02T18:30:00.000Z');
+
+    // New format: the date is restored like any field.
+    await updateItem(env.DB, item.id, { originalPostedAt: '2015-01-01T00:00:00.000Z' }, ACTOR);
+    const back = await restoreRevision(env.DB, latest.id, ACTOR);
+    expect(back.originalPostedAt).toBe('2014-05-02T18:30:00.000Z');
+    expect(back.postedAt).toBe('2026-12-15T09:00:00.000Z');
+
+    // Old format (before Train 11): no originalPostedAt, and postedAt held the
+    // Instagram date. Restoring it brings back the title only.
+    const oldItem: Record<string, unknown> = { ...latest.snapshot.item };
+    delete oldItem['originalPostedAt'];
+    const old = {
+      ...latest.snapshot,
+      item: { ...oldItem, title: 'Old title', postedAt: '2014-05-02T18:30:00.000Z' },
+    };
+    const oldId = ulid();
+    await env.DB.prepare(
+      'INSERT INTO item_revisions (id, item_id, snapshot, created_at) VALUES (?, ?, ?, ?)',
+    )
+      .bind(oldId, item.id, JSON.stringify(old), '2026-12-01T00:00:00.000Z')
+      .run();
+    const restored = await restoreRevision(env.DB, oldId, ACTOR);
+    expect(restored.title).toBe('Old title');
+    expect(restored.postedAt).toBe('2026-12-15T09:00:00.000Z');
+    expect(restored.originalPostedAt).toBe('2014-05-02T18:30:00.000Z');
   });
 
   it('records the acting owner on every mutation (SEC-13)', async () => {
