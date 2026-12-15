@@ -232,7 +232,22 @@ const nothingToSave = isPublic
           placeholder="2026-11-23T19:04:00.000Z"
           value={item.postedAt ?? ''}
         />
-        <p class="hint">Set automatically on first publish.</p>
+        <p class="hint">Shown publicly. Set automatically when first published on this site.</p>
+      </div>
+      <div>
+        <label for="originalPostedAt">Originally posted (UTC)</label>
+        <input
+          id="originalPostedAt"
+          name="originalPostedAt"
+          type="text"
+          data-type="nullable"
+          placeholder="2014-05-02T18:30:00.000Z"
+          value={item.originalPostedAt ?? ''}
+        />
+        <p class="hint">
+          When it was first posted elsewhere (the Instagram date for imported items). Private: only
+          its year shows, in the photo credit (©).
+        </p>
       </div>
     </div>
     <div class="row">

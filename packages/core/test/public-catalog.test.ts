@@ -291,6 +291,45 @@ describe('categories and lists', () => {
   });
 });
 
+describe('first posted elsewhere (D-206)', () => {
+  it('sorts by first publish here; the credit year is the original year, never its date', async () => {
+    const top = await category(`Imports ${uid()}`);
+    // Posted on Instagram in 2014, imported, published here on 15 December 2026.
+    const imported = await createItem(
+      env.DB,
+      { title: 'Imported find', originalPostedAt: '2014-05-02T18:30:00.000Z' },
+      ACTOR,
+      new Date(),
+      { importKey: `ig:1399055400:${'9'.repeat(64)}` },
+    );
+    await addPhoto(imported.id);
+    await setItemCategories(env.DB, imported.id, [top.id], ACTOR);
+    await setItemStatus(env.DB, imported.id, 'public', ACTOR, new Date('2026-12-15T09:00:00Z'));
+    // Made here, published in June 2026.
+    const handMade = await item('Hand-made find', [top.id], {
+      postedAt: '2026-06-01T00:00:00.000Z',
+    });
+
+    const ctx = { kind: 'category', slug: top.slug, descendants: true } as const;
+    const cards = await listContextCards(env.DB, ctx, 0, 50);
+    expect(cards.cards.map((c) => c.slug)).toEqual([imported.slug, handMade.slug]);
+    const feed = await listContextItems(env.DB, ctx, 0, 50);
+    expect(feed.items.map((i) => [i.slug, i.postedAt, i.creditYear])).toEqual([
+      [imported.slug, '2026-12-15T09:00:00.000Z', '2014'],
+      [handMade.slug, '2026-06-01T00:00:00.000Z', '2026'],
+    ]);
+    const detail = await getPublicItemDetail(env.DB, imported.slug);
+    expect(detail?.creditYear).toBe('2014');
+
+    // INV-1: only the year leaves; the full date, in no form, does.
+    for (const out of [cards, feed, detail]) {
+      const json = JSON.stringify(out);
+      expect(json).not.toContain('2014-05');
+      expect(json).not.toContain('18:30');
+    }
+  });
+});
+
 describe('item detail (PUB-04, PUB-15)', () => {
   it('has photos with alt fallback, category trails and tags; non-public items are null', async () => {
     const top = await category(`Coins ${uid()}`);

@@ -52,8 +52,12 @@ const IN_SUBTREE = (ancestor: ReturnType<typeof sql.raw>) => sql`
   JOIN items i ON i.id = ic.item_id AND i.deleted_at IS NULL
   WHERE cc.ancestor_id = ${ancestor}`;
 
-/** Newest first: when it was posted, else when it was added (as the scroll's sort). */
-const NEWEST = sql.raw('coalesce(i.posted_at, i.created_at) DESC, i.id DESC');
+/**
+ * Newest first: when it was published here, else when it was first posted
+ * elsewhere (an imported draft's Instagram date, D-206), else when it was
+ * added (as the scroll's sort).
+ */
+const NEWEST = sql.raw('coalesce(i.posted_at, i.original_posted_at, i.created_at) DESC, i.id DESC');
 
 /**
  * The tiles for a level of the tree: the top level (`parentId` null) or a

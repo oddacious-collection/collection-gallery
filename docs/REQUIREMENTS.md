@@ -90,7 +90,8 @@ IDs are ULIDs. Money is stored as integer cents plus an ISO 4217 currency (defau
 | status | `draft` \| `public` \| `private` | ADMIN | Only `public` + `owned` + not trashed is visible |
 | title | text | PUBLIC | required |
 | description | restricted Markdown | PUBLIC | no raw HTML (SEC-06) |
-| posted_at | datetime | PUBLIC | Auto-set on first publish, editable |
+| posted_at | datetime | PUBLIC | Auto-set on first publish **on this site**, editable; drives every sort and the public date (D-206) |
+| original_posted_at | datetime | ADMIN | When first posted elsewhere ("Originally posted"; an imported item's Instagram date), editable. Public code may read only its **year**, for the credit line's © year (D-206) |
 | categories | many-to-many | PUBLIC | ≥1 required to publish |
 | tags | many-to-many | PUBLIC | |
 | media | ordered list | PUBLIC (if item public) | ≥1 required to publish; one is the cover |
@@ -216,7 +217,7 @@ AC (ADM-02/04): toggling an item to private, or trashing it, removes it from **e
 ### 5.4 Import / export [ADMIN]
 | ID | Requirement |
 |---|---|
-| IMP-01 | **Instagram import**. The owner downloads their data from Meta Accounts Center ("Download your information", **JSON** format) and uploads the zip in admin. Processing happens **in the browser**: parse posts → for each post create a **Draft** item (caption → description (hashtags handled per D-42), timestamp → posted_at, carousel media → item media, run through the full MED pipeline including metadata stripping and the 120 s video limit, D-59). |
+| IMP-01 | **Instagram import**. The owner downloads their data from Meta Accounts Center ("Download your information", **JSON** format) and uploads the zip in admin. Processing happens **in the browser**: parse posts → for each post create a **Draft** item (caption → description (hashtags handled per D-42), timestamp → original_posted_at (D-206; posted_at stays empty until the first publish), carousel media → item media, run through the full MED pipeline including metadata stripping and the 120 s video limit, D-59). |
 | IMP-02 | The Instagram importer MUST import **only the owner's own post content**. Discard other people's comments, DMs, followers/following, likes and profile data. |
 | IMP-03 | Import is **idempotent**: re-importing the same export creates no duplicates (keyed on the Instagram post ID/timestamp + media hash). |
 | IMP-04 | **Review queue** for imported drafts: quick-edit title, assign categories, bulk publish. |

@@ -279,8 +279,9 @@ function conditions(q: AdminListQuery): SQL[] {
 
 const SORT_SQL: Record<AdminListQuery['sort'], string> = {
   updated: 'items.updated_at',
-  // When it was posted (imported posts keep their Instagram date), else when it was added.
-  newest: 'coalesce(items.posted_at, items.created_at)',
+  // When it was published here, else first posted elsewhere (an imported
+  // draft's Instagram date, D-206), else when it was added.
+  newest: 'coalesce(items.posted_at, items.original_posted_at, items.created_at)',
   created: 'items.created_at',
   posted: 'items.posted_at',
   title: 'lower(items.title)',

@@ -16,6 +16,11 @@ export const SQL_FORBIDDEN: Forbidden[] = [
   { label: 'the sentinel valuation', value: '987654322' },
   { label: 'the sentinel currency', value: 'ZQX', caseSensitive: true },
   { label: 'a sentinel admin date', value: '1901-02-03' },
+  // D-206: the first-posted-elsewhere date. Only its year (1902) may show.
+  { label: 'the sentinel original-post date', value: '1902-03-04' },
+  { label: 'the sentinel original-post date, written out', value: 'March 4, 1902' },
+  { label: 'the sentinel original-post date, day first', value: '4 March 1902' },
+  { label: 'the sentinel original-post date (RSS)', value: '04 Mar 1902' },
   { label: 'a sentinel email', value: '@example.invalid' },
   { label: 'the sentinel admin setting key', value: 'sentinel_admin_setting' },
   { label: 'the sentinel admin field key', value: 'sentinel_admin_field' },

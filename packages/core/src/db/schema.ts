@@ -90,7 +90,15 @@ export const items = sqliteTable(
     status: text('status', { enum: ITEM_STATUSES }).notNull().default('draft'), // ADMIN
     title: text('title').notNull(), // PUBLIC
     description: text('description').notNull().default(''), // PUBLIC (restricted Markdown)
-    postedAt: text('posted_at'), // PUBLIC; set on first publish
+    // PUBLIC; set on first publish on this site (D-206: never an imported date)
+    postedAt: text('posted_at'),
+    /**
+     * D-206: when the item was first posted elsewhere (an Instagram post's
+     * date), kept from the import; editable, NULL for hand-made items. ADMIN:
+     * public code may read only its year (`substr(…, 1, 4)`), for the credit
+     * line's © year, never the full date.
+     */
+    originalPostedAt: text('original_posted_at'),
     licenseOverride: text('license_override', { enum: LICENSES }), // PUBLIC (effective license)
     watermarkOverride: text('watermark_override', { enum: WATERMARK_OVERRIDES })
       .notNull()

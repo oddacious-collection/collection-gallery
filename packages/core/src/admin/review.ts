@@ -55,6 +55,11 @@ const FLAGGED = sql`(json_extract(items.import_review, '$.action') = 'maybe-skip
   OR json_extract(items.import_review, '$.captionEditsUnmatched') > 0
   OR json_extract(items.import_review, '$.notInPlan') = 1)`;
 const REPEATS = sql`json_extract(items.import_review, '$.duplicateGroup') IS NOT NULL`;
+/**
+ * The queue's order: the Instagram post's date (D-206). An imported draft has
+ * no posted_at until it is published; one imported before D-206 kept it there.
+ */
+const QUEUE_DATE = sql`coalesce(items.original_posted_at, items.posted_at, '')`;
 
 function filterSql(filter: QueueFilter) {
   return filter === 'flagged' ? FLAGGED : filter === 'repeats' ? REPEATS : sql`1`;
@@ -81,20 +86,19 @@ export async function reviewQueue(
   let after = sql`1`;
   if (afterId && ULID_PATTERN.test(afterId)) {
     const [cur] = await db
-      .select({ postedAt: items.postedAt })
+      .select({ date: QUEUE_DATE.mapWith(String) })
       .from(items)
       .where(eq(items.id, afterId))
       .limit(1);
     if (cur) {
-      const p = cur.postedAt ?? '';
-      after = sql`(coalesce(items.posted_at, '') < ${p}
-        OR (coalesce(items.posted_at, '') = ${p} AND items.id < ${afterId}))`;
+      const p = cur.date;
+      after = sql`(${QUEUE_DATE} < ${p} OR (${QUEUE_DATE} = ${p} AND items.id < ${afterId}))`;
     }
   }
   const next = await db.get<{ id: string }>(sql`
     SELECT items.id AS id FROM items
     WHERE ${UNREVIEWED} AND ${filterSql(filter)} AND ${after}
-    ORDER BY coalesce(items.posted_at, '') DESC, items.id DESC LIMIT 1`);
+    ORDER BY ${QUEUE_DATE} DESC, items.id DESC LIMIT 1`);
   return {
     nextId: next?.id ?? null,
     counts: {
@@ -128,7 +132,7 @@ export async function repeatSiblings(
     sql`SELECT id, title, status, deleted_at AS deletedAt FROM items
         WHERE import_key IS NOT NULL AND id <> ${itemId}
           AND json_extract(import_review, '$.duplicateGroup') = ${group}
-        ORDER BY coalesce(posted_at, '') DESC`,
+        ORDER BY ${QUEUE_DATE} DESC`,
   );
   return rows.map((r) => ({
     id: r.id,

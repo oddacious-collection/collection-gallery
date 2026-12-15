@@ -151,7 +151,7 @@ const qs = (f: QueueFilter) => (f === 'all' ? '/review' : `/review?filter=${f}`)
           {photos.active.length === 0 && <p class="muted">No photos came through for this post.</p>}
         </div>
         <p class="hint">
-          Posted {item.postedAt?.slice(0, 10)}.{' '}
+          Originally posted {(item.originalPostedAt ?? item.postedAt)?.slice(0, 10)}.{' '}
           <a href={`/items/${item.id}`}>Open in the full editor</a> (photos, alt text, details).
         </p>
 

@@ -118,7 +118,11 @@ describe('preview', () => {
     await updateItem(
       env.DB,
       it1.id,
-      { description: '=1+1, "quoted"\nline two', purchasePriceCents: 500 },
+      {
+        description: '=1+1, "quoted"\nline two',
+        purchasePriceCents: 500,
+        originalPostedAt: '2014-05-02T18:30:00.000Z',
+      },
       ACTOR,
     );
     await setItemCategories(env.DB, it1.id, [cat.id], ACTOR);
@@ -175,6 +179,7 @@ describe('preview', () => {
         'license',
         'watermark',
         'posted_at',
+        'original_posted_at',
         'purchase_price_usd',
         'purchase_date',
         'open_to_parting',
@@ -188,6 +193,7 @@ describe('preview', () => {
         license: 'gpl',
         watermark: 'sometimes',
         posted_at: 'yesterday-ish',
+        original_posted_at: 'ages ago',
         purchase_price_usd: 'twelve',
         purchase_date: 'soon',
         open_to_parting: 'maybe',
@@ -195,7 +201,8 @@ describe('preview', () => {
       },
     );
     expect(bad.action).toBe('error');
-    expect(bad.errors).toHaveLength(10);
+    expect(bad.errors).toHaveLength(11);
+    expect(bad.errors).toContain('original_posted_at is not a date');
     expect(bad.errors.join(' | ')).toMatch(/no category "no\/such-path"/);
     const taken = await one('preview', ['id', 'slug'], { id: it1.id, slug: other.slug });
     expect(taken.errors).toContain('that URL name is used by another item');
@@ -284,6 +291,7 @@ describe('apply', () => {
         'purchase_date',
         'open_to_parting',
         'posted_at',
+        'original_posted_at',
         'status',
       ],
       {
@@ -295,6 +303,7 @@ describe('apply', () => {
         purchase_date: '2023-01-02',
         open_to_parting: 'TRUE',
         posted_at: '2020-03-04',
+        original_posted_at: '2013-07-08',
         status: 'private',
       },
     );
@@ -308,6 +317,7 @@ describe('apply', () => {
       purchaseDate: '2023-01-02',
       openToParting: true,
       postedAt: '2020-03-04T00:00:00.000Z',
+      originalPostedAt: '2013-07-08T00:00:00.000Z',
       status: 'private',
     });
     expect(after.tagNames).toEqual(['Iron', 'Rare']);

@@ -196,8 +196,8 @@ async function readRelations(db: Db, itemId: string): Promise<Relations> {
 /**
  * Revision snapshot format (version 1). Stored as JSON in item_revisions.
  * `notes` (D-87) and `fieldValues` (D-78) were added in M3, `valuations` and
- * `provenance` (ADM-13) in M6: older snapshots lack them, and restoring one
- * of those leaves them as they are now.
+ * `provenance` (ADM-13) in M6, `originalPostedAt` (D-206) in Train 11: older
+ * snapshots lack them, and restoring one of those leaves them as they are now.
  */
 export const RevisionSnapshot = z.object({
   v: z.literal(1),
@@ -208,6 +208,7 @@ export const RevisionSnapshot = z.object({
     title: z.string(),
     description: z.string(),
     postedAt: z.string().nullable(),
+    originalPostedAt: z.string().nullable().optional(),
     licenseOverride: z.enum(LICENSES).nullable(),
     watermarkOverride: z.enum(WATERMARK_OVERRIDES),
     purchasePriceCents: z.number().nullable(),
@@ -238,6 +239,7 @@ function snapshotOf(row: ItemRow, rel: Relations): RevisionSnapshot {
       title: row.title,
       description: row.description,
       postedAt: row.postedAt,
+      originalPostedAt: row.originalPostedAt,
       licenseOverride: row.licenseOverride,
       watermarkOverride: row.watermarkOverride,
       purchasePriceCents: row.purchasePriceCents,
@@ -557,6 +559,7 @@ export async function createItem(
     title: data.title,
     description: data.description,
     postedAt: data.postedAt,
+    originalPostedAt: data.originalPostedAt,
     licenseOverride: data.licenseOverride,
     watermarkOverride: data.watermarkOverride,
     purchasePriceCents: data.purchasePriceCents,
@@ -680,6 +683,7 @@ export async function setItemStatus(
     ...current,
     status: target,
     // posted_at is set automatically on first publish, and editable after (§4.1).
+    // An imported draft has none (D-206): its Instagram date is original_posted_at.
     postedAt: target === 'public' && current.postedAt === null ? at : current.postedAt,
     updatedAt: at,
   };
@@ -977,12 +981,19 @@ export async function restoreRevision(
   }
 
   const slugFree = !(await slugTaken(db, snap.item.slug, itemId));
+  // D-206: in a snapshot from before Train 11 an imported item's postedAt is
+  // its Instagram date, not when it was published here, so restoring one of
+  // those leaves both dates as they are now.
+  const datesKnown = snap.item.originalPostedAt !== undefined || current.importKey === null;
   const patch: ItemUpdateInput = {
     title: snap.item.title,
     description: snap.item.description,
     ...(slugFree ? { slug: snap.item.slug } : {}),
     kind: current.status === 'public' ? current.kind : snap.item.kind,
-    postedAt: snap.item.postedAt,
+    ...(datesKnown ? { postedAt: snap.item.postedAt } : {}),
+    ...(snap.item.originalPostedAt !== undefined
+      ? { originalPostedAt: snap.item.originalPostedAt }
+      : {}),
     licenseOverride: snap.item.licenseOverride,
     watermarkOverride: snap.item.watermarkOverride,
     purchasePriceCents: snap.item.purchasePriceCents,

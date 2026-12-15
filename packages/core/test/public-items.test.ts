@@ -26,6 +26,8 @@ async function item(title: string, opts: { publish?: boolean } = {}) {
       purchaseCurrency: 'USD',
       sourceCaption: SENTINEL,
       suggestedTags: [SENTINEL],
+      // D-206: admin-only; not even its year is part of these answers.
+      originalPostedAt: '1902-03-04T05:06:07.000Z',
     },
     ACTOR,
   );
@@ -49,6 +51,7 @@ describe('getPublicItemBySlug', () => {
     expect(json).not.toContain(SENTINEL);
     expect(json).not.toContain(row.id);
     expect(json).not.toContain('123456');
+    expect(json).not.toContain('1902');
   });
 
   it('treats draft, private, wishlist, trashed and missing items identically', async () => {
