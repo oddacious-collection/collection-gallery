@@ -1,10 +1,11 @@
 ---
 import { env } from 'cloudflare:workers';
 import {
-  ADMIN_LIST_PAGE,
+  ADMIN_LIST_SIZES,
   ADMIN_LIST_VIEWS,
   BULK_MAX,
   adminListHref,
+  adminListPageSize,
   countReviewQueue,
   coverThumbKeys,
   fixMarksFor,
@@ -28,18 +29,26 @@ const query = parseAdminListQuery(Astro.url.searchParams);
 const view = query.view;
 type View = (typeof ADMIN_LIST_VIEWS)[number];
 const page = query.page;
+// "Per page" (D-208): 25, 50, 100 (the default) or 200, kept in the address.
+const pageSize = adminListPageSize(query);
 const [{ rows, total }, tree, toReview, allTags, allFields] = await Promise.all([
-  searchAdminItems(env.DB, query),
+  searchAdminItems(env.DB, query, pageSize),
   listCategoryTree(env.DB),
   countReviewQueue(env.DB),
   listTags(env.DB),
   listFields(env.DB),
 ]);
 const tagsLive = allTags.filter((t) => t.deletedAt === null);
-const hasNext = page * ADMIN_LIST_PAGE < total;
+const hasNext = page * pageSize < total;
 const pageLink = (n: number) => adminListHref(query, { page: n });
 const filtered = hasAdminFilters(query);
-const clearHref = adminListHref({ view: query.view, sort: query.sort, dir: query.dir, page: 1 });
+const clearHref = adminListHref({
+  view: query.view,
+  sort: query.sort,
+  dir: query.dir,
+  page: 1,
+  size: query.size,
+});
 const indent = (depth: number) => '– '.repeat(depth);
 const bulk = view !== 'trash';
 const [thumbs, marks, rowTags] = await Promise.all([
@@ -87,6 +96,7 @@ const labels: Record<View, string> = {
     <summary>Search, filter and sort{filtered ? ` (${total} found)` : ''}</summary>
     <form method="get" action="/items">
       {view !== 'all' && <input type="hidden" name="view" value={view} />}
+      {query.size !== undefined && <input type="hidden" name="size" value={query.size} />}
       <label for="f-q">Search everything (notes, captions and private fields too)</label>
       <input id="f-q" name="q" type="search" maxlength="200" value={query.q ?? ''} />
       <div class="row">
@@ -323,6 +333,19 @@ const labels: Record<View, string> = {
       Items in the trash are hidden everywhere. They're deleted for good after 30 days.
     </p>
   )}
+  {total > ADMIN_LIST_SIZES[0] && (
+    <nav class="filters" aria-label="Items per page">
+      <span class="hint">Per page:</span>
+      {ADMIN_LIST_SIZES.map((n) => (
+        <a
+          href={adminListHref(query, { size: n, page: 1 })}
+          aria-current={n === pageSize ? 'page' : undefined}
+        >
+          {n}
+        </a>
+      ))}
+    </nav>
+  )}
   {rows.length === 0 ? (
     <p class="muted">
       {filtered ? 'Nothing matches these filters.' : 'Nothing here yet. '}
@@ -437,6 +460,8 @@ const labels: Record<View, string> = {
                 src={`/media/${thumbs.get(item.id)}`}
                 width="48"
                 height="48"
+                loading="lazy"
+                decoding="async"
                 alt=""
               />
             ) : (
@@ -505,7 +530,7 @@ const labels: Record<View, string> = {
     <nav class="filters" aria-label="Pages">
       {page > 1 && <a href={pageLink(page - 1)}>← Previous</a>}
       <span class="hint">
-        Page {page} of {Math.max(1, Math.ceil(total / ADMIN_LIST_PAGE))} ({total} items)
+        Page {page} of {Math.max(1, Math.ceil(total / pageSize))} ({total} items)
       </span>
       {hasNext && <a href={pageLink(page + 1)}>Next →</a>}
     </nav>

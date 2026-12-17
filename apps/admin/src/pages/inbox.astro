@@ -102,7 +102,15 @@ const watermark = (await watermarkFor(env.DB, null, watermarkDefaults())) ?? '';
                 aria-pressed="false"
                 aria-label={`Photo uploaded ${shortDateTime(p.createdAt)}, ${p.width}×${p.height}`}
               >
-                {p.thumbKey && <img src={`/media/${p.thumbKey}`} {...fit(p, 150)} alt="" />}
+                {p.thumbKey && (
+                  <img
+                    src={`/media/${p.thumbKey}`}
+                    {...fit(p, 150)}
+                    loading="lazy"
+                    decoding="async"
+                    alt=""
+                  />
+                )}
                 <span class="pick-no" data-pick-no aria-hidden="true" />
               </button>
             </li>
@@ -120,7 +128,15 @@ const watermark = (await watermarkFor(env.DB, null, watermarkDefaults())) ?? '';
           <li>
             <a href={`/items/${r.itemId}`}>
               {r.coverKey ? (
-                <img class="thumb" src={`/media/${r.coverKey}`} width="48" height="48" alt="" />
+                <img
+                  class="thumb"
+                  src={`/media/${r.coverKey}`}
+                  width="48"
+                  height="48"
+                  loading="lazy"
+                  decoding="async"
+                  alt=""
+                />
               ) : (
                 <span class="thumb" aria-hidden="true" />
               )}
@@ -142,7 +158,15 @@ const watermark = (await watermarkFor(env.DB, null, watermarkDefaults())) ?? '';
         <ul class="inbox-grid removed">
           {inbox.removed.map((p) => (
             <li>
-              {p.thumbKey && <img src={`/media/${p.thumbKey}`} {...fit(p, 100)} alt="" />}
+              {p.thumbKey && (
+                <img
+                  src={`/media/${p.thumbKey}`}
+                  {...fit(p, 100)}
+                  loading="lazy"
+                  decoding="async"
+                  alt=""
+                />
+              )}
               <button
                 type="button"
                 class="small"

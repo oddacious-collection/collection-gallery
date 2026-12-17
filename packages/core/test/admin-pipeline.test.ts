@@ -5,6 +5,7 @@
 import { createExecutionContext } from 'cloudflare:test';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { CSRF_HEADER, createAdminPipeline } from '../src/admin/index.ts';
+import { ADMIN_PHOTO_CACHE_CONTROL } from '../src/headers.ts';
 import { ADMIN_ORIGIN, adminEnv, createIssuer, type TestIssuer } from './helpers.ts';
 
 let issuer: TestIssuer;
@@ -57,6 +58,40 @@ describe('admin pipeline', () => {
     );
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(res.headers.get('x-robots-tag')).toContain('noindex');
+  });
+
+  it("lets the owner's browser keep a photo file a day, and nothing else (D-208)", async () => {
+    const photo = () =>
+      new Response('jpeg', {
+        headers: { 'content-type': 'image/jpeg', 'cache-control': ADMIN_PHOTO_CACHE_CONTROL },
+      });
+    const kept = await send(pipeline(vi.fn(async () => photo())).handler);
+    expect(kept.headers.get('cache-control')).toBe('private, max-age=86400, immutable');
+    expect(kept.headers.get('content-security-policy')).toContain("default-src 'none'");
+    // Any other value, or the same value on a refusal, becomes no-store.
+    const other = await send(
+      pipeline(
+        vi.fn(
+          async () => new Response('x', { headers: { 'cache-control': 'public, max-age=60' } }),
+        ),
+      ).handler,
+    );
+    expect(other.headers.get('cache-control')).toBe('no-store');
+    const notFound = await send(
+      pipeline(
+        vi.fn(
+          async () =>
+            new Response('no', {
+              status: 404,
+              headers: { 'cache-control': ADMIN_PHOTO_CACHE_CONTROL },
+            }),
+        ),
+      ).handler,
+    );
+    expect(notFound.headers.get('cache-control')).toBe('no-store');
+    // Unauthenticated: Access's refusal is never cached, whatever the app would say.
+    const stranger = await send(pipeline(vi.fn(async () => photo())).handler, { token: null });
+    expect(stranger.headers.get('cache-control')).toBe('no-store');
   });
 
   it.each([

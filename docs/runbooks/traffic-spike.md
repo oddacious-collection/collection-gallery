@@ -18,9 +18,16 @@ useful first. Nothing here touches your data.
 
 ## 1. Where to look
 
-1. **The alert email.** The admin's hourly security run emails you when many
-   visitors got the busy page or errors in the last hour (Train 8). It points
-   here. One email per run at most.
+1. **The alert emails** (hourly security run, one of each per run at most):
+   - **"Site struggling"**: 50 or more server errors or busy pages in the
+     last hour. This is the one that means the site is under strain. It
+     points here.
+   - **"Page limit refused N visitors"**: 5 or more _different_ visitors
+     were turned away by the per-visitor page limit (step 3), or a verified
+     search engine was. The site itself is fine; check who they were on the
+     Security page. One scanner or scraper refused many times sends no
+     email (D-207): that is the limit doing its job. It shows in the daily
+     email's count instead.
 2. **Admin → Security.** Who is being refused, "very heavy use" findings, and
    busy answers (status 503, rule `busy`). A single address with a huge count
    is a flood; many addresses with small counts is real popularity.
@@ -43,7 +50,12 @@ useful first. Nothing here touches your data.
 
 Your free rule blocks any one address that sends more than **200 requests in
 10 seconds** (paths starting `/api/` excepted) for 10 seconds. A real visitor
-makes 20–60 in 10 seconds.
+makes 20–60 in 10 seconds. The admin host is exempt (D-209) through a
+separate custom rule, **"Admin skips rate limiting"** (Security → WAF →
+Custom rules: Hostname equals `admin.…` → Skip → All rate limiting rules),
+because on the free plan the rate-limiting rule itself can only match on the
+path. Cloudflare Access already stops strangers on the admin, and the rule
+blocked you while browsing it (2026-12-17). Leave that custom rule in place.
 
 Cloudflare dashboard → your domain → **Security → WAF → Rate limiting rules**
 → edit the rule → lower **200** to, say, **100** → Save. Takes effect in
@@ -103,7 +115,26 @@ lagging copy (INV-1).
   Copies may keep answering for up to 24 hours after switching off; that is
   safe (the same catch-up rule applies). No deploy is needed either way.
 
-## 5. Emergency only: Under Attack mode
+## 5. Emergency: a check page for one network only
+
+If one bot network causes real trouble (errors or busy pages, not just
+refusals) and step 2 doesn't stop it, challenge **that network only**
+instead of everyone. Admin → Security shows the network (AS number) of the
+heaviest addresses.
+
+Cloudflare dashboard → your domain → **Security → WAF → Custom rules** →
+Create rule: **AS Num** equals the network's number, **and** **Verified Bot**
+(called Known Bots in some screens) is off, so Google and Bing still pass, → action **Managed Challenge** →
+Deploy.
+
+Like Under Attack mode, the check page **sets a cookie** for every visitor it
+checks, an exception to the no-cookies promise (INV-3) that **you** choose
+in the moment, and it can catch real people using that network (work VPNs,
+some cloud-hosted browsers). **Delete the rule as soon as the trouble ends**
+and tell Claude, so it is noted in PROGRESS. Never leave one on as a
+standing setting.
+
+## 6. Emergency only: Under Attack mode
 
 Cloudflare dashboard → your domain → **Overview** (or **Security →
 Settings**) → **Under Attack Mode** → On.
@@ -118,9 +149,10 @@ as the attack ends**, and tell Claude so it is noted in PROGRESS.
 Don't use Bot Fight Mode or other "challenge everyone" settings as standing
 settings: they set cookies too.
 
-## 6. Afterwards
+## 7. Afterwards
 
-- Put the rate-limiting rule back to 200 and Under Attack mode off.
+- Put the rate-limiting rule back to 200 (keep "Admin skips rate limiting"),
+  delete any challenge rule from step 5, and switch Under Attack mode off.
 - Tell Claude what you saw (the alert, the Security page, the metrics), so
   the limits and capacity can be checked against a real spike.
 - Costs: a big spike costs a few dollars to a few tens of dollars once, on

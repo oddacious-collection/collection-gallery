@@ -23,16 +23,21 @@
  *       towards a finding (browsers keep photos for a day).
  *   (e) limits: a visitor reaching any escalating limit's third tier; the
  *       contact form nearing its daily ceiling.
- *   (f) traffic spike (Train 8, rec. 7): in the hour before the run, the
- *       public site answered with an error (500 and over, the "busy" page
- *       included) or refused a visitor at the per-visitor page limit
- *       (`limit:render`) at least SPIKE threshold times. Emailed at once.
+ *   (f) traffic spike (Train 8, rec. 7; D-207): in the hour before the run,
+ *       the public site answered with an error (500 and over, the "busy"
+ *       page included) at least SPIKE threshold times. Emailed at once.
+ *   (g) page-limit refusals (D-207): in the hour before the run, at least
+ *       REFUSED_VISITORS different visitors were refused at the per-visitor
+ *       page limit (`limit:render`), or a verified search engine crawler
+ *       was. One visitor refused is the limit stopping a bot, not a
+ *       problem; many, or a search engine, may mean real visitors or
+ *       search ranking are paying for it. Emailed at once.
  *
- * (b)–(f) run hourly, (b)–(e) over the last few complete hours (a finding is
+ * (b)–(g) run hourly, (b)–(e) over the last few complete hours (a finding is
  * made once: rerunning a window adds nothing), and go out in one daily
- * digest, except (b) and (f), emailed at once. The digest also counts (f)'s
- * errors and refusals over 24 hours, and goes out for that count alone when
- * it isn't zero. A verified crawler (Cloudflare's verified-bot
+ * digest, except (b), (f) and (g), emailed at once. The digest also counts
+ * (f)'s errors and (g)'s refusals over 24 hours, and goes out for that count
+ * alone when it isn't zero. A verified crawler (Cloudflare's verified-bot
  * category) makes no (b)–(d) finding except (b).
  *
  * Holds IP addresses: only the admin Worker imports this module.
@@ -73,14 +78,24 @@ export const DETECTION_LIMITS = {
   contactShare: 0.8,
   /**
    * (f) Public answers in an hour that were errors (500 and over, the busy
-   * page included) or per-visitor page-limit refusals. A quiet day has none;
-   * 50 is about one a minute, too many to be a one-off.
+   * page included). A quiet day has none; 50 is about one a minute, too many
+   * to be a one-off. Page-limit refusals don't count (D-207): see (g).
    */
   spike: 50,
+  /**
+   * (g) Different visitors refused at the per-visitor page limit in an hour
+   * (D-207). One or two are a scanner or scraper being stopped (the two
+   * spike emails before D-207 were one secret-file scanner); five or more
+   * may be real people on a busy day, or a shared network.
+   */
+  refusedVisitors: 5,
 } as const;
 
 /** The rule the public pipeline sets on a visitor turned away by the per-visitor page limit (Train 8, rec. 5). */
 export const RENDER_LIMIT_RULE = 'limit:render';
+
+/** Cloudflare's verified-bot category for search engines (Googlebot, Bingbot, ...). */
+export const SEARCH_CRAWLER_BOT = 'Search Engine Crawler';
 
 /** Each kind of finding, in plain words for the owner. */
 export const FINDING_WORDS = {
@@ -96,6 +111,7 @@ export const FINDING_WORDS = {
   limit_tier3: 'Blocked for a day',
   contact_ceiling: 'Contact form near its daily ceiling',
   traffic_spike: 'Site struggling (errors or busy pages)',
+  render_refusals: 'Many visitors refused at the page limit',
   // Not a detection: each CSV download of the log, recorded before the file
   // is made (owner, 2026-12-09; security-export.ts).
   log_exported: 'Security log downloaded',
@@ -108,6 +124,7 @@ export const IMMEDIATE_KINDS: readonly FindingKind[] = [
   'admin_no_access',
   'probe_answered',
   'traffic_spike',
+  'render_refusals',
 ];
 
 /**
@@ -554,16 +571,21 @@ async function alertAnswered(db: D1Database, alert: AlertSender, now: Date): Pro
 }
 
 /**
- * The spike alert's query (f): the public site's errors and per-visitor
- * page-limit refusals between `since` and `until`. Its WHERE clause repeats
- * the partial index's (seclog migration 0002) so only those rows are read.
- * Each row counts once (a summary row past the logging allowance stands for
- * requests of every kind, so its count would mislead). Exported for tests.
+ * The query behind (f) and (g): the public site's errors and per-visitor
+ * page-limit refusals between `since` and `until`, how many different
+ * visitors were refused, and whether a verified search engine crawler was.
+ * Its WHERE clause repeats the partial index's (seclog migration 0002) so
+ * only those rows are read. Each row counts once (a summary row past the
+ * logging allowance stands for requests of every kind, so its count would
+ * mislead). Exported for tests.
  */
 export function spikeQuery(since: string, until: string): { sql: string; binds: unknown[] } {
   return {
     sql: `SELECT coalesce(sum(CASE WHEN status >= 500 THEN 1 ELSE 0 END), 0) AS errors,
-         coalesce(sum(CASE WHEN rule = '${RENDER_LIMIT_RULE}' THEN 1 ELSE 0 END), 0) AS refused
+         coalesce(sum(CASE WHEN rule = '${RENDER_LIMIT_RULE}' THEN 1 ELSE 0 END), 0) AS refused,
+         count(DISTINCT CASE WHEN rule = '${RENDER_LIMIT_RULE}' THEN visitor END) AS refusedVisitors,
+         coalesce(max(CASE WHEN rule = '${RENDER_LIMIT_RULE}' AND bot = '${SEARCH_CRAWLER_BOT}'
+           THEN 1 ELSE 0 END), 0) AS searchCrawlerRefused
        FROM log_requests
        WHERE worker = 'public' AND (status >= 500 OR rule = '${RENDER_LIMIT_RULE}')
          AND at >= ? AND at < ?`,
@@ -571,68 +593,123 @@ export function spikeQuery(since: string, until: string): { sql: string; binds: 
   };
 }
 
+/** What {@link siteTrouble} counts. */
+export interface SiteTrouble {
+  /** Answers 500 and over, the busy page included. */
+  errors: number;
+  /** Pages refused at the per-visitor page limit. */
+  refused: number;
+  /** How many different visitors those refusals went to. */
+  refusedVisitors: number;
+  /** Whether a verified search engine crawler was among them. */
+  searchCrawlerRefused: boolean;
+}
+
 /**
- * The public site's errors (500 and over, the busy page included) and
- * per-visitor page-limit refusals between `since` and `until`, by
- * {@link spikeQuery}: for the hourly spike alert and the daily email's count.
+ * The public site's errors and per-visitor page-limit refusals between
+ * `since` and `until`, by {@link spikeQuery}: for the hourly alerts and the
+ * daily email's count.
  */
 export async function siteTrouble(
   db: D1Database,
   since: string,
   until: string,
-): Promise<{ errors: number; refused: number }> {
+): Promise<SiteTrouble> {
   const q = spikeQuery(since, until);
   const row = await db
     .prepare(q.sql)
     .bind(...q.binds)
-    .first<{ errors: number; refused: number }>();
-  return { errors: row?.errors ?? 0, refused: row?.refused ?? 0 };
-}
-
-/**
- * Detection (f): the last hour's errors and page-limit refusals against the
- * threshold; a finding per run (keyed by the hour the run is in), so a spike
- * that goes on makes one finding, and one email, an hour.
- */
-async function checkSpike(db: D1Database, now: Date): Promise<NewFinding | null> {
-  const since = new Date(now.getTime() - HOUR).toISOString();
-  const until = now.toISOString();
-  const { errors, refused } = await siteTrouble(db, since, until);
-  if (errors + refused < DETECTION_LIMITS.spike) return null;
+    .first<{
+      errors: number;
+      refused: number;
+      refusedVisitors: number;
+      searchCrawlerRefused: number;
+    }>();
   return {
-    kind: 'traffic_spike',
-    dedupeKey: until.slice(0, 13),
-    visitor: '',
-    ip: '',
-    country: '',
-    asn: null,
-    since,
-    until,
-    count: errors + refused,
-    detail:
-      `In the hour to ${until.slice(11, 16)} UTC the public site answered ${errors} request${errors === 1 ? '' : 's'} ` +
-      `with an error or its "busy" page and turned away ${refused} at the per-visitor page limit`,
+    errors: row?.errors ?? 0,
+    refused: row?.refused ?? 0,
+    refusedVisitors: row?.refusedVisitors ?? 0,
+    searchCrawlerRefused: (row?.searchCrawlerRefused ?? 0) > 0,
   };
 }
 
+const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/** "R pages refused for V visitors" in plain words. */
+function refusedWords(refused: number, visitors: number): string {
+  return `${plural(refused, 'page')} refused for ${plural(visitors, 'visitor')}`;
+}
+
 /**
- * Emails the owner at once about traffic spikes not yet emailed (one email
- * a run); marked emailed only if it went, so a failed email is tried again
- * the next hour (and the daily digest carries it meanwhile).
+ * Detections (f) and (g) for the last hour: a finding per run each (keyed
+ * by the hour the run is in), so trouble that goes on makes one finding,
+ * and one email, an hour. (f) counts errors only (D-207); (g) counts
+ * different visitors refused, not refusals, so one scanner or scraper
+ * stopped by the limit makes nothing.
  */
-async function alertSpike(db: D1Database, alert: AlertSender, now: Date): Promise<void> {
-  const { results: found } = await db
+async function checkSpike(db: D1Database, now: Date): Promise<NewFinding[]> {
+  const since = new Date(now.getTime() - HOUR).toISOString();
+  const until = now.toISOString();
+  const t = await siteTrouble(db, since, until);
+  const site = { visitor: '', ip: '', country: '', asn: null, since, until };
+  const hour = `In the hour to ${until.slice(11, 16)} UTC`;
+  const out: NewFinding[] = [];
+  if (t.errors >= DETECTION_LIMITS.spike) {
+    out.push({
+      ...site,
+      kind: 'traffic_spike',
+      dedupeKey: until.slice(0, 13),
+      count: t.errors,
+      detail:
+        `${hour} the public site answered ${plural(t.errors, 'request')} with a server error or its "busy" page` +
+        (t.refused > 0
+          ? `; separately, ${refusedWords(t.refused, t.refusedVisitors)} at the per-visitor page limit`
+          : ''),
+    });
+  }
+  if (t.refusedVisitors >= DETECTION_LIMITS.refusedVisitors || t.searchCrawlerRefused) {
+    out.push({
+      ...site,
+      kind: 'render_refusals',
+      dedupeKey: until.slice(0, 13),
+      count: t.refusedVisitors,
+      detail:
+        `${hour} ${plural(t.refusedVisitors, 'different visitor')} ${t.refusedVisitors === 1 ? 'was' : 'were'} ` +
+        `refused at the per-visitor page limit (${plural(t.refused, 'page')} in all)` +
+        (t.searchCrawlerRefused ? ', a verified search engine crawler among them' : ''),
+    });
+  }
+  return out;
+}
+
+/** Findings of `kind` not yet emailed, oldest first (at most a day's). */
+async function unnotified(
+  db: D1Database,
+  kind: FindingKind,
+): Promise<Pick<Finding, 'kind' | 'dedupeKey' | 'count' | 'detail'>[]> {
+  const { results } = await db
     .prepare(
       `SELECT kind, dedupe_key AS dedupeKey, count, detail
-       FROM log_findings WHERE kind = 'traffic_spike' AND notified_at IS NULL
+       FROM log_findings WHERE kind = ? AND notified_at IS NULL
        ORDER BY at LIMIT 24`,
     )
+    .bind(kind)
     .all<Pick<Finding, 'kind' | 'dedupeKey' | 'count' | 'detail'>>();
+  return results;
+}
+
+/**
+ * Emails the owner at once about traffic spikes (f) not yet emailed (one
+ * email a run); marked emailed only if it went, so a failed email is tried
+ * again the next hour (and the daily digest carries it meanwhile).
+ */
+async function alertSpike(db: D1Database, alert: AlertSender, now: Date): Promise<void> {
+  const found = await unnotified(db, 'traffic_spike');
   const latest = found.at(-1);
   if (!latest) return;
   const lines = [
-    'The public site looks overwhelmed: many visitors got an error or the "busy, please',
-    'try again later" page.',
+    'The public site looks overwhelmed: it answered many requests with a server error',
+    'or the "busy, please try again later" page.',
     '',
     `${oneLine(latest.detail, 300)}.`,
   ];
@@ -642,11 +719,11 @@ async function alertSpike(db: D1Database, alert: AlertSender, now: Date): Promis
     'Usually this is a burst of visitors (a popular post somewhere) and passes by itself;',
     'cached pages and photos keep being served. What to look at and what you can switch,',
     'step by step: docs/runbooks/traffic-spike.md in the project (Workers and D1 metrics in',
-    'the Cloudflare dashboard, the rate-limiting rule, and the emergency switch).',
+    'the Cloudflare dashboard, the rate-limiting rule, and the emergency switches).',
     "Who is asking is on the admin's Security page. Another email follows each hour this goes on.",
   );
   const sent = await alert(
-    `Site struggling: ${latest.count} errors or busy pages in an hour`,
+    `Site struggling: ${plural(latest.count, 'error or busy page', 'errors or busy pages')} in an hour`,
     lines.join('\n'),
   );
   if (!sent) return;
@@ -654,11 +731,49 @@ async function alertSpike(db: D1Database, alert: AlertSender, now: Date): Promis
 }
 
 /**
- * Detections (b)–(e) for the last few complete hours, and (f) for the last hour. Returns how many new
+ * Emails the owner at once about page-limit refusals (g) not yet emailed,
+ * as {@link alertSpike} does. Nothing a refused visitor sees changes: they
+ * get only the generic busy page (D-103).
+ */
+async function alertRefusals(db: D1Database, alert: AlertSender, now: Date): Promise<void> {
+  const found = await unnotified(db, 'render_refusals');
+  const latest = found.at(-1);
+  if (!latest) return;
+  const crawler = latest.detail.includes('search engine crawler');
+  const lines = [
+    'Many different visitors were refused at the per-visitor page limit, which stops one',
+    'visitor asking for very many uncached pages fast. The site itself is not struggling.',
+    '',
+    `${oneLine(latest.detail, 300)}.`,
+  ];
+  if (found.length > 1) lines.push(`(Also ${found.length - 1} earlier hour(s) not yet emailed.)`);
+  lines.push(
+    '',
+    "Look at who they are on the admin's Security page (rule: page limit):",
+    '  - many addresses of one network with the same browser: one bot spread out; nothing to do.',
+    '  - many unrelated addresses during a busy spell: real visitors may be getting the busy',
+    '    page; tell Claude, the limit may need raising (docs/runbooks/traffic-spike.md, step 3).',
+  );
+  if (crawler) {
+    lines.push(
+      '  - a verified search engine crawler was refused: that can hurt search ranking; tell',
+      '    Claude (a Cloudflare rule or the site can let verified search engines through).',
+    );
+  }
+  const sent = await alert(
+    `Page limit refused ${plural(latest.count, 'visitor')} in an hour`,
+    lines.join('\n'),
+  );
+  if (!sent) return;
+  for (const f of found) await markNotified(db, f.kind, f.dedupeKey, now);
+}
+
+/**
+ * Detections (b)–(e) for the last few complete hours, and (f) and (g) for the last hour. Returns how many new
  * findings were made. `content` is the content database (security events and
  * contact messages, for (e)). With `alert`, an attack path answered and a
- * traffic spike are emailed at once (or retried, if an earlier email
- * failed); without, they wait for the digest.
+ * traffic spike and many page-limit refusals are emailed at once (or
+ * retried, if an earlier email failed); without, they wait for the digest.
  */
 export async function runDetections(
   seclog: D1Database,
@@ -772,12 +887,12 @@ export async function runDetections(
       detail: `${stored} contact messages stored today; at ${DAILY_STORE} the form takes no more until tomorrow`,
     });
   }
-  // (f) A traffic spike in the hour before this run.
-  const spike = await checkSpike(seclog, now);
-  if (spike) await add(spike);
+  // (f) and (g): errors, and page-limit refusals, in the hour before this run.
+  for (const f of await checkSpike(seclog, now)) await add(f);
   if (alert) {
     await alertAnswered(seclog, alert, now);
     await alertSpike(seclog, alert, now);
+    await alertRefusals(seclog, alert, now);
   }
   return made;
 }
@@ -785,19 +900,21 @@ export async function runDetections(
 // ------------------------------------------------------------------ the digest
 
 /**
- * The daily email's line about the public site's last 24 hours (owner,
- * 2026-12-13): server errors and busy pages, and pages refused at the
- * per-visitor limit; "0" on a good day, so the owner sees it's working.
- * Counts only, never an address. Exported for tests.
+ * The daily email's lines about the public site's last 24 hours (owner,
+ * 2026-12-13; D-207): server errors and busy pages, then, apart, pages
+ * refused at the per-visitor limit and how many visitors they went to; "0"
+ * on a good day, so the owner sees it's working. Counts only, never an
+ * address. Exported for tests.
  */
-export function siteTroubleLines(errors: number, refused: number): string[] {
+export function siteTroubleLines(t: SiteTrouble): string[] {
   const lines = [
-    `Public site errors in the last 24 hours: ${errors} server error${errors === 1 ? '' : 's'} or busy page${errors === 1 ? '' : 's'}, ` +
-      `${refused} page${refused === 1 ? '' : 's'} refused at the per-visitor limit.`,
+    `Public site, last 24 hours: ${plural(t.errors, 'server error or busy page', 'server errors or busy pages')}.`,
+    `Per-visitor page limit, last 24 hours: ${refusedWords(t.refused, t.refusedVisitors)}` +
+      (t.refused > 0 ? ' (the limit stopping bots; not errors).' : '.'),
   ];
-  if (errors + refused > 0) {
+  if (t.errors > 0) {
     lines.push(
-      'A few now and then are normal. If there are many, what to look at is in',
+      'A few errors now and then are normal. If there are many, what to look at is in',
       'docs/runbooks/traffic-spike.md in the project.',
     );
   }
@@ -806,8 +923,8 @@ export function siteTroubleLines(errors: number, refused: number): string[] {
 
 /**
  * The daily digest: every finding not yet emailed, grouped by kind, in one
- * email, with a line counting the public site's errors and page-limit
- * refusals in the last 24 hours. Sent when there are new findings or that
+ * email, with lines counting the public site's errors and, apart, its
+ * page-limit refusals in the last 24 hours. Sent when there are new findings or that
  * count isn't zero; nothing on a fully quiet day. Findings are marked as
  * emailed only if the email went, so a failed send is retried the next day.
  * Returns how many findings were emailed.
@@ -838,11 +955,13 @@ export async function sendDigest(
     new Date(now.getTime() - 24 * HOUR).toISOString(),
     now.toISOString(),
   );
-  const troubleLines = siteTroubleLines(trouble.errors, trouble.refused);
+  const troubleLines = siteTroubleLines(trouble);
   if (results.length === 0) {
     if (trouble.errors + trouble.refused === 0) return 0;
     await alert(
-      'Security log: no new findings, some public site errors',
+      trouble.errors > 0
+        ? 'Security log: no new findings, some public site errors'
+        : 'Security log: no new findings, some pages refused at the page limit',
       [
         'No new findings in the security log.',
         '',
