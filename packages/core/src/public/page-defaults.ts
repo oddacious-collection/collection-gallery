@@ -53,7 +53,7 @@ Under Creative Commons 4.0 licences, I can ask for my name to be removed from an
 
 **Visit statistics:** a small script from the site's host counts visits and measures how quickly pages load. It sets no cookies and stores nothing on your device.
 
-**Cookies:** the site sets no cookies of its own. The site's host, Cloudflare, may show some visitors a security check; passing it stores a cookie named cf_clearance for about 30 minutes, used only for that check.
+**Cookies:** the site sets no cookies of its own. Some visitors may be presented a security check; passing it stores a cookie named cf_clearance for about 30 minutes, used only for that check.
 
 **Who it's shared with:** service providers that host the site, protect it and store backups. No one else collects information about you through this site.
 
