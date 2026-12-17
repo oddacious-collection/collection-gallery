@@ -115,44 +115,54 @@ lagging copy (INV-1).
   Copies may keep answering for up to 24 hours after switching off; that is
   safe (the same catch-up rule applies). No deploy is needed either way.
 
-## 5. Emergency: a check page for one network only
+## 5. The "not a robot" check (a switch you keep ready)
 
-If one bot network causes real trouble (errors or busy pages, not just
-refusals) and step 2 doesn't stop it, challenge **that network only**
-instead of everyone. Admin → Security shows the network (AS number) of the
-heaviest addresses.
+Cloudflare's **Managed Challenge** shows a visitor a brief "checking you're
+not a robot" page; most people pass without clicking anything, and verified
+search engines are let through. Passing stores a security cookie for about
+30 minutes that only records that the visitor passed. That is allowed since
+D-210 (no tracking, listed on the Privacy page), so it is an ordinary tool:
+use it whenever bots are a nuisance, not only in an emergency.
 
-Cloudflare dashboard → your domain → **Security → WAF → Custom rules** →
-Create rule: **AS Num** equals the network's number, **and** **Verified Bot**
-(called Known Bots in some screens) is off, so Google and Bing still pass, → action **Managed Challenge** →
-Deploy.
+**Set it up once (switched off):** Cloudflare dashboard → your domain →
+**Security → WAF → Custom rules** → Create rule:
 
-Like Under Attack mode, the check page **sets a cookie** for every visitor it
-checks, an exception to the no-cookies promise (INV-3) that **you** choose
-in the moment, and it can catch real people using that network (work VPNs,
-some cloud-hosted browsers). **Delete the rule as soon as the trouble ends**
-and tell Claude, so it is noted in PROGRESS. Never leave one on as a
-standing setting.
+- Name: **Robot check**
+- **Hostname** equals `{{DOMAIN}}` (the public pages only: not `admin.`,
+  which Access protects, and not the photo host, whose files load inside
+  pages)
+- **and** **Verified Bot** (called Known Bots in some screens) equals Off
+- Action: **Managed Challenge** → **Deploy**, then flip its switch **off**
+  in the rules list.
+
+**To use it:** flip the switch **on**. To aim it at one bot network only
+(Admin → Security shows the heaviest addresses' AS number), first edit the
+rule and add **and AS Num equals** that number. Flip it off when the trouble
+ends; it takes effect in seconds either way.
+
+While it is on: the privacy crawls and the production smoke checks can't get
+through (switch it off before asking for a crawl), and an embed shown inside
+another website may not load for a visitor who hasn't passed the check yet.
 
 ## 6. Emergency only: Under Attack mode
 
 Cloudflare dashboard → your domain → **Overview** (or **Security →
 Settings**) → **Under Attack Mode** → On.
 
-Every visitor then sees a Cloudflare check page for a few seconds before the
-site, and **Cloudflare sets a cookie** in their browser. That breaks the
-site's no-cookies promise (INV-3), so it's an exception **you** choose in the
-moment, for a real attack that the steps above don't stop. Check the site and
+Every visitor then waits on a Cloudflare check page for a few seconds before the site (the same
+short security cookie as step 5). Use it only for a real attack that step 5
+doesn't stop: it slows every visit. Check the site and
 its photos in a private window after switching it on. **Switch it off as soon
 as the attack ends**, and tell Claude so it is noted in PROGRESS.
 
 Don't use Bot Fight Mode or other "challenge everyone" settings as standing
-settings: they set cookies too.
+settings: they show real visitors false checks and block the privacy crawls
+(D-210).
 
 ## 7. Afterwards
 
 - Put the rate-limiting rule back to 200 (keep "Admin skips rate limiting"),
-  delete any challenge rule from step 5, and switch Under Attack mode off.
+  switch the Robot check (step 5) off, and switch Under Attack mode off.
 - Tell Claude what you saw (the alert, the Security page, the metrics), so
   the limits and capacity can be checked against a real spike.
 - Costs: a big spike costs a few dollars to a few tens of dollars once, on
