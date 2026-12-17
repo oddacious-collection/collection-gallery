@@ -30,6 +30,12 @@ export const ADMIN_LIST_SORTS = [
 ] as const;
 export const ADMIN_LIST_MISSING = ['alt', 'photo', 'category', 'tags'] as const;
 export const ADMIN_LIST_PAGE = 100;
+/**
+ * The item list's "Per page" choices (D-208). The address keeps the choice
+ * (`size=`), so the editor's way back (Train 12) returns to the same size;
+ * a fresh visit shows {@link ADMIN_LIST_PAGE}.
+ */
+export const ADMIN_LIST_SIZES = [25, 50, 100, 200] as const;
 
 const id = z.string().regex(ULID_PATTERN);
 const day = z.iso.date();
@@ -62,6 +68,12 @@ export const AdminListQuery = z.object({
   sort: z.enum(ADMIN_LIST_SORTS).catch('updated'),
   dir: z.enum(['asc', 'desc']).catch('desc'),
   page: z.coerce.number().int().min(1).max(10_000).catch(1),
+  /** Items per page on the item list (D-208); the scroll and browse pages have their own. */
+  size: z.coerce
+    .number()
+    .int()
+    .refine((n) => (ADMIN_LIST_SIZES as readonly number[]).includes(n))
+    .optional(),
 });
 export type AdminListQuery = z.infer<typeof AdminListQuery>;
 
@@ -87,6 +99,7 @@ const PARAMS = {
   sort: 'sort',
   dir: 'dir',
   page: 'page',
+  size: 'size',
 } as const satisfies Record<keyof AdminListQuery, string>;
 
 /** What a page shows when its address doesn't say: the view and the sort. */
@@ -127,6 +140,8 @@ function hrefWith(
     if (key === 'sort' && v === defaults.sort) continue;
     if (key === 'dir' && v === 'desc') continue;
     if (key === 'page' && v === 1) continue;
+    // Only the item list pages by `size`; the default needs no mention.
+    if (key === 'size' && (defaults !== LIST_DEFAULTS || v === ADMIN_LIST_PAGE)) continue;
     // "Filed directly here" means nothing without a category.
     if (key === 'direct' && next.category === undefined) continue;
     out.set(name, String(v));
@@ -141,6 +156,11 @@ function hrefWith(
  */
 export function parseAdminListQuery(params: URLSearchParams): AdminListQuery {
   return parseWith(params, LIST_DEFAULTS);
+}
+
+/** How many items a page of the item list shows. */
+export function adminListPageSize(q: AdminListQuery): number {
+  return q.size ?? ADMIN_LIST_PAGE;
 }
 
 /** The address of the list with `change` applied (undefined removes a value). */

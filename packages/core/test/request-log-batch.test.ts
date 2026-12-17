@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DETECTION_LIMITS,
   RENDER_LIMIT_RULE,
+  SEARCH_CRAWLER_BOT,
   listFindings,
   requestRuleWords,
   runDetections,
@@ -363,7 +364,7 @@ describe('detections from minute summaries', () => {
   });
 });
 
-describe('the spike alert (rec. 7)', () => {
+describe('the spike and page-limit alerts (rec. 7, D-207)', () => {
   const now = new Date('2026-12-13T12:10:00Z');
   const recent = '2026-12-13T11:40:00.000Z';
   const errors = (n: number, over: Partial<RequestRow> = {}) =>
@@ -377,11 +378,15 @@ describe('the spike alert (rec. 7)', () => {
       }),
     );
 
-  it(`${DETECTION_LIMITS.spike} errors or page-limit refusals in the last hour: one finding, emailed at once`, async () => {
-    const half = DETECTION_LIMITS.spike / 2;
+  /** `n` refusals at the page limit, all from one visitor. */
+  const refusals = (n: number, visitor = '198.51.100.7', over: Partial<RequestRow> = {}) =>
+    errors(n, { status: 429, rule: RENDER_LIMIT_RULE, ip: visitor, visitor, ...over });
+
+  it(`${DETECTION_LIMITS.spike} errors in the last hour: one finding, emailed at once`, async () => {
     await writeRows(env.SECLOG, [
-      ...errors(half),
-      ...errors(half, { status: 429, rule: RENDER_LIMIT_RULE }),
+      ...errors(DETECTION_LIMITS.spike),
+      // Refusals are reported in its words but don't count toward it (D-207).
+      ...refusals(30),
       // Not counted: over an hour ago, on the admin, or an ordinary 404.
       ...errors(5, { at: '2026-12-13T11:00:00.000Z' }),
       ...errors(5, { worker: 'admin' }),
@@ -391,8 +396,10 @@ describe('the spike alert (rec. 7)', () => {
     expect(await runDetections(env.SECLOG, env.DB, now, alert)).toBe(1);
     const [f] = await listFindings(env.SECLOG);
     expect(f).toMatchObject({ kind: 'traffic_spike', count: DETECTION_LIMITS.spike, visitor: '' });
-    expect(f?.detail).toContain(`answered ${half} requests with an error`);
-    expect(f?.detail).toContain(`turned away ${half} at the per-visitor page limit`);
+    expect(f?.detail).toContain(
+      `answered ${DETECTION_LIMITS.spike} requests with a server error or its "busy" page`,
+    );
+    expect(f?.detail).toContain('separately, 30 pages refused for 1 visitor at the per-visitor');
     expect(f?.notifiedAt).not.toBeNull();
     expect(alert).toHaveBeenCalledOnce();
     const [subject, text] = alert.mock.calls[0] ?? [];
@@ -401,10 +408,79 @@ describe('the spike alert (rec. 7)', () => {
     );
     expect(text).toContain('docs/runbooks/traffic-spike.md');
     // No addresses in the email.
-    expect(text).not.toMatch(/\b192\.0\.2\./);
+    expect(text).not.toMatch(/\b(192\.0\.2|198\.51\.100)\./);
     // The same run again: no second finding, no second email.
     expect(await runDetections(env.SECLOG, env.DB, now, alert)).toBe(0);
     expect(alert).toHaveBeenCalledOnce();
+  });
+
+  it('one scanner refused many times, no errors: nothing (the 2026-12-17 false alarm)', async () => {
+    await writeRows(env.SECLOG, refusals(DETECTION_LIMITS.spike + 100));
+    const alert = vi.fn<AlertSender>(async () => true);
+    expect(await runDetections(env.SECLOG, env.DB, now, alert)).toBe(0);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('refusals never make up for missing errors', async () => {
+    await writeRows(env.SECLOG, [
+      ...errors(DETECTION_LIMITS.spike - 1),
+      ...refusals(40),
+      ...refusals(40, '198.51.100.8'),
+    ]);
+    expect(await runDetections(env.SECLOG, env.DB, now)).toBe(0);
+  });
+
+  it(`${DETECTION_LIMITS.refusedVisitors} different visitors refused: a page-limit finding, emailed at once`, async () => {
+    const visitors = Array.from(
+      { length: DETECTION_LIMITS.refusedVisitors },
+      (_, i) => `198.51.100.${i + 1}`,
+    );
+    await writeRows(
+      env.SECLOG,
+      visitors.flatMap((v, i) => refusals(i + 1, v)),
+    );
+    const pages = (visitors.length * (visitors.length + 1)) / 2;
+    const alert = vi.fn<AlertSender>(async () => true);
+    expect(await runDetections(env.SECLOG, env.DB, now, alert)).toBe(1);
+    const [f] = await listFindings(env.SECLOG);
+    expect(f).toMatchObject({
+      kind: 'render_refusals',
+      count: DETECTION_LIMITS.refusedVisitors,
+      visitor: '',
+    });
+    expect(f?.detail).toBe(
+      `In the hour to 12:10 UTC ${DETECTION_LIMITS.refusedVisitors} different visitors were refused at the per-visitor page limit (${pages} pages in all)`,
+    );
+    expect(alert).toHaveBeenCalledOnce();
+    const [subject, text] = alert.mock.calls[0] ?? [];
+    expect(subject).toBe(
+      `Page limit refused ${DETECTION_LIMITS.refusedVisitors} visitors in an hour`,
+    );
+    expect(text).toContain('The site itself is not struggling.');
+    expect(text).not.toContain('search ranking');
+    expect(text).not.toMatch(/\b198\.51\.100\./);
+  });
+
+  it('one visitor fewer: nothing', async () => {
+    await writeRows(
+      env.SECLOG,
+      Array.from({ length: DETECTION_LIMITS.refusedVisitors - 1 }, (_, i) =>
+        refusals(20, `198.51.100.${i + 1}`),
+      ).flat(),
+    );
+    expect(await runDetections(env.SECLOG, env.DB, now)).toBe(0);
+  });
+
+  it('a verified search engine crawler refused even once: a finding that says so', async () => {
+    await writeRows(env.SECLOG, refusals(1, '203.0.113.9', { bot: SEARCH_CRAWLER_BOT }));
+    const alert = vi.fn<AlertSender>(async () => true);
+    expect(await runDetections(env.SECLOG, env.DB, now, alert)).toBe(1);
+    const [f] = await listFindings(env.SECLOG);
+    expect(f?.kind).toBe('render_refusals');
+    expect(f?.detail).toContain('1 different visitor was refused');
+    expect(f?.detail).toContain('a verified search engine crawler among them');
+    expect(alert.mock.calls[0]?.[0]).toBe('Page limit refused 1 visitor in an hour');
+    expect(alert.mock.calls[0]?.[1]).toContain('search ranking');
   });
 
   it('one short of the threshold: nothing', async () => {
@@ -458,7 +534,7 @@ describe("the daily email's 24-hour error count (owner, 2026-12-13)", () => {
   const trouble = (at: string, over: Partial<RequestRow> = {}) =>
     row(at, { ip: '192.0.2.40', visitor: '192.0.2.40', status: 503, rule: 'busy', ...over });
 
-  it('counts the public errors and page-limit refusals of the last 24 hours, each row once', async () => {
+  it('counts the public errors and page-limit refusals of the last 24 hours, each row once, and the visitors refused', async () => {
     await writeRows(env.SECLOG, [
       trouble(ago(1)),
       trouble(ago(24 * 60 - 1), { status: 500, rule: '' }),
@@ -479,6 +555,8 @@ describe("the daily email's 24-hour error count (owner, 2026-12-13)", () => {
     expect(await siteTrouble(env.SECLOG, ago(24 * 60), now.toISOString())).toEqual({
       errors: 4,
       refused: 2,
+      refusedVisitors: 1,
+      searchCrawlerRefused: false,
     });
   });
 
@@ -504,11 +582,26 @@ describe("the daily email's 24-hour error count (owner, 2026-12-13)", () => {
     expect(alert).toHaveBeenCalledOnce();
     const [subject, text] = alert.mock.calls[0] ?? [];
     expect(subject).toBe('Security log: no new findings, some public site errors');
+    expect(text).toContain('Public site, last 24 hours: 2 server errors or busy pages.');
     expect(text).toContain(
-      'Public site errors in the last 24 hours: 2 server errors or busy pages, 1 page refused at the per-visitor limit.',
+      'Per-visitor page limit, last 24 hours: 1 page refused for 1 visitor (the limit stopping bots; not errors).',
     );
     expect(text).toContain('docs/runbooks/traffic-spike.md');
     expect(text).not.toMatch(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/);
+  });
+
+  it('no findings, only refusals: says so, not "errors", and no runbook', async () => {
+    await writeRows(env.SECLOG, [
+      trouble(ago(30), { status: 429, rule: RENDER_LIMIT_RULE }),
+      trouble(ago(31), { status: 429, rule: RENDER_LIMIT_RULE }),
+    ]);
+    const alert = vi.fn<AlertSender>(async () => true);
+    expect(await sendDigest(env.SECLOG, alert, now)).toBe(0);
+    const [subject, text] = alert.mock.calls[0] ?? [];
+    expect(subject).toBe('Security log: no new findings, some pages refused at the page limit');
+    expect(text).toContain('Public site, last 24 hours: 0 server errors or busy pages.');
+    expect(text).toContain('2 pages refused for 1 visitor');
+    expect(text).not.toContain('traffic-spike.md');
   });
 
   it('findings and no errors: the line says 0, without the runbook', async () => {
@@ -520,8 +613,9 @@ describe("the daily email's 24-hour error count (owner, 2026-12-13)", () => {
     expect(await sendDigest(env.SECLOG, alert, now)).toBe(1);
     const [subject, text] = alert.mock.calls[0] ?? [];
     expect(subject).toBe('Security log: 1 new finding');
+    expect(text).toContain('Public site, last 24 hours: 0 server errors or busy pages.');
     expect(text).toContain(
-      'Public site errors in the last 24 hours: 0 server errors or busy pages, 0 pages refused at the per-visitor limit.',
+      'Per-visitor page limit, last 24 hours: 0 pages refused for 0 visitors.',
     );
     expect(text).not.toContain('traffic-spike.md');
     expect(text).not.toMatch(/\b192\.0\.2\./);
@@ -538,7 +632,7 @@ describe("the daily email's 24-hour error count (owner, 2026-12-13)", () => {
     expect(alert).toHaveBeenCalledOnce();
     const text = alert.mock.calls[0]?.[1] ?? '';
     expect(text).toContain('Very heavy use');
-    expect(text).toContain('1 server error or busy page, 0 pages refused');
+    expect(text).toContain('Public site, last 24 hours: 1 server error or busy page.');
     expect(text).toContain('docs/runbooks/traffic-spike.md');
   });
 });

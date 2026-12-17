@@ -192,8 +192,23 @@ const STRIPPED_HEADERS = [
  * sets no cookies at all, and on admin the only cookie is Access's own
  * `CF_Authorization`, which Cloudflare sets at the edge, not via the Worker.
  */
+/**
+ * The one exception to the admin's `no-store` (D-208): a photo file the admin
+ * shows (`/media/<key>`) may stay in the owner's own browser for a day, so a
+ * list of 100 thumbnails isn't fetched again on every visit (it tripped the
+ * zone's per-address flood rule, 2026-12-17). Keys are never reused (MED-13),
+ * so a file never changes; `private`: no shared cache keeps it. The same
+ * value as the public site's photos (public/media.ts). An admin answer keeps
+ * its Cache-Control only if it is exactly this.
+ */
+export const ADMIN_PHOTO_CACHE_CONTROL = 'private, max-age=86400, immutable';
+
 export function withSecurityHeaders(response: Response, opts: HeaderOptions): Response {
   // Responses from fetch() / ASSETS have immutable headers; rebuild.
+  const keepPhotoCache =
+    opts.host === 'admin' &&
+    response.status === 200 &&
+    response.headers.get('cache-control') === ADMIN_PHOTO_CACHE_CONTROL;
   const out = new Response(response.body, response);
   for (const name of STRIPPED_HEADERS) out.headers.delete(name);
   out.headers.delete('set-cookie');
@@ -204,6 +219,7 @@ export function withSecurityHeaders(response: Response, opts: HeaderOptions): Re
     const sandboxed = attachment && name.startsWith('Content-Security-Policy');
     out.headers.set(name, sandboxed ? `${value}; sandbox` : value);
   }
+  if (keepPhotoCache) out.headers.set('Cache-Control', ADMIN_PHOTO_CACHE_CONTROL);
   return out;
 }
 

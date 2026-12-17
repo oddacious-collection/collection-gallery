@@ -24,7 +24,9 @@ import { collectionSummary } from '../src/admin/dashboard.ts';
 import { DomainError } from '../src/admin/domain-error.ts';
 import { clearFixMark, fixMarksFor, getFixMark, setFixMark } from '../src/admin/fix-marks.ts';
 import {
+  ADMIN_LIST_PAGE,
   adminListHref,
+  adminListPageSize,
   parseAdminListQuery,
   parseScrollQuery,
   scrollHref,
@@ -209,6 +211,32 @@ describe('the item list: new filters and sort', () => {
     expect(await ids(list(`cat=${parent}&direct=1`))).toEqual([inParent.id]);
     // Without a category, "directly" means nothing and isn't kept in the address.
     expect(adminListHref(list('direct=1'))).toBe('/items');
+  });
+
+  it('"Per page" (D-208): 25, 50, 100 or 200, kept in the address, anything else ignored', async () => {
+    expect(adminListPageSize(list(''))).toBe(ADMIN_LIST_PAGE);
+    expect(adminListPageSize(list('size=25'))).toBe(25);
+    expect(adminListPageSize(list('size=200'))).toBe(200);
+    for (const odd of ['size=7', 'size=1000', 'size=abc', 'size=-25', 'size=25.5']) {
+      expect(adminListPageSize(list(odd))).toBe(ADMIN_LIST_PAGE);
+    }
+    // Kept in every link (the editor's way back included), the default left out.
+    expect(adminListHref(list('view=draft&size=25'), { page: 2 })).toBe(
+      '/items?view=draft&page=2&size=25',
+    );
+    expect(adminListHref(list('size=50'), { size: ADMIN_LIST_PAGE })).toBe('/items');
+    // The review scroll has its own page size: it doesn't carry the list's.
+    expect(scrollHref(list('view=draft&size=25'))).not.toContain('size=');
+    // The database query honours it.
+    const cat = (await createCategory(env.DB, { name: uniq('Per page') }, ACTOR)).id;
+    for (let i = 0; i < 3; i++) {
+      const item = await createItem(env.DB, { title: uniq(`Per page ${i}`) }, ACTOR);
+      await setItemCategories(env.DB, item.id, [cat], ACTOR);
+    }
+    const q = list(`cat=${cat}&size=25`);
+    const { rows, total } = await searchAdminItems(env.DB, q, 2);
+    expect(rows).toHaveLength(2);
+    expect(total).toBe(3);
   });
 
   it('"newest" sorts by when it was posted, else when it was added', async () => {

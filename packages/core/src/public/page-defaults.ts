@@ -53,6 +53,8 @@ Under Creative Commons 4.0 licences, I can ask for my name to be removed from an
 
 **Visit statistics:** a small script from the site's host counts visits and measures how quickly pages load. It sets no cookies and stores nothing on your device.
 
+**Cookies:** some visitors may be presented a security check; passing it stores a cookie for about 30 minutes.
+
 **Who it's shared with:** service providers that host the site, protect it and store backups. No one else collects information about you through this site.
 
 **Do Not Track:** the site doesn't track you across other sites, so there's nothing for Do Not Track signals to turn off.
