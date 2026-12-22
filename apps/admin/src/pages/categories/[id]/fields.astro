@@ -1,14 +1,17 @@
 ---
 /**
- * The fields a category picks, in order (D-79). Its subcategories use them
+ * A category's own page: its cover photo (D-214), the fields it picks, its
+ * embed code and its suggested tags. The fields are in order (D-79). Its subcategories use them
  * too (CNT-04). Every button sends the whole new list, so the page needs no
  * script of its own; ↑/↓ also work with a keyboard (D-86).
  */
 import { env } from 'cloudflare:workers';
+import { categoryCovers } from '@cg/core/public';
 import {
   FIELD_TYPE_LABEL,
   categoryFieldIds,
   categoryTagNames,
+  chosenCover,
   inheritedTagNames,
   listCategoryTree,
   listFields,
@@ -16,20 +19,35 @@ import {
 } from '@cg/core/admin';
 import Admin from '../../../layouts/Admin.astro';
 import { embedSnippet } from '../../../lib/embed.ts';
+import '../../../styles/browse.css';
 
 const id = String(Astro.params['id']);
-const [tree, fields, picked, suggested, inheritedTags, allTags] = await Promise.all([
+const [tree, fields, picked, suggested, inheritedTags, allTags, chosen] = await Promise.all([
   listCategoryTree(env.DB),
   listFields(env.DB),
   categoryFieldIds(env.DB, id),
   categoryTagNames(env.DB, id),
   inheritedTagNames(env.DB, id),
   listTags(env.DB),
+  chosenCover(env.DB, id),
 ]);
 // Existing tag names, for suggestions and "Did you mean…?" while typing (scripts/item-tags.ts).
 const knownTags = JSON.stringify(allTags.filter((t) => t.deletedAt === null).map((t) => t.name));
 const category = tree.find((c) => c.id === id);
 if (!category) return new Response(null, { status: 404 });
+
+// What the public site shows for it now, from the public site's own query.
+const publicCover = (await categoryCovers(env.DB, [category.slug])).get(category.slug);
+const publicThumb = publicCover?.sources[0]?.key ?? null;
+const shownThumb = chosen ? chosen.thumbKey : publicThumb;
+const UNUSED = {
+  draft: 'its item is a draft',
+  private: 'its item is private',
+  wishlist: 'its item is on the wishlist',
+  trashed: 'its item is in the trash',
+  photo_removed: 'the photo was removed from its item',
+  moved: `its item is no longer in ${category.name} or a subcategory`,
+};
 
 const byId = new Map(fields.map((f) => [f.id, f]));
 // Ancestors, top first, with the fields they pick (inherited here).
@@ -61,11 +79,60 @@ const moved = (from: number, to: number) => {
 };
 ---
 
-<Admin title={`Fields and tags for ${category.name} · Admin`}>
+<Admin title={`Cover, fields and tags for ${category.name} · Admin`}>
   <p>
     <a href="/categories">← Categories</a>
   </p>
-  <h1>Fields and tags for {category.name}</h1>
+  <h1>Cover, fields and tags for {category.name}</h1>
+
+  <section class="card" id="cover">
+    <h2>Cover photo</h2>
+    <div class="cover-now">
+      {shownThumb && <img class="tile-photo" src={`/media/${shownThumb}`} alt="" />}
+      <div>
+        {chosen ? (
+          <p>
+            Chosen by you, from <a href={`/items/${chosen.itemId}`}>{chosen.itemTitle}</a>.
+          </p>
+        ) : (
+          <p>Automatic (newest item).</p>
+        )}
+        {chosen?.unused && (
+          <p class="warning">
+            The public site is using the automatic cover for now, because {UNUSED[chosen.unused]}.
+            Your choice is kept, and comes back by itself when that changes.
+          </p>
+        )}
+        {!chosen && !publicCover && (
+          <p class="hint">There is no public item with a photo here yet, so there is no cover.</p>
+        )}
+        {category.parentId !== null && (
+          <p class="hint">
+            The public site shows covers for top-level categories only. This one shows in{' '}
+            <a href={`/browse/${category.parentId}`}>Browse</a>.
+          </p>
+        )}
+      </div>
+    </div>
+    <div class="actions">
+      <a class="button-link" href={`/categories/${id}/cover`}>
+        Choose
+      </a>
+      {chosen && (
+        <button
+          type="button"
+          data-api={`/api/categories/${id}/cover`}
+          data-method="PUT"
+          data-body={JSON.stringify({ mediaId: null })}
+          data-then="reload"
+        >
+          Back to automatic
+        </button>
+      )}
+    </div>
+  </section>
+
+  <h2>Fields</h2>
   <p class="hint">
     Items in {category.name} and its subcategories get these fields. An item shows each field once,
     even if several of its categories pick it. Define new fields on the <a href="/fields">Fields</a>{' '}

@@ -1,0 +1,96 @@
+---
+/**
+ * Choose a category's cover photo (D-214): every photo of the items in it and
+ * its subcategories, 60 a page, public items' first. Pressing one saves it
+ * and goes back to the category's page. No script of its own (scripts/api.ts).
+ */
+import { env } from 'cloudflare:workers';
+import {
+  COVER_PAGE,
+  categoryTrail,
+  chosenCover,
+  coverChoices,
+  parseBrowseTarget,
+} from '@cg/core/admin';
+import Admin from '../../../layouts/Admin.astro';
+import { STATUS_LABEL } from '../../../lib/format.ts';
+import '../../../styles/browse.css';
+
+const id = String(Astro.params['id']);
+const target = parseBrowseTarget(id);
+if (target === null || target === 'uncategorized') return new Response(null, { status: 404 });
+const trail = await categoryTrail(env.DB, id);
+if (trail === null) return new Response(null, { status: 404 });
+const name = trail[trail.length - 1]?.name ?? '';
+
+const asked = Number(Astro.url.searchParams.get('page') ?? '1');
+const page = Number.isInteger(asked) && asked >= 1 && asked <= 10_000 ? asked : 1;
+const [{ photos, total }, chosen] = await Promise.all([
+  coverChoices(env.DB, id, page),
+  chosenCover(env.DB, id),
+]);
+const pages = Math.max(1, Math.ceil(total / COVER_PAGE));
+const back = `/categories/${id}/fields#cover`;
+const href = (n: number) => `/categories/${id}/cover${n > 1 ? `?page=${n}` : ''}`;
+---
+
+<Admin title={`Cover photo for ${name} · Admin`}>
+  <p>
+    <a href={back}>← {name}</a>
+  </p>
+  <h1>Cover photo for {name}</h1>
+  <p class="hint">
+    Press a photo to use it. These are the photos of the items in {name} and its subcategories:
+    public items first, then the rest, newest first. A photo of an item that isn't public only shows
+    on the public site once the item is.
+  </p>
+  {photos.length === 0 ? (
+    <p class="muted">{total === 0 ? 'No photos here yet.' : 'No more photos.'}</p>
+  ) : (
+    <ul class="browse-grid">
+      {photos.map((p) => (
+        <li>
+          <button
+            type="button"
+            class="tile-pick"
+            aria-label={`Use photo ${p.photo} of ${p.itemTitle}`}
+            data-api={`/api/categories/${id}/cover`}
+            data-method="PUT"
+            data-body={JSON.stringify({ mediaId: p.mediaId })}
+            data-then={`redirect:${back}`}
+          >
+            {p.thumbKey ? (
+              <img class="tile-photo" src={`/media/${p.thumbKey}`} alt="" loading="lazy" />
+            ) : (
+              <span class="tile-photo" aria-hidden="true" />
+            )}
+            <span class="tile-text">
+              <span class="tile-name">{p.itemTitle}</span>
+            </span>
+          </button>
+          {(p.state !== 'public' || p.mediaId === chosen?.mediaId) && (
+            <p class="tile-badges">
+              {p.mediaId === chosen?.mediaId && <span class="badge">Cover now</span>}
+              {p.state === 'wishlist' ? (
+                <span class="badge wishlist">Wishlist</span>
+              ) : (
+                p.state !== 'public' && (
+                  <span class={`badge ${p.state}`}>{STATUS_LABEL[p.state]}</span>
+                )
+              )}
+            </p>
+          )}
+        </li>
+      ))}
+    </ul>
+  )}
+  {(pages > 1 || page > 1) && (
+    <nav class="filters" aria-label="Pages">
+      {page > 1 && <a href={href(Math.min(page - 1, pages))}>← Previous</a>}
+      <span class="hint">
+        Page {page} of {pages} ({total.toLocaleString('en-US')} photo{total === 1 ? '' : 's'})
+      </span>
+      {page < pages && <a href={href(page + 1)}>Next →</a>}
+    </nav>
+  )}
+</Admin>

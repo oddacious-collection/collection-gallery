@@ -27,6 +27,7 @@ export { AdminConfigSchema, type AdminConfig } from './config.ts';
 export type { AccessResult, AccessFailure, AccessVerifyOptions } from './access.ts';
 export * from './items.ts';
 export * from './categories.ts';
+export * from './category-cover.ts';
 export * from './fields.ts';
 export * from './tags.ts';
 export * from './category-tags.ts';

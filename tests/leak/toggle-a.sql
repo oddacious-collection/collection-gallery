@@ -12,3 +12,5 @@ SELECT i.id, i.title, i.description,
 FROM items i
 WHERE i.id IN ('01SENTA0000000000000000001', '01SENTB0000000000000000001')
   AND i.status = 'public' AND i.kind = 'owned' AND i.deleted_at IS NULL;
+-- Train 16 (D-214): the top-level test category's chosen cover is the private item's photo.
+UPDATE categories SET cover_media_id = '01SENTM0000000000000000001' WHERE id = '01SENTC0000000000000000001';

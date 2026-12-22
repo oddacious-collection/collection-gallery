@@ -24,7 +24,7 @@ On the live site, search engines can find every public item, collection and list
 You can show an item, or a whole category, on another website (a blog, a forum that allows it, a friend's page):
 
 - **An item:** on the item's page in the admin, open **Show it on another website** (only on public items) and copy the code.
-- **A category:** on **Categories**, open the category's **Fields & tags** page; the code is in **Show it on another website**.
+- **A category:** on **Categories**, open the category's **Cover, fields & tags** page; the code is in **Show it on another website**.
 
 Paste the code where the other site lets you add HTML. It shows the photo (or the six latest items of the category), the title, your credit and licence, and links back here. Nothing else from this site can be shown inside another website.
 

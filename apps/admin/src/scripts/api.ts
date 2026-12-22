@@ -123,6 +123,8 @@ const REASONS: Record<string, string> = {
   nothing_to_change: 'nothing was changed',
   already_withdrawn:
     'this grant is already withdrawn; reinstate it first to record a different withdrawal',
+  photo_not_in_category:
+    "that photo's item isn't in this category any more, or it was deleted; reload the page",
   not_items_photo: "a chosen photo isn't on this item any more; reload the page",
   photos_need_item: 'photos can only be chosen for an item',
   unknown_item: 'that item was deleted',
