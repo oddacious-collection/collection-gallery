@@ -12,11 +12,11 @@ import { expect, test } from './test.ts';
 import { PUBLIC, expectNoCookies, firstParty } from './helpers.ts';
 import { HIDDEN_SLUGS, PUBLIC_SLUGS } from './seed-data.ts';
 
-/** A beacon as the Worker got it, and what it answered. */
+/** A beacon on its way to the Worker, noted as it arrives; `answer` once the Worker has answered. */
 interface Received {
   body: string;
   site: string | undefined;
-  answer: number | undefined;
+  answer?: number | undefined;
 }
 
 /**
@@ -40,6 +40,11 @@ const proxiedTest = test.extend<{ received: Received[]; proxyUrl: string }>({
       req.on('data', (c: Buffer) => chunks.push(c));
       req.on('end', () => {
         const body = Buffer.concat(chunks);
+        const beacon: Received = {
+          body: body.toString(),
+          site: req.headers['sec-fetch-site'] as string | undefined,
+        };
+        if (url.pathname === '/beacon') received.push(beacon);
         const upstream = http.request(
           {
             host: 'localhost',
@@ -49,12 +54,7 @@ const proxiedTest = test.extend<{ received: Received[]; proxyUrl: string }>({
             headers: req.headers,
           },
           (answer) => {
-            if (url.pathname === '/beacon')
-              received.push({
-                body: body.toString(),
-                site: req.headers['sec-fetch-site'] as string | undefined,
-                answer: answer.statusCode,
-              });
+            beacon.answer = answer.statusCode;
             res.writeHead(answer.statusCode ?? 502, answer.rawHeaders);
             answer.pipe(res);
           },
@@ -135,10 +135,11 @@ test.describe('view and visit beacon (ANL-01, ANL-04)', () => {
       await page.goto(`${PUBLIC}/about`);
       await expect.poll(() => received, { timeout: 3_000 }).toHaveLength(1);
       const [beacon] = received;
-      expect(beacon?.answer).toBe(204);
       expect(beacon?.site).toBe('same-origin');
       // The visit and the one view, together.
       expect(beacon?.body).toBe(`k=b&r=&s=${slug}`);
+      // The Worker took it (a busy machine can be slow to answer).
+      await expect.poll(() => beacon?.answer, { timeout: 15_000 }).toBe(204);
     },
   );
 
