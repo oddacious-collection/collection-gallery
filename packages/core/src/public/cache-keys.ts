@@ -29,7 +29,7 @@
  * values the page would treat the same are merged, so the page a visitor
  * gets is the page they asked for.
  */
-import { LIST_SORTS, MAX_AWAY, MAX_FILTER_VALUES } from './catalog.ts';
+import { LIST_SORTS, MAX_FILTER_VALUES } from './catalog.ts';
 import { SHUFFLE_CODE } from './shuffle.ts';
 
 /** Tracking parameters: dropped from every cacheable address, never redirected for. */
@@ -92,7 +92,6 @@ const slugs =
 const PARAMS: Record<string, Normalise> = {
   cat: slugs(MAX_FILTER_VALUES),
   tag: slugs(MAX_FILTER_VALUES),
-  away: slugs(Math.min(MAX_FILTER_VALUES, MAX_AWAY)),
   from: first((v) => (MONTH.test(v) ? v : null)),
   to: first((v) => (MONTH.test(v) ? v : null)),
   sort: first((v) => ((LIST_SORTS as readonly string[]).includes(v) ? v : null)),
@@ -142,8 +141,8 @@ interface Route {
   special?: Record<string, Normalise>;
 }
 
-/** listOptionsFromUrl (lib/context.ts): filters, sort, shuffle, away. */
-const LIST_OPTIONS = ['cat', 'tag', 'from', 'to', 'sort', 'shuffle', 'n', 'away'];
+/** listOptionsFromUrl (lib/context.ts): filters, sort, shuffle. */
+const LIST_OPTIONS = ['cat', 'tag', 'from', 'to', 'sort', 'shuffle', 'n'];
 const PAGE = (params: readonly string[], fields = false): Route => ({
   cls: 'page',
   params,
@@ -210,7 +209,7 @@ export interface CacheableAddress {
 /**
  * The address's cache class and clean form, or null for an address that is
  * never kept (search, a search's feed or item page, contact, shuffle, likes,
- * beacons, slideshow, media files, anything unknown).
+ * beacons, media files, anything unknown).
  */
 export function cacheableAddress(url: URL): CacheableAddress | null {
   const route = routeFor(url.pathname);
@@ -235,7 +234,7 @@ export function cacheableAddress(url: URL): CacheableAddress | null {
   const clean = kept.some(([name]) => name === 'shuffle')
     ? kept
     : kept.filter(([name]) => name !== 'n');
-  // Stable sort by name: repeated parameters (tag, cat, away) keep their order.
+  // Stable sort by name: repeated parameters (tag, cat) keep their order.
   clean.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   const out = new URL(url.origin + url.pathname);
   for (const [name, value] of clean) out.searchParams.append(name, value);

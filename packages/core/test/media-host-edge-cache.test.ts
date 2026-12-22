@@ -227,7 +227,6 @@ describe('edge caching of pages (M7 step 5)', () => {
     expect(pageCacheable('/feed')).toBe(true);
     expect(pageCacheable('/embed/item/x')).toBe(true);
     expect(pageCacheable('/sitemap.xml')).toBe(true);
-    expect(pageCacheable('/slideshow')).toBe(false);
     expect(pageCacheable('/shuffle/abc')).toBe(false);
     expect(pageCacheable('/contact')).toBe(false);
     expect(pageCacheable('/like')).toBe(false);
@@ -241,7 +240,6 @@ describe('edge caching of pages (M7 step 5)', () => {
     for (const [url, env, method] of [
       [`${PUBLIC_ORIGIN}/search?q=iron`, cachingEnv, 'GET'],
       [`${PUBLIC_ORIGIN}/feed?q=iron&offset=2`, cachingEnv, 'GET'],
-      [`${PUBLIC_ORIGIN}/slideshow`, cachingEnv, 'GET'],
       [`${PUBLIC_ORIGIN}/item/x`, publicEnv(), 'GET'],
     ] as const) {
       const app = page();

@@ -1,7 +1,7 @@
 /**
  * The home page is the feed (D-NEW-C-1, amending PUB-01): every public item,
- * newest first, Newest | Oldest in view, the Latest | Collections switch
- * (sidebar on wide screens, tab row on phones). The old `/items` is a
+ * newest first, Newest | Oldest in view. The bar on every page (Latest,
+ * Collections, Surprise me; D-211) is tested in top-bar.spec.ts. The old `/items` is a
  * permanent redirect to `/` (D-NEW-P-1). Everything works without JavaScript.
  */
 import type { Page } from '@playwright/test';
@@ -18,8 +18,7 @@ test.describe('home page = the feed (D-NEW-C-1)', () => {
   }) => {
     await page.goto(`${PUBLIC}/`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Collection Gallery');
-    await expect(page.locator('main .intro a[data-surprise]')).toHaveAttribute('href', '/shuffle');
-    await expect(page.locator('main a[href="/slideshow"]')).toBeVisible();
+    await expect(page.locator('main a[data-surprise], a[href^="/slideshow"]')).toHaveCount(0);
     await expect(page.getByText('Recently posted')).toHaveCount(0);
     const shown = await slugs(page);
     expect(shown.indexOf('seymchan-pallasite-slice')).toBeGreaterThanOrEqual(0);
@@ -98,33 +97,8 @@ test.describe('home page = the feed (D-NEW-C-1)', () => {
     expect(sitemap).toMatch(/<loc>[^<]*\/collections<\/loc>/);
   });
 
-  test('header: Latest and Collections elsewhere, left to the switch on home and Collections', async ({
-    page,
-  }) => {
-    await page.goto(`${PUBLIC}/about`);
-    const site = page.getByRole('navigation', { name: 'Site', exact: true });
-    await expect(site.getByRole('link', { name: 'Latest' })).toHaveAttribute('href', '/');
-    await expect(site.getByRole('link', { name: 'Collections' })).toHaveAttribute(
-      'href',
-      '/collections',
-    );
-    await expect(page.getByRole('navigation', { name: 'Browse' })).toHaveCount(0);
-    for (const path of ['/', '/collections']) {
-      await page.goto(`${PUBLIC}${path}`);
-      await expect(page.getByRole('navigation', { name: 'Site', exact: true })).toHaveCount(0);
-      await expect(page.getByRole('navigation', { name: 'Browse' })).toBeVisible();
-    }
-  });
-
-  test('Collections: the switch, the top-level photo tiles, then every collection', async ({
-    page,
-  }) => {
+  test('Collections: the top-level photo tiles, then every collection', async ({ page }) => {
     await page.goto(`${PUBLIC}/collections`);
-    const browse = page.getByRole('navigation', { name: 'Browse' });
-    await expect(browse.getByRole('link', { name: 'Collections' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
     const tiles = page.locator('main .card-grid .card a');
     await expect(tiles.filter({ hasText: 'Meteorites' })).toHaveAttribute(
       'href',
@@ -134,20 +108,6 @@ test.describe('home page = the feed (D-NEW-C-1)', () => {
     // Subcategories stay in the list, not the tiles.
     await expect(tiles.filter({ hasText: 'Pallasites' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Every collection' })).toBeVisible();
-    await browse.getByRole('link', { name: 'Latest' }).click();
-    await expect(page).toHaveURL(`${PUBLIC}/`);
-  });
-
-  test('the switch is a sidebar on wide screens and a tab row on phones', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(`${PUBLIC}/`);
-    const browse = page.getByRole('navigation', { name: 'Browse' });
-    const feed = page.locator('[data-feed]');
-    const wide = { nav: await browse.boundingBox(), feed: await feed.boundingBox() };
-    expect(wide.nav && wide.feed && wide.nav.x + wide.nav.width <= wide.feed.x).toBe(true);
-    await page.setViewportSize({ width: 375, height: 800 });
-    const phone = { nav: await browse.boundingBox(), feed: await feed.boundingBox() };
-    expect(phone.nav && phone.feed && phone.nav.y + phone.nav.height <= phone.feed.y).toBe(true);
   });
 });
 
@@ -164,7 +124,7 @@ test.describe('home page without JavaScript (D-NEW-C-1)', () => {
     await expect(page).toHaveURL(`${PUBLIC}/?sort=oldest`);
     expect(await slugs(page)).toContain('signed-poetry-chapbook');
     await page
-      .getByRole('navigation', { name: 'Browse' })
+      .getByRole('navigation', { name: 'Site', exact: true })
       .getByRole('link', { name: 'Collections' })
       .click();
     await expect(page).toHaveURL(`${PUBLIC}/collections`);

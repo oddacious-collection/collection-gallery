@@ -30,10 +30,10 @@ interface Props {
   /** schema.org JSON-LD for this page (RGT-04), public data only. */
   structuredData?: unknown;
   /**
-   * The page shows the Latest | Collections switch itself (home and
-   * Collections, D-NEW-C-1), so the header leaves out the same two links.
+   * Where the bar's "Surprise me" goes: a new shuffle of everything, or, on
+   * an item a shuffle landed on, that shuffle's next item (no repeats, D-83).
    */
-  switcher?: boolean;
+  surpriseHref?: string | undefined;
   /**
    * The not-found page (never fails: memory, one read, else defaults) or the
    * busy page (never reads the database, I-2; no beacon either, so a busy
@@ -51,7 +51,7 @@ const {
   query = '',
   noindex = false,
   structuredData,
-  switcher = false,
+  surpriseHref = '/shuffle',
   errorPage,
 } = Astro.props;
 const site =
@@ -68,6 +68,12 @@ const canonicalUrl = canonical
   ? absolute(Number.isInteger(pageNo) && pageNo > 1 ? `${canonical}?page=${pageNo}` : canonical)
   : null;
 const variant = [...Astro.url.searchParams.keys()].some((k) => k !== 'page');
+// The bar's current link (D-211): the page itself, or the section it is in.
+// Never on an error page: every not-found answer must be the same (PUB-15).
+const path = errorPage ? '' : Astro.url.pathname;
+const onLatest = path === '/' ? 'page' : undefined;
+const onCollections =
+  path === '/collections' ? 'page' : path.startsWith('/category/') ? 'true' : undefined;
 const robots = noindex || variant || errorPage ? 'noindex, follow' : null;
 ---
 
@@ -112,12 +118,18 @@ const robots = noindex || variant || errorPage ? 'noindex, follow' : null;
         <a class="site-name" href="/">
           {site.name}
         </a>
-        {!switcher && (
-          <nav class="site-nav" aria-label="Site">
-            <a href="/">Latest</a>
-            <a href="/collections">Collections</a>
-          </nav>
-        )}
+        <!-- The same three links on every page, in view while scrolling (D-211). -->
+        <nav class="site-nav" aria-label="Site">
+          <a href="/" aria-current={onLatest}>
+            Latest
+          </a>
+          <a href="/collections" aria-current={onCollections}>
+            Collections
+          </a>
+          <a href={surpriseHref} data-surprise>
+            Surprise me
+          </a>
+        </nav>
         <form class="site-search" action="/search" method="get" role="search">
           <label class="visually-hidden" for="site-q">
             Search the collection
@@ -162,6 +174,10 @@ const robots = noindex || variant || errorPage ? 'noindex, follow' : null;
     )}
   </body>
 </html>
+
+{!bare && <script>
+  import '../scripts/surprise.ts';
+</script>}
 
 {errorPage !== 'busy' && <script>
   // Visits and views (M6 step 3): first-party daily counts, nothing stored.

@@ -1,7 +1,7 @@
 ---
 /**
  * Home (D-NEW-C-1, amending PUB-01): every public item as the feed, newest
- * first, with Newest / Oldest in view and the Latest | Collections switch.
+ * first, with Newest / Oldest in view.
  * The old `/items` is a 301 to this page, query kept (D-NEW-P-1).
  */
 import Base from '../layouts/Base.astro';
@@ -17,7 +17,7 @@ if (list instanceof Response) return list;
 const description = `${site.owner}'s collection of collections.`;
 ---
 
-<Base title={site.name} description={description} canonical="/" switcher>
+<Base title={site.name} description={description} canonical="/">
   <HomeFeed list={list} name={site.name} description={description} />
 </Base>
 
@@ -25,5 +25,4 @@ const description = `${site.owner}'s collection of collections.`;
   import '../scripts/feed.ts';
   import '../scripts/masonry.ts';
   import '../scripts/filters.ts';
-  import '../scripts/surprise.ts';
 </script>

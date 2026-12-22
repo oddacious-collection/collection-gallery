@@ -74,19 +74,17 @@ describe('settings (ADM-15)', () => {
   it('defaults when unset; saves valid values; audits changes', async () => {
     const before = await getSettings(env.DB, DEFAULTS);
     expect(before.ownerName).toBe('Insignificant Nobody');
-    expect(before.slideshowSeconds).toBe(6);
     expect(before.watermarkText).toBe('© {owner} · {domain}');
 
     const audits = await count('audit_log', "action = 'settings.update'");
     const changed = await updateSettings(
       env.DB,
-      { siteName: '  Oddacious   Treasures ', slideshowSeconds: '9', watermarkEnabled: false },
+      { siteName: '  Oddacious   Treasures ', watermarkEnabled: false },
       ACTOR,
     );
-    expect(changed.sort()).toEqual(['site_name', 'slideshow_seconds', 'watermark_enabled']);
+    expect(changed.sort()).toEqual(['site_name', 'watermark_enabled']);
     const after = await getSettings(env.DB, DEFAULTS);
     expect(after.siteName).toBe('Oddacious Treasures');
-    expect(after.slideshowSeconds).toBe(9);
     expect(after.watermarkEnabled).toBe(false);
     expect(await count('audit_log', "action = 'settings.update'")).toBe(audits + 1);
     // Saving the same values again changes nothing and logs nothing.
@@ -97,9 +95,9 @@ describe('settings (ADM-15)', () => {
   it('refuses invalid values, saving none of the batch', async () => {
     const before = await getSettings(env.DB, DEFAULTS);
     for (const bad of [
-      { slideshowSeconds: 2, siteName: 'Changed' },
-      { slideshowSeconds: 16 },
-      { defaultLicense: 'public-domain' },
+      { defaultLicense: 'public-domain', siteName: 'Changed' },
+      // Removed with the slideshow (D-211): no longer a setting.
+      { slideshowSeconds: 9 },
       { siteName: '   ' },
       { ownerName: 'x'.repeat(101) },
       { unknownKey: 'x' },

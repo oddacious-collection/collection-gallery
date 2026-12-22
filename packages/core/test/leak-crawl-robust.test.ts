@@ -190,7 +190,6 @@ describe('crawler: a differing 404 is compared with an unknown address at that m
     expect(controlPathFor('/embed/item/abc', 't')).toBe('/embed/item/leak-suite-unknown-t');
     expect(controlPathFor('/category/a', 't')).toBe('/category/leak-suite-unknown-t');
     expect(controlPathFor('/embed/category/a', 't')).toBe('/embed/category/leak-suite-unknown-t');
-    expect(controlPathFor('/slideshow?in=a', 't')).toBe('/slideshow?in=leak-suite-unknown-t');
     expect(controlPathFor('/dashboard?range=all', 't')).toBe('/leak-suite-unknown-t');
   });
 });

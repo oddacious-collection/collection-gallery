@@ -108,8 +108,11 @@ test.describe('wide screens: a sticky list beside the items', () => {
     await page.evaluate(() => window.scrollTo(0, 1500));
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(500);
     const after = await box(nav);
-    expect(after.y).toBeGreaterThanOrEqual(0);
-    expect(after.y).toBeLessThan(40);
+    // Just under the bar, which stays too (D-211).
+    const bar = await box(page.locator('.site-header'));
+    expect(bar.y).toBe(0);
+    expect(after.y).toBeGreaterThanOrEqual(bar.height);
+    expect(after.y).toBeLessThan(bar.height + 40);
   });
 
   test('links keep the view, and the keyboard reaches them with a visible focus', async ({

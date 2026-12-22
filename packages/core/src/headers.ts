@@ -85,7 +85,7 @@ const DENIED_FEATURES = [
 ] as const;
 
 export function permissionsPolicy(host: HostKind): string {
-  // autoplay: muted feed video (PUB-06); fullscreen: slideshow (PUB-11).
+  // autoplay: muted feed video (PUB-06); fullscreen: the browser's own video player.
   // Admin only: camera (photographing items / barcode scan, ADM-01, ADM-14)
   // and screen-wake-lock (the phone screen stays on while a video is
   // processed on the device, D-63). The public site denies both.

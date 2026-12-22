@@ -17,13 +17,13 @@
 Pick a range at the top of this part: **7 days**, **30 days**, **90 days**, **A year**, **Everything**, or your own **From** and **To** dates. Every number below follows it.
 
 - **Visits**: pages opened from outside the site (a search engine, another site, a link in an app or a bookmark). Moving around the site doesn't count again.
-- **Item views**: an item stayed on screen for a second, in the feed, on its page or in a slideshow.
+- **Item views**: an item stayed on screen for a second, in the feed or on its page.
 - **Likes**: at most one per visitor per item per day.
 - **From search engines**: of the visits that came from another site, how many came from a search engine (Google, Bing, DuckDuckGo and others).
 - **Top items** and **Categories**: views and likes.
 - **Where from**: country, and region where Cloudflare knows it. Never a city, never an address.
 - **Where visits came from**: the other sites, by name only (never the page). "Directly" means typed, bookmarked or from an app.
-- **What people used**: Surprise me, slideshows, filters, sorts, searches, embeds on other sites, and photo requests.
+- **What people used**: Surprise me, filters, sorts, searches, embeds on other sites, and photo requests.
 - **Searches that found nothing**: what people looked for and didn't find, as typed. A good list of things to add or tag. Kept 90 days.
 - **Pages not found**: addresses that didn't exist. Most are robots probing for weaknesses; a real one usually means a broken link somewhere.
 - **Rate limits**: how often each limit let someone through or refused them, and how many visitors that was. [Security](security.md) has the details and lets you lift a limit.

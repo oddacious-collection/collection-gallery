@@ -511,7 +511,7 @@ describe('renderOnce, directly', () => {
 });
 
 describe('search and the other live routes are never cached', () => {
-  it.each(['/search?q=iron', '/feed?q=iron&offset=0&limit=2', '/slideshow', '/contact'])(
+  it.each(['/search?q=iron', '/feed?q=iron&offset=0&limit=2', '/contact'])(
     '%s renders every time',
     async (path) => {
       const cache = await freshCache();
@@ -573,7 +573,7 @@ describe('key hygiene', () => {
   });
 
   it('keeps every parameter the site itself puts in its links', async () => {
-    const { contextQuery, differentHref } = await import('../../../apps/public/src/lib/context.ts');
+    const { contextQuery } = await import('../../../apps/public/src/lib/context.ts');
     const contexts = [
       { kind: 'all' as const },
       { kind: 'all' as const, sort: 'oldest' as const },
@@ -589,7 +589,6 @@ describe('key hygiene', () => {
           to: '2024-12',
           fields: [{ key: 'weight', value: '10', min: 1, max: 20 }],
         },
-        away: ['books'],
         sort: 'title' as const,
       },
       { kind: 'search' as const, q: 'iron', category: 'rocks' },
@@ -618,7 +617,8 @@ describe('key hygiene', () => {
       '/category/rocks?view=masonry&page=3&sort=oldest',
       '/item/x/similar?view=list',
       '/item/x/photo/2',
-      differentHref({ categories: [{ trail: [{ slug: 'rocks' }] }] }),
+      '/shuffle',
+      '/shuffle/abcdefgh?n=4',
     ];
     const sorted = (u: URL) => [...u.searchParams].map((kv) => kv.join('=')).sort();
     for (const link of links) {
@@ -725,7 +725,7 @@ describe("rec. 5: a per-visitor limit on renders the cache couldn't answer", () 
     expect(keys).toEqual(['render:2001:0db8:0001:0002::/64']);
   });
 
-  it('counts misses (pages, 404s, slideshow) but never hits, photos, search, likes or beacons', async () => {
+  it('counts misses (pages, 404s) but never hits, photos, search, likes or beacons', async () => {
     const cache = await freshCache();
     const app = busyApp();
     const { limiter, keys } = counting(true);
@@ -733,13 +733,12 @@ describe("rec. 5: a per-visitor limit on renders the cache couldn't answer", () 
     clock += 1_000;
     await call(app, '/item/x', { cache, limiter }); // a hit
     await call(app, '/no-such-page', { cache, limiter });
-    await call(app, '/slideshow', { cache, limiter });
     await call(app, '/search?q=iron', { cache, limiter });
     await call(app, '/feed?q=iron', { cache, limiter });
     await call(app, '/like?s=x', { cache, limiter });
     await call(app, '/shuffle', { cache, limiter });
     await call(app, `/media/${randomKey()}`, { cache, limiter });
-    expect(keys).toHaveLength(3);
+    expect(keys).toHaveLength(2);
   });
 
   it('applies with caching off too (local and staging have a high limit instead)', async () => {

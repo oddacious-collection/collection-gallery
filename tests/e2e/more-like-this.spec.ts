@@ -56,16 +56,17 @@ test.describe('More like this (discovery step 1)', () => {
     for (const img of await row.locator('img').all()) {
       expect((await img.getAttribute('alt'))?.trim()).toBeTruthy();
     }
-    // Keyboard order: the item's own links ("Something completely
-    // different" last among them), then the row.
+    // Keyboard order: the item's own links, then the row.
     const order = await page.evaluate(() => {
       const links = [...document.querySelectorAll('a[href]')];
-      const different = links.findIndex((a) => a.textContent?.includes('completely different'));
+      const own = links.findLastIndex((a) =>
+        a.closest('article[data-slug="gibeon-iron-meteorite"]'),
+      );
       const first = links.findIndex((a) => a.closest('.more-like-this'));
-      return { different, first };
+      return { own, first };
     });
-    expect(order.different).toBeGreaterThan(-1);
-    expect(order.first).toBeGreaterThan(order.different);
+    expect(order.own).toBeGreaterThan(-1);
+    expect(order.first).toBeGreaterThan(order.own);
   });
 
   test('the full list: grid and list views, headers, no leaks, accessible in both colour modes', async ({

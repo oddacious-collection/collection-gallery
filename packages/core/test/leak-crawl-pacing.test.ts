@@ -1,7 +1,7 @@
 /**
  * The leak crawler paces every request the Worker may count against a
  * per-visitor limit (D-105), so it is never refused. Since R-14, search
- * words in item, feed and slideshow addresses count as a search unless the
+ * words in item and feed addresses count as a search unless the
  * Worker remembers that search; the crawler mirrors that, erring towards
  * pacing.
  */
@@ -29,7 +29,6 @@ describe('crawler pacing (D-105, R-14)', () => {
       '/item/gibeon-iron-meteorite?q=iron',
       '/item/gibeon-iron-meteorite?in=meteorites&q=iron',
       '/feed?q=iron&offset=0&limit=5',
-      '/slideshow?q=iron&i=2',
       'http://localhost:4321/item/a?q=%20iron',
     ]) {
       expect(limitedActionOf(path, BASE), path).toBe('search');
@@ -45,7 +44,6 @@ describe('crawler pacing (D-105, R-14)', () => {
       '/item/gibeon-iron-meteorite?in=meteorites',
       '/item/gibeon-iron-meteorite/photo/1?q=iron',
       '/feed?in=meteorites&offset=0&limit=5',
-      '/slideshow',
       '/items?q=iron',
       '/category/meteorites?q=iron',
       '/embed/item/gibeon-iron-meteorite?q=iron',
@@ -64,7 +62,6 @@ describe('crawler pacing (D-105, R-14)', () => {
       '/item/gibeon-iron-meteorite?q=iron',
       '/item/seymchan-pallasite-slice?q=iron&shuffle=abcd1234&n=4',
       '/feed?q=iron&offset=10&limit=5',
-      '/slideshow?q=iron&i=7',
     ]) {
       expect(searchKeyOf(same, BASE), same).toBe(key);
     }

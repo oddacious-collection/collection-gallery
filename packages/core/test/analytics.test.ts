@@ -184,7 +184,8 @@ describe('feature use', () => {
     expect(metrics(nav('/shuffle'), 302)).toEqual(['surprise']);
     expect(metrics(nav('/shuffle/abc123?n=1'), 302)).toEqual([]);
     expect(metrics(nav('/shuffle/abc123?n=2'), 302)).toEqual(['another_surprise']);
-    expect(metrics(nav('/slideshow?i=0'))).toEqual(['slideshow']);
+    // The slideshow is gone (D-211): its old address counts nothing.
+    expect(metrics(nav('/slideshow?i=0'))).toEqual([]);
     expect(metrics(nav('/embed/item/x'))).toEqual(['embed:item']);
     expect(metrics(nav('/contact?item=x&photo=1'))).toEqual(['ask_photo']);
     expect(metrics(nav('/contact'))).toEqual([]);
@@ -208,17 +209,17 @@ describe('feature use', () => {
   });
 
   it('leaves out fetches, bots, failures and anything but GET', () => {
-    const fetchReq = new Request(`${PUBLIC_ORIGIN}/slideshow?i=1`, {
+    const fetchReq = new Request(`${PUBLIC_ORIGIN}/embed/item/x`, {
       headers: { 'user-agent': CHROME, 'sec-fetch-mode': 'cors' },
     });
     expect(featureUse(fetchReq, 200)).toEqual([]);
     expect(
-      featureUse(nav('/slideshow', 'Googlebot/2.1 (+http://www.google.com/bot.html)'), 200),
+      featureUse(nav('/embed/item/x', 'Googlebot/2.1 (+http://www.google.com/bot.html)'), 200),
     ).toEqual([]);
-    expect(featureUse(nav('/slideshow'), 404)).toEqual([]);
+    expect(featureUse(nav('/embed/item/x'), 404)).toEqual([]);
     expect(
       featureUse(
-        new Request(`${PUBLIC_ORIGIN}/slideshow`, {
+        new Request(`${PUBLIC_ORIGIN}/embed/item/x`, {
           method: 'HEAD',
           headers: { 'sec-fetch-mode': 'navigate' },
         }),
@@ -250,15 +251,13 @@ describe('feature use', () => {
       { analytics: () => ({ db: env.DB, limiter: allowAll }) },
     );
     const day = dayOf(new Date());
-    const before = await count('analytics_daily', "metric = 'slideshow' AND date = ?", day);
-    for (const r of [nav('/slideshow'), nav('/nowhere?secret=1')]) {
+    const before = await count('analytics_daily', "metric = 'embed' AND date = ?", day);
+    for (const r of [nav('/embed/item/x'), nav('/nowhere?secret=1')]) {
       const ctx = createExecutionContext();
       await pipeline(r, publicEnv(), ctx);
       await waitOnExecutionContext(ctx);
     }
-    expect(await count('analytics_daily', "metric = 'slideshow' AND date = ?", day)).toBe(
-      before + 1,
-    );
+    expect(await count('analytics_daily', "metric = 'embed' AND date = ?", day)).toBe(before + 1);
     expect(await count('not_found_paths', "path = '/nowhere' AND date = ?", day)).toBe(1);
 
     const post = (path: string) =>
@@ -278,10 +277,10 @@ describe('feature use', () => {
       asked++;
       return Promise.resolve(false);
     };
-    const before = await count('analytics_daily', "metric = 'slideshow' AND date = ?", day);
-    await recordRequest(env.DB, nav('/slideshow'), 200, new Date(), no);
+    const before = await count('analytics_daily', "metric = 'embed' AND date = ?", day);
+    await recordRequest(env.DB, nav('/embed/item/x'), 200, new Date(), no);
     await recordRequest(env.DB, nav('/limited-404'), 404, new Date(), no);
-    expect(await count('analytics_daily', "metric = 'slideshow' AND date = ?", day)).toBe(before);
+    expect(await count('analytics_daily', "metric = 'embed' AND date = ?", day)).toBe(before);
     expect(await count('not_found_paths', "path = '/limited-404'")).toBe(0);
     expect(asked).toBe(2);
     // A plain page with nothing to count never reaches the limit.

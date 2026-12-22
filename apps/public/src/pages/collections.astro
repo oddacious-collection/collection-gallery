@@ -1,13 +1,11 @@
 ---
 /**
- * Collections (owner feedback 2026-11-24; D-NEW-C-1): the other side of the
- * home page's Latest | Collections switch. The top-level collections as
- * photo tiles (moved here from the home page), then every public category as
+ * Collections (owner feedback 2026-11-24; D-NEW-C-1): "Collections" in the
+ * bar on every page (D-211). The top-level collections as photo tiles (moved here from the home page), then every public category as
  * one nested list with item counts, so any collection is one click away.
  */
 import { categoryCovers, listPublicCategories, type PublicCategory } from '@cg/core/public';
 import Base from '../layouts/Base.astro';
-import BrowseSwitch from '../components/BrowseSwitch.astro';
 import CategoryList from '../components/CategoryList.astro';
 import CategoryTiles from '../components/CategoryTiles.astro';
 import { siteInfo } from '../lib/site.ts';
@@ -32,24 +30,17 @@ for (const c of all) {
 const top = byParent.get(null) ?? [];
 ---
 
-<Base
-  title="Collections"
-  description="Every collection, at a glance."
-  canonical="/collections"
-  switcher
->
-  <BrowseSwitch current="collections">
-    <h1>Collections</h1>
-    {all.length === 0 ? (
-      <p class="muted">Nothing posted yet.</p>
-    ) : (
-      <>
-        <CategoryTiles categories={top} covers={covers} eagerCount={2} />
-        <section aria-labelledby="every-h">
-          <h2 id="every-h">Every collection</h2>
-          <CategoryList byParent={byParent} parent={null} />
-        </section>
-      </>
-    )}
-  </BrowseSwitch>
+<Base title="Collections" description="Every collection, at a glance." canonical="/collections">
+  <h1>Collections</h1>
+  {all.length === 0 ? (
+    <p class="muted">Nothing posted yet.</p>
+  ) : (
+    <>
+      <CategoryTiles categories={top} covers={covers} eagerCount={2} />
+      <section aria-labelledby="every-h">
+        <h2 id="every-h">Every collection</h2>
+        <CategoryList byParent={byParent} parent={null} />
+      </section>
+    </>
+  )}
 </Base>

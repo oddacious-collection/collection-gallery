@@ -30,7 +30,6 @@ export interface SiteInfo {
   owner: string;
   /** The site-wide default licence (RGT-01). */
   license: LicenseInfo;
-  slideshowSeconds: number;
   contactEnabled: boolean;
   /** Switched on in Settings AND set up (Turnstile keys, addresses): the form takes messages. */
   contactOpen: boolean;
@@ -76,12 +75,10 @@ async function readSiteInfo(db: PublicReadDb): Promise<SiteInfo> {
 }
 
 function fromSettings(s: PublicSettings): SiteInfo {
-  const seconds = Number(s.slideshow_seconds);
   return {
     name: s.site_name?.trim() || DEFAULT_SITE_NAME,
     owner: s.owner_name?.trim() || env.OWNER_NAME,
     license: LICENSE_INFO[isLicense(s.default_license) ? s.default_license : SITE_DEFAULT_LICENSE],
-    slideshowSeconds: Number.isInteger(seconds) && seconds >= 3 && seconds <= 15 ? seconds : 6,
     contactEnabled: s.contact_enabled !== '0',
     contactOpen: s.contact_enabled !== '0' && contactConfigured(),
   };

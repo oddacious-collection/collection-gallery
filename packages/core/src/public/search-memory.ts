@@ -2,10 +2,9 @@
  * Remembered searches (R-14, D-131's open question). A search's result list
  * is kept for a few minutes in Cloudflare's Cache API (the data centre's
  * cache: free, nothing to set up), so paging through results, following them
- * item by item, the feed and the slideshow reuse it instead of searching
- * again. Only a search that isn't remembered counts against the visitor's
- * search limit (D-105); before this, search words in an item, feed or
- * slideshow address ran the search with no limit at all.
+ * item by item and scrolling the feed reuse it instead of searching again. Only a search that isn't remembered counts against the visitor's
+ * search limit (D-105); before this, search words in an item or feed
+ * address ran the search with no limit at all.
  *
  * The Cache API does nothing on workers.dev and behind Access (staging, and
  * production before launch), so "remembered" has a second half that works

@@ -36,7 +36,6 @@ import {
   contextQuery,
   listOptionsFromUrl,
   oldTagRedirect,
-  scopeQuery,
   pageFromUrl,
   viewFromUrl,
 } from '../../lib/context.ts';
@@ -192,14 +191,6 @@ const toggle =
           {children.length > 0 &&
             (descendants ? ', including subcategories' : ' filed directly here')}
         </h2>
-        <div class="list-actions">
-          <a class="surprise" href={`/shuffle${scopeQuery(context)}`} data-surprise>
-            Surprise me
-          </a>
-          <a class="surprise" href={`/slideshow${contextQuery(context)}`}>
-            Play slideshow
-          </a>
-        </div>
         <ViewSwitch view={view} defaultView="feed" class="list-wide" />
         <FilterPanel
           context={context}
@@ -252,5 +243,4 @@ const toggle =
   import '../../scripts/feed.ts';
   import '../../scripts/masonry.ts';
   import '../../scripts/filters.ts';
-  import '../../scripts/surprise.ts';
 </script>

@@ -88,8 +88,8 @@ describe('batched counts (Train 8, rec. 3)', () => {
       queueVisit(db, 'reddit.com', where, day),
       queueVisit(db, 'reddit.com', where, day),
       queueVisit(db, '', where, day),
-      recordRequest(db, nav('/slideshow'), 200, day),
-      recordRequest(db, nav('/slideshow'), 200, day),
+      recordRequest(db, nav('/contact?item=x&photo=1'), 200, day),
+      recordRequest(db, nav('/contact?item=x&photo=1'), 200, day),
       recordRequest(db, nav('/batched-missing'), 404, day),
     ]);
     expect(calls.batches).toBe(1);
@@ -109,10 +109,10 @@ describe('batched counts (Train 8, rec. 3)', () => {
       { host: '', count: 1 },
       { host: 'reddit.com', count: 2 },
     ]);
-    const slideshow = await env.DB.prepare(
-      "SELECT count FROM analytics_daily WHERE metric = 'slideshow' AND date = '2033-05-01'",
+    const asked = await env.DB.prepare(
+      "SELECT count FROM analytics_daily WHERE metric = 'ask_photo' AND date = '2033-05-01'",
     ).first<{ count: number }>();
-    expect(slideshow?.count).toBe(2);
+    expect(asked?.count).toBe(2);
     const missing = await env.DB.prepare(
       "SELECT count FROM not_found_paths WHERE path = '/batched-missing' AND date = '2033-05-01'",
     ).first<{ count: number }>();

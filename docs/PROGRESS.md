@@ -34,8 +34,19 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 - **Don't rate-limit the owner in the admin area: confirmed and fixed in Train 13** (D-208, D-209; see "Train 13" below). The cause was the Cloudflare flood rule (error 1015, 2026-12-17): each admin list fetched about 100 thumbnails again. The admin Worker's own limiters stay (the Suggest-tags spend guard, the security-log write limits).
 - **Meta's indexing crawler (`meta-webindexer`) → your call, no rush** (found 2026-12-17). Cloudflare files it as "Page Preview"; about 45,000 requests a day from about 200 Meta addresses, the same item pages about 1,000 times each in two days, all answered normally (mostly from the cache), never refused. Harmless to the site's load. Meta uses it for its AI search. If you'd rather it didn't index the site: a `robots.txt` line or a Cloudflare rule (free); say so.
 - **The Security page undercounts a short burst → small, with R-10 tuning** (found 2026-12-17). A summary row (attack paths, not-found answers past the first 10 a minute) is written with count 1 and the rest wait in memory for the next minute's row; a scanner that stops within the minute never gets that row, so its 100+ requests show as about 15. Fix: write the pending count when the minute ends, or count in the row the request was refused in.
+- **The Dashboard undercounts Surprise me → small, any train** (found 2026-12-21). It counts only page loads; with JavaScript the button asks in the background first, so nearly every use goes uncounted. Fix: count the button's own request too (it has its own header), and not when refused.
 - Optional read-only MCP server (after M7), takedown helper, copyright registration package.
 - **Not wanted (owner, 2026-12-10):** the CC BY-SA option for Wikimedia ("Let's not do the wikipedia thing"); desktop HEIC decoding ("ok skip the HEIC decoder for desktop": the free workarounds are enough, uploading from the iPhone, the "Most Compatible" camera format, Windows Photos "Save as" JPEG; the decoder would be a 1–1.5 MB LGPL parser in the admin; revisit only if HEIC files from the PC become a regular nuisance).
+
+## Train 14: the same bar on every page (built 2026-12-21, waiting for your look on staging; D-211)
+
+You found "Something completely different" too close to Surprise me, wanted Latest, Collections and Surprise me on every page, and the slideshow gone.
+
+- **One bar at the top of every page:** Latest, Collections, Surprise me and search. It stays while you scroll; on phones only the row of three links stays (about 55 px). Home's sidebar and tabs are gone. On a phone, home's first photo starts about 150 px higher.
+- **Surprise me picks from everything, from anywhere**, and doesn't repeat while you keep pressing it.
+- **Removed:** "Something completely different", "Another surprise" (now just Surprise me) and the slideshow, with its setting. Old addresses: a "completely different" link opens its item; `/slideshow` is "not found".
+- **Speed and load (D-204):** every page stays cacheable, no new database reads, nothing per item; the slideshow's and `away=`'s uncached renders are gone. Public JavaScript for all pages together: 7.4 KB. No migration.
+- **Dates stay in UTC** (you asked, 2026-12-21): an item published in the US evening shows the next day's date. Pacific time would need daylight-saving rules in the pages, the month filter, RSS and search data, for a date nobody can tell is off.
 
 ## Train 13: honest spike alerts and lighter admin lists (in production 2026-12-17: train-final run 50123547466, main 871dab2; #169; D-207 to D-210)
 
