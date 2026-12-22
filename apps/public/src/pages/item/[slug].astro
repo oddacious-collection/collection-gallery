@@ -97,7 +97,7 @@ const next = around.cards[position > 0 ? 2 : 1];
 const total = around.total;
 
 // Shuffle mode (D-83): "Surprise me" in the bar goes on with this shuffle, so
-// nothing repeats. An old link to a shuffle of one list only (before D-211)
+// nothing repeats. An old link to a shuffle of one list only (before D-213)
 // starts a new one: Surprise me now always picks from everything.
 const surpriseHref =
   context.shuffle && !scopeQuery(context)
@@ -105,7 +105,7 @@ const surpriseHref =
     : undefined;
 
 // Back to the list the visitor came from. The whole collection needs no link
-// of its own: that is "Latest" in the bar (D-211).
+// of its own: that is "Latest" in the bar (D-213).
 let back: { href: string; label: string } | null = null;
 if (context.kind === 'category') {
   const ctx = context;

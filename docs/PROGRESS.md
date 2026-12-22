@@ -38,7 +38,7 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 - Optional read-only MCP server (after M7), takedown helper, copyright registration package.
 - **Not wanted (owner, 2026-12-10):** the CC BY-SA option for Wikimedia ("Let's not do the wikipedia thing"); desktop HEIC decoding ("ok skip the HEIC decoder for desktop": the free workarounds are enough, uploading from the iPhone, the "Most Compatible" camera format, Windows Photos "Save as" JPEG; the decoder would be a 1–1.5 MB LGPL parser in the admin; revisit only if HEIC files from the PC become a regular nuisance).
 
-## Train 14: the same bar on every page (built 2026-12-21, waiting for your look on staging; D-211)
+## Train 15: the same bar on every page (built 2026-12-21, waiting for your look on staging; D-213)
 
 You found "Something completely different" too close to Surprise me, wanted Latest, Collections and Surprise me on every page, and the slideshow gone.
 

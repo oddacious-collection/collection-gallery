@@ -1,6 +1,6 @@
 /**
  * A list's header on phones (D-205, owner 2026-12-14, option B; Surprise me
- * moved to the bar and the slideshow went, D-211): the count shares a row with one "Feed ·
+ * moved to the bar and the slideshow went, D-213): the count shares a row with one "Feed ·
  * Filter" button, which holds the view switch, Newest | Oldest (home), the
  * category toggle and the filters. So the first photo starts higher on
  * home, category and search pages. Computers keep every control in view.
@@ -44,7 +44,7 @@ async function expectTapTarget(l: Locator): Promise<void> {
 
 // The first photo's top must be at most this far down the page.
 const LIMITS = [
-  { path: '/', top: 440 } /* about 296 since D-211 */,
+  { path: '/', top: 440 } /* about 296 since D-213 */,
   { path: '/category/meteorites', top: 620 },
   { path: '/search?q=meteorite', top: 630 },
 ];

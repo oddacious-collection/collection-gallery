@@ -271,7 +271,7 @@ input[type='search']::placeholder {
 }
 
 /*
- * The bar on every page (D-211): the name, Latest | Collections | Surprise me
+ * The bar on every page (D-213): the name, Latest | Collections | Surprise me
  * and the search box. It stays in view while scrolling. Under 60rem the links
  * are its last row and only that row stays: the bar sticks with everything
  * above the links (--bar-above) past the top edge. The rows have fixed

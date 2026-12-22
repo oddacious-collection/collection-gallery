@@ -103,7 +103,7 @@ describe('surprises over public items', () => {
   });
 });
 
-describe('old "Something completely different" links (removed, D-211)', () => {
+describe('old "Something completely different" links (removed, D-213)', () => {
   it('open the item, in the same shuffle code but of everything', () => {
     const ctx = contextFromUrl(
       new URL('https://x.test/item/a?away=books&away=maps&shuffle=abcd1234&n=2'),

@@ -1,5 +1,5 @@
 /**
- * The bar on every page (D-211): Latest, Collections and Surprise me, in the
+ * The bar on every page (D-213): Latest, Collections and Surprise me, in the
  * same place everywhere, and still in view after scrolling. On phones only
  * the row of links stays, so photos keep the screen. Needs the seeded data
  * (public-site.spec.ts).

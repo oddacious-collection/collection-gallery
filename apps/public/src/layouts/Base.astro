@@ -68,7 +68,7 @@ const canonicalUrl = canonical
   ? absolute(Number.isInteger(pageNo) && pageNo > 1 ? `${canonical}?page=${pageNo}` : canonical)
   : null;
 const variant = [...Astro.url.searchParams.keys()].some((k) => k !== 'page');
-// The bar's current link (D-211): the page itself, or the section it is in.
+// The bar's current link (D-213): the page itself, or the section it is in.
 // Never on an error page: every not-found answer must be the same (PUB-15).
 const path = errorPage ? '' : Astro.url.pathname;
 const onLatest = path === '/' ? 'page' : undefined;
@@ -118,7 +118,7 @@ const robots = noindex || variant || errorPage ? 'noindex, follow' : null;
         <a class="site-name" href="/">
           {site.name}
         </a>
-        <!-- The same three links on every page, in view while scrolling (D-211). -->
+        <!-- The same three links on every page, in view while scrolling (D-213). -->
         <nav class="site-nav" aria-label="Site">
           <a href="/" aria-current={onLatest}>
             Latest

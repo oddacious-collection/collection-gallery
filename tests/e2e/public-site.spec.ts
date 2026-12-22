@@ -166,7 +166,7 @@ test.describe('not found (PUB-15) and redirects', () => {
       expectSecurityHeaders(res, 'public');
     }
     // M5: embeds (PUB-13) of anything non-public are the same 404, and so is
-    // the slideshow's old address (removed, D-211). Embed headers depend on the path alone (framing is
+    // the slideshow's old address (removed, D-213). Embed headers depend on the path alone (framing is
     // allowed under /embed/), so only the status and body are compared.
     for (const url of [
       ...HIDDEN_SLUGS.map((s) => `/embed/item/${s}`),
@@ -853,7 +853,7 @@ test.describe('browsing lists (owner feedback 2026-11-24)', () => {
     ).toHaveAttribute('href', '/item/gibeon-iron-meteorite');
   });
 
-  test('home is the feed; the bar leads to Collections (D-NEW-C-1, D-211)', async ({ page }) => {
+  test('home is the feed; the bar leads to Collections (D-NEW-C-1, D-213)', async ({ page }) => {
     await page.goto(`${PUBLIC}/`);
     await expect(page.locator('main [data-feed] article').first()).toBeVisible();
     await page

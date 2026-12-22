@@ -1,7 +1,7 @@
 # Plan: discovery ("More like this" and "Something completely different")
 
 Status: **built** (D-156, D-157, D-173). **"Something completely different" was
-removed on 2026-12-21** (D-211): it did nearly the same as Surprise me, which is
+removed on 2026-12-21** (D-213): it did nearly the same as Surprise me, which is
 now in the bar on every page. The rest of this plan stands.
 
 ## Why

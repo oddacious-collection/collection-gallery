@@ -1,7 +1,7 @@
 /**
  * The home page is the feed (D-NEW-C-1, amending PUB-01): every public item,
  * newest first, Newest | Oldest in view. The bar on every page (Latest,
- * Collections, Surprise me; D-211) is tested in top-bar.spec.ts. The old `/items` is a
+ * Collections, Surprise me; D-213) is tested in top-bar.spec.ts. The old `/items` is a
  * permanent redirect to `/` (D-NEW-P-1). Everything works without JavaScript.
  */
 import type { Page } from '@playwright/test';

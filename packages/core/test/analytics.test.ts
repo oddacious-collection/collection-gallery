@@ -184,7 +184,7 @@ describe('feature use', () => {
     expect(metrics(nav('/shuffle'), 302)).toEqual(['surprise']);
     expect(metrics(nav('/shuffle/abc123?n=1'), 302)).toEqual([]);
     expect(metrics(nav('/shuffle/abc123?n=2'), 302)).toEqual(['another_surprise']);
-    // The slideshow is gone (D-211): its old address counts nothing.
+    // The slideshow is gone (D-213): its old address counts nothing.
     expect(metrics(nav('/slideshow?i=0'))).toEqual([]);
     expect(metrics(nav('/embed/item/x'))).toEqual(['embed:item']);
     expect(metrics(nav('/contact?item=x&photo=1'))).toEqual(['ask_photo']);

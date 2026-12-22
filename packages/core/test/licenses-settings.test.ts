@@ -96,7 +96,7 @@ describe('settings (ADM-15)', () => {
     const before = await getSettings(env.DB, DEFAULTS);
     for (const bad of [
       { defaultLicense: 'public-domain', siteName: 'Changed' },
-      // Removed with the slideshow (D-211): no longer a setting.
+      // Removed with the slideshow (D-213): no longer a setting.
       { slideshowSeconds: 9 },
       { siteName: '   ' },
       { ownerName: 'x'.repeat(101) },
