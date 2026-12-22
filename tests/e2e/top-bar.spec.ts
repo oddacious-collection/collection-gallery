@@ -43,6 +43,38 @@ async function box(l: Locator) {
   return b;
 }
 
+test('the bar fits every width, also in a wide font and with a long name', async ({ page }) => {
+  await page.goto(`${PUBLIC}/`);
+  // The font is the device's own, and some are a fifth wider than others:
+  // Verdana and DejaVu Sans are about the widest (Windows/Mac and Linux).
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty('--font-sans', "Verdana, 'DejaVu Sans', sans-serif");
+    const name = document.querySelector('.site-name');
+    if (name) name.textContent = 'Oddities and Curiosities';
+  });
+  for (const width of [320, 344, 360, 375, 393, 430, 639, 640, 768, 959, 960, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 700 });
+    const bar = await page.evaluate(() => {
+      const right = (s: string) =>
+        [...document.querySelectorAll(s)].map((e) => e.getBoundingClientRect().right);
+      return {
+        scroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        right: Math.max(...right('.site-header *')),
+        links: [...document.querySelectorAll('.site-nav a')].map((e) => {
+          const r = e.getBoundingClientRect();
+          return { left: r.left, right: r.right, height: r.height };
+        }),
+      };
+    });
+    expect(bar.scroll, `${width}`).toBe(0);
+    expect(bar.right, `${width}`).toBeLessThanOrEqual(width);
+    for (const [i, l] of bar.links.entries()) {
+      expect(l.height, `${width}`).toBeGreaterThanOrEqual(44);
+      if (i) expect(l.left, `${width}`).toBeGreaterThanOrEqual(bar.links[i - 1]?.right ?? Infinity);
+    }
+  }
+});
+
 test('the same three links in the same place on every page; the current one is marked', async ({
   page,
 }) => {

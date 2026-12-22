@@ -361,8 +361,12 @@ html {
     margin: 0 -0.5rem;
   }
 
+  /* The three links must fit the narrowest screens (320 px: old phones, and
+     400 % zoom) in whatever font the device has: below about 365 px the text
+     and its padding shrink with the screen, down to 14 px. */
   .site-nav a {
-    padding: 0 0.5rem;
+    padding: 0 min(0.5rem, 2vw);
+    font-size: min(1rem, 4.4vw);
   }
 
   /* The keyboard reached the name or the search box: show the whole bar. */
