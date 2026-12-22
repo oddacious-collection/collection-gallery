@@ -17,7 +17,7 @@ import {
   restoreInboxPhotos,
 } from '../src/admin/media.ts';
 import { ulid } from '../src/ids.ts';
-import { ACTOR, count, insertMedia } from './db-helpers.ts';
+import { ACTOR, count, insertManyMedia } from './db-helpers.ts';
 
 const DAY = 24 * 3600 * 1000;
 const MANY = 150;
@@ -53,14 +53,14 @@ describe('lists longer than D1 allows in one statement', () => {
 
   it('an item with more than 100 photos (active and removed) still lists them', async () => {
     const item = await createItem(env.DB, { title: 'Many photos' }, ACTOR);
-    for (let i = 0; i < 105; i++) await insertMedia(item.id, i);
+    await insertManyMedia(item.id, 105);
     const { active } = await listItemMedia(env.DB, item.id);
     expect(active).toHaveLength(105);
   });
 
   it('daily purge of removed photos takes them in slices', async () => {
     const item = await createItem(env.DB, { title: 'Removed photos' }, ACTOR);
-    for (let i = 0; i < 100; i++) await insertMedia(item.id, i);
+    await insertManyMedia(item.id, 100);
     const old = new Date(Date.now() - 31 * DAY).toISOString();
     await env.DB.prepare('UPDATE media SET deleted_at = ? WHERE item_id = ?')
       .bind(old, item.id)

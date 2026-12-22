@@ -18,7 +18,7 @@ import {
   saveReview,
   setHashtagRule,
 } from '../src/admin/review.ts';
-import { ACTOR, insertCategory, insertMedia } from './db-helpers.ts';
+import { ACTOR, copyItem, insertCategory, insertMedia } from './db-helpers.ts';
 
 let n = 0;
 const uniq = () => `${Date.now().toString(36)}${(n++).toString(36)}`;
@@ -190,10 +190,8 @@ describe('hashtag rules (D-62 (3))', () => {
 
   it('counts hashtags, sets and removes rules, and applies them in batches', async () => {
     const word = `zz${uniq()}`;
-    const ids: string[] = [];
-    for (let i = 0; i < APPLY_BATCH + 3; i++) {
-      ids.push(await imported({ suggestedTags: [word, 'common'] }));
-    }
+    const first = await imported({ suggestedTags: [word, 'common'] });
+    const ids = [first, ...(await copyItem(first, APPLY_BATCH + 2)).map((c) => c.id)];
     const other = await imported({ suggestedTags: ['unrelated'] });
     const { rows } = await hashtagOverview(env.DB, { q: `#${word}` });
     expect(rows).toEqual([

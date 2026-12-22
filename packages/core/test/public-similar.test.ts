@@ -24,7 +24,7 @@ import {
   similarRanking,
   type SimilarRow,
 } from '../src/public/similar.ts';
-import { ACTOR, insertMedia } from './db-helpers.ts';
+import { ACTOR, copyItem, insertMedia } from './db-helpers.ts';
 
 let n = 0;
 const uid = () => `${Date.now().toString(36)}${(n++).toString(36)}`;
@@ -156,8 +156,7 @@ describe('orderSimilar', () => {
   });
 });
 
-// Many items made through the admin layer: slow on a busy machine.
-describe('similarRanking (D1)', { timeout: 60_000 }, () => {
+describe('similarRanking (D1)', () => {
   it('tags beat categories, categories beat ancestors; the item itself and unrelated items are left out', async () => {
     const top = await category('Top');
     const sub = await category('Sub', top);
@@ -201,20 +200,18 @@ describe('similarRanking (D1)', { timeout: 60_000 }, () => {
     const common = tag('Common');
     const me = await item([cat], [rare, common]);
     await item([cat], [rare]);
-    await Promise.all(Array.from({ length: 3 }, () => item([cat], [common])));
+    await copyItem((await item([cat], [common])).id, 2);
     const before = await ranking(me.slug, new Date('2026-12-10T12:00:00Z'));
     expect(before.length).toBe(4);
 
     // Hidden items carrying both tags and the category, several of each kind.
-    for (const h of HIDDEN) {
-      await Promise.all(Array.from({ length: 2 }, () => item([cat], [rare, common], h)));
-    }
+    for (const h of HIDDEN) await copyItem((await item([cat], [rare, common], h)).id, 1);
     const after = await ranking(me.slug, new Date('2026-12-10T12:00:00Z'));
     expect(after).toEqual(before);
 
     // Control: the same tags on PUBLIC items do change the scores, so the
     // check above would notice hidden ones being counted.
-    await Promise.all(Array.from({ length: 6 }, async () => item([await category('Far')], [rare])));
+    await copyItem((await item([await category('Far')], [rare])).id, 5);
     const withPublic = await ranking(me.slug, new Date('2026-12-10T12:00:00Z'));
     const scoreOf = (list: typeof before, slug: string) => list.find((r) => r.slug === slug)?.score;
     const first = before[0]?.slug ?? '';

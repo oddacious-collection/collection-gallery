@@ -174,6 +174,10 @@ jobs:
             echo "install=webkit" >> "${GITHUB_OUTPUT}"
             echo "projects=--project=webkit" >> "${GITHUB_OUTPUT}"
           fi
+      # GitHub's machine sometimes runs its own apt-get just then, and by default
+      # ours gives up at once ("Could not get lock", 2026-12-17 and 2026-12-22).
+      - name: Let apt wait for its lock
+        run: echo 'DPkg::Lock::Timeout "240";' | sudo tee /etc/apt/apt.conf.d/90-wait-for-lock
       # Normally about a minute, but once took 25 (2026-12-09) and ran the job
       # into its limit. A stuck install gives up after 6 minutes and tries
       # once more. No browser cache on purpose: a cached browser is a program
