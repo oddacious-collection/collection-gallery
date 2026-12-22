@@ -132,6 +132,21 @@ INSERT OR IGNORE INTO media_variants (key, media_id, role, width, height, format
   ('0sentkey0000000000000000a2', '01SENTM0000000000000000001', 'image', 400, 300, 'image/webp', 1),
   ('0sentkey0000000000000000a3', '01SENTM0000000000000000001', 'og', 400, 300, 'image/jpeg', 1);
 
+-- Train 16 (D-214): the trashed item gets a photo too, and hidden items'
+-- photos are the CHOSEN covers of public categories: the private one's here
+-- on "Leak test sub", and on the top-level "Leak test" (a tile on
+-- /collections) the private one's in phase A and the trashed one's in phase B
+-- (toggle-a.sql, toggle-b.sql). Neither may ever show. UPDATEs, so rows made
+-- before this get it too.
+INSERT OR IGNORE INTO media (id, item_id, position, is_cover, kind, original_key, width, height,
+  alt_text, content_hash, created_at) VALUES
+  ('01SENTM0000000000000000002', '01SENTX0000000000000000001', 0, 1, 'image', '0sentkey0000000000000000b1',
+   400, 300, 'SENTINEL-SQL-TRASHED-ALT', 'SENTINEL-SQL-CONTENT-HASH-2', '1901-02-03T04:05:06.000Z');
+INSERT OR IGNORE INTO media_variants (key, media_id, role, width, height, format, bytes) VALUES
+  ('0sentkey0000000000000000b2', '01SENTM0000000000000000002', 'image', 400, 300, 'image/webp', 1),
+  ('0sentkey0000000000000000b3', '01SENTM0000000000000000002', 'og', 400, 300, 'image/jpeg', 1);
+UPDATE categories SET cover_media_id = '01SENTM0000000000000000001' WHERE id = '01SENTC0000000000000000003';
+
 -- ------------------------------------------------------------------ admin-only records of the PUBLIC item
 -- D-87: private notes (an UPDATE, so rows made before the column existed get it too).
 UPDATE items SET notes = 'SENTINEL-SQL-NOTES' WHERE id = '01SENTP0000000000000000001';

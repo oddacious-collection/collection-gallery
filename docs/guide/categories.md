@@ -22,9 +22,20 @@ On the **Categories** page:
 
 Names get a capital at the start of each word, except short joining words (a, an, and, of, the, in, on, for, by, to, or) unless they come first: **rocks of the moon** is saved as **Rocks of the Moon**. Capitals are only ever added, never taken away, so **NASA** or **McDonald** stay as you typed them. While you type a name, a line under the box shows how it will be saved. The URL name never changes because of this.
 
+## A category's cover photo
+
+A category's tile on the public **Collections** page shows a photo. Normally that's the photo of its newest public item, so it changes when you post something newer. To pick one yourself, open the category's **Cover, fields & tags** link:
+
+- **Choose** shows the photos of every item in the category and its subcategories, 60 to a page, public items' first. Press one to use it.
+- **Back to automatic** goes back to the newest item's photo.
+
+You can choose a photo of a draft or private item, but the public site won't show it: it uses the automatic photo until that item is public, and the page tells you so. The same happens if the item goes to the trash, moves out of the category, or the photo is removed. Your choice is kept and comes back by itself, unless the photo is deleted for good.
+
+The public site shows photos for top-level categories only. A subcategory's cover shows in [Browse](browsing.md).
+
 ## Fields and suggested tags for a category
 
-Each category's **Fields & tags** link opens a page with two parts:
+The same **Cover, fields & tags** page also has:
 
 - **Fields**: which of your fields its items get, and in what order. Subcategories get them too. See [Fields](fields.md).
 - **Suggested tags**: tags that suit its items, separated by commas. Every item in the category, or in one of its subcategories, shows them as one-click buttons under its Tags box, in the item editor and in the review queue. Nothing is added to an item until you click one. See [Tags](tags.md#suggested-tags-for-a-category).

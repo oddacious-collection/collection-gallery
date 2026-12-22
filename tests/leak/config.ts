@@ -116,7 +116,7 @@ export function phaseChecks(
         label: 'embed of a subcategory with only hidden items',
         path: '/embed/category/sentinel-sql-hidden-subcategory',
       },
-      ...['a1', 'a2', 'a3', 'd1', 'e1', 'e2'].map((k) => ({
+      ...['a1', 'a2', 'a3', 'b1', 'b2', 'b3', 'd1', 'e1', 'e2'].map((k) => ({
         label: `sentinel private file ${k}`,
         path: `/media/0sentkey0000000000000000${k}`,
       })),
@@ -125,6 +125,8 @@ export function phaseChecks(
     must200: [
       '/item/leak-test-public-item',
       '/category/leak-test',
+      // Train 16: its tile here has a hidden photo as its chosen cover (D-214).
+      '/collections',
       // Train 2: subcategory photo tiles; the private item's photo must never
       // be this tile's cover.
       '/category/leak-test-sub',

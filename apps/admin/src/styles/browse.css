@@ -96,6 +96,55 @@
   border-color: var(--line-strong);
 }
 
+/* ---------------------------------------------------------------- a category's cover (D-214) */
+
+.cover-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.75rem 1rem;
+}
+
+.cover-now > div {
+  flex: 1 1 14rem;
+}
+
+.cover-now p:first-child {
+  margin-top: 0;
+}
+
+.cover-now .tile-photo {
+  width: 8.5rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.hint + .browse-grid {
+  margin-top: 0.75rem;
+}
+
+/* A photo in the picker: the whole tile is the button. */
+.tile-pick {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  text-align: left;
+}
+
+.tile-pick:hover .tile-name,
+.tile-pick:focus-visible .tile-name {
+  text-decoration: underline;
+}
+
+/* Inside the tile, whose edge would cut an outline drawn around it. */
+.tile-pick:focus-visible {
+  outline-offset: -3px;
+}
+
 /* ---------------------------------------------------------------- the review scroll */
 
 .scroll-list {

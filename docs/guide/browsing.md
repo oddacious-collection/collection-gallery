@@ -13,7 +13,7 @@ Three tools for going through your collection, especially the imported drafts: *
 - The breadcrumbs at the top go back up the tree.
 - Click an item to edit it. A **Back to browse** link at the top of the editor takes you back to the same page and place.
 
-A category's photo is the one you chose on the [Categories](categories.md) page, otherwise the newest item's photo.
+A category's photo is the [cover you chose](categories.md#a-categorys-cover-photo), otherwise the newest item's photo. Browse also shows covers from drafts and private items; the public site never does.
 
 ## The review scroll
 

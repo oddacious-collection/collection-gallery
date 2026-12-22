@@ -18,7 +18,7 @@ Those hashtag suggestions follow the Tags page: a hashtag whose tag you renamed 
 
 ## Suggested tags for a category
 
-On **Categories**, a category's **Fields & tags** page has a **Suggested tags** box. Type the tags that suit most of its items, separated by commas, and save. Then every item in that category, or in one of its subcategories, shows them under its Tags box as buttons: one click adds the tag and saves. In the review queue the buttons follow the categories you tick.
+On **Categories**, a category's **Cover, fields & tags** page has a **Suggested tags** box. Type the tags that suit most of its items, separated by commas, and save. Then every item in that category, or in one of its subcategories, shows them under its Tags box as buttons: one click adds the tag and saves. In the review queue the buttons follow the categories you tick.
 
 - A subcategory also shows its parent categories' suggestions.
 - A suggestion doesn't create a tag: the tag appears on the Tags page once it's on an item.

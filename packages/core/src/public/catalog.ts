@@ -560,8 +560,9 @@ async function mediaFor(db: Db, ids: ItemIds): Promise<Map<string, PublicImage[]
 
 /**
  * `mediaFor` with each photo's internal ID alongside, for server-side use
- * only (the contact form, D-102): the IDs are never rendered. Same order and
- * same rules, so "photo 2" here is photo 2 on the item's page.
+ * only (the contact form, D-102; category covers, D-214): the IDs are never
+ * rendered. Same order and same rules, so "photo 2" here is photo 2 on the
+ * item's page.
  */
 async function mediaEntries(
   db: Db,
@@ -730,7 +731,11 @@ export function categoryTrail(
 }
 
 /**
- * A cover photo per category: the cover of its newest public item. For the
+ * A cover photo per category: the one the owner chose (D-214), else the cover
+ * of its newest public item. The choice only decides which of the category's
+ * public items comes first: a chosen photo whose item isn't public, is in the
+ * trash or is no longer filed here matches none of them, so the automatic
+ * cover is used and the hidden photo's address is never read (INV-1). For the
  * given category slugs, or for every subcategory of one (`childrenOf`; null:
  * the top-level categories), so a page needn't list its categories first.
  * Categories without a public item have no cover either way.
@@ -753,10 +758,13 @@ export async function categoryCovers(
   }
   const db = drizzleRead(d1);
   const pickSql = sql`
-    SELECT slug, itemId FROM (
+    SELECT slug, itemId, chosenId FROM (
       SELECT c.slug AS slug, items.id AS itemId,
-             row_number() OVER (PARTITION BY c.id ORDER BY items.posted_at DESC, items.slug DESC) AS rn
+             CASE WHEN items.id IS chosen.item_id THEN chosen.id END AS chosenId,
+             row_number() OVER (PARTITION BY c.id
+               ORDER BY items.id IS chosen.item_id DESC, items.posted_at DESC, items.slug DESC) AS rn
       FROM categories c
+      LEFT JOIN media chosen ON chosen.id = c.cover_media_id AND chosen.deleted_at IS NULL
       JOIN category_closure cc ON cc.ancestor_id = c.id
       JOIN item_categories ic ON ic.category_id = cc.descendant_id
       JOIN items ON items.id = ic.item_id
@@ -765,12 +773,13 @@ export async function categoryCovers(
     ) WHERE rn = 1`;
   // The picks and their photos in one round trip (NFR-01).
   const [picks, media] = await Promise.all([
-    db.all<{ slug: string; itemId: string }>(pickSql),
-    mediaFor(db, sql`SELECT itemId FROM (${pickSql})`),
+    db.all<{ slug: string; itemId: string; chosenId: string | null }>(pickSql),
+    mediaEntries(db, sql`SELECT itemId FROM (${pickSql})`),
   ]);
   for (const p of picks) {
-    const cover = media.get(p.itemId)?.[0];
-    if (cover) out.set(p.slug, cover);
+    const photos = media.get(p.itemId);
+    const cover = photos?.find((e) => e.mediaId === p.chosenId) ?? photos?.[0];
+    if (cover) out.set(p.slug, cover.image);
   }
   return out;
 }

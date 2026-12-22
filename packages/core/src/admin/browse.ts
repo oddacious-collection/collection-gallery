@@ -59,12 +59,15 @@ const IN_SUBTREE = (ancestor: ReturnType<typeof sql.raw>) => sql`
  * elsewhere (an imported draft's Instagram date, D-206), else when it was
  * added (as the scroll's sort).
  */
-const NEWEST = sql.raw('coalesce(i.posted_at, i.original_posted_at, i.created_at) DESC, i.id DESC');
+export const NEWEST_ITEM = sql.raw(
+  'coalesce(i.posted_at, i.original_posted_at, i.created_at) DESC, i.id DESC',
+);
 
 /**
  * The tiles for a level of the tree: the top level (`parentId` null) or a
  * category's subcategories, in the tree's order. A category's cover is the
- * one chosen on the Categories page, else the cover of its newest item.
+ * one the owner chose (category-cover.ts), whatever its item's status, while
+ * that item is still filed here; else the cover of its newest item.
  */
 export async function browseTiles(d1: D1Database, parentId: string | null): Promise<BrowseTile[]> {
   const db = drizzle(d1);
@@ -83,12 +86,15 @@ export async function browseTiles(d1: D1Database, parentId: string | null): Prom
       (SELECT count(DISTINCT i.id) ${IN_SUBTREE(c)}
          AND EXISTS (SELECT 1 FROM item_fix_marks f WHERE f.item_id = i.id)) AS fixes,
       (SELECT m.id FROM media m JOIN items i ON i.id = m.item_id
-         WHERE m.id = c.cover_media_id AND m.deleted_at IS NULL AND i.deleted_at IS NULL) AS chosen,
+         WHERE m.id = c.cover_media_id AND m.deleted_at IS NULL AND i.deleted_at IS NULL
+           AND i.id IN (SELECT ic.item_id FROM category_closure cc
+             JOIN item_categories ic ON ic.category_id = cc.descendant_id
+             WHERE cc.ancestor_id = c.id)) AS chosen,
       (SELECT m.id FROM media m WHERE m.is_cover = 1 AND m.deleted_at IS NULL AND m.item_id = (
          SELECT i.id ${IN_SUBTREE(c)}
            AND EXISTS (SELECT 1 FROM media m1 WHERE m1.item_id = i.id AND m1.is_cover = 1
                        AND m1.deleted_at IS NULL)
-           ORDER BY ${NEWEST} LIMIT 1)) AS newest,
+           ORDER BY ${NEWEST_ITEM} LIMIT 1)) AS newest,
       (SELECT count(*) FROM categories k WHERE k.parent_id = c.id) AS children
     FROM categories c
     WHERE c.parent_id IS ${parentId}
@@ -123,7 +129,7 @@ export async function uncategorizedTile(d1: D1Database): Promise<BrowseTile> {
          SELECT i.id ${none}
            AND EXISTS (SELECT 1 FROM media m1 WHERE m1.item_id = i.id AND m1.is_cover = 1
                        AND m1.deleted_at IS NULL)
-           ORDER BY ${NEWEST} LIMIT 1)) AS cover`);
+           ORDER BY ${NEWEST_ITEM} LIMIT 1)) AS cover`);
   const cover = row?.cover ?? null;
   const thumbs = cover ? await smallestThumbs(d1, [cover]) : new Map<string, string>();
   return {
@@ -202,7 +208,7 @@ export async function browseStatusCounts(
 }
 
 /** The smallest public size of each photo or video poster: a thumbnail. */
-async function smallestThumbs(
+export async function smallestThumbs(
   d1: D1Database,
   mediaIds: readonly string[],
 ): Promise<Map<string, string>> {
