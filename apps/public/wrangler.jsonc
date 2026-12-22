@@ -73,7 +73,7 @@
       "namespace_id": "1007",
       "simple": { "limit": 120, "period": 60 },
     },
-    // M6 review: feature use and not-found addresses counted per visitor.
+    // M6 review: feature use counted per visitor.
     // Over the limit, that page load simply isn't counted; nothing stored.
     { "name": "COUNT_LIMITER", "namespace_id": "1009", "simple": { "limit": 60, "period": 60 } },
     // M7 step 2: the security log's allowance per visitor. Within it, each

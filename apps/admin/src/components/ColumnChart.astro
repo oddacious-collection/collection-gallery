@@ -1,11 +1,13 @@
 ---
 /**
  * One series over time as columns (the dashboard, ANL-05): drawn on the
- * server as SVG, no script. Thin columns in the accent colour, a 2 px gap,
- * rounded tops on a square baseline, a recessive axis with the top value
- * and the first and last labels. Each column's whole height is its hover
- * target, with a native tooltip (label and value). The same numbers are
- * in a table under it, for screen readers and for reading exactly.
+ * server as SVG. Thin columns in the accent colour, a 2 px gap, rounded tops
+ * on a square baseline, a recessive axis with the top value and the first
+ * and last labels. Each column's whole height is its target: its label and
+ * value show at once in the band above the plot, on hover (CSS only) and on
+ * a tap (scripts/chart-tap.ts: iPhones don't reliably apply :hover to a
+ * tapped shape). The same numbers are in a table under it, for screen
+ * readers and for reading exactly.
  */
 interface Props {
   title: string;
@@ -20,8 +22,10 @@ const { title, points, labelHeading, valueHeading } = Astro.props;
 const format = Astro.props.format ?? ((n: number) => n.toLocaleString('en-US'));
 
 const W = 640;
-const H = 160;
-const PAD_TOP = 18;
+const H = 188;
+/** Two lines above the plot: the hovered column's readout, then the top value. */
+const PAD_TOP = 46;
+const READOUT_Y = 25;
 const PAD_BOTTOM = 20;
 const PAD_LEFT = 4;
 const plotH = H - PAD_TOP - PAD_BOTTOM;
@@ -40,7 +44,16 @@ const columns = points.map((p, i) => {
     h === 0
       ? ''
       : `M${x},${base}V${y + rr}Q${x},${y} ${x + rr},${y}H${x + barW - rr}Q${x + barW},${y} ${x + barW},${y + rr}V${base}Z`;
-  return { x, d, label: p.label, value: p.value };
+  // The readout sits over its column, but never past either edge: near the
+  // left it starts at the column, near the right it ends there.
+  const mid = x + slot / 2;
+  const readout =
+    mid < W / 4
+      ? { x, anchor: 'start' }
+      : mid > (W * 3) / 4
+        ? { x: x + slot, anchor: 'end' }
+        : { x: mid, anchor: 'middle' };
+  return { x, d, readout, label: p.label, value: p.value };
 });
 const first = points[0]?.label ?? '';
 const last = points.at(-1)?.label ?? '';
@@ -56,9 +69,11 @@ const last = points.at(-1)?.label ?? '';
     <line class="chart-axis" x1="0" x2={W} y1={base} y2={base} />
     {columns.map((c) => (
       <g class="chart-col">
-        <title>{`${c.label}: ${format(c.value)}`}</title>
         <rect class="chart-hit" x={c.x} y={PAD_TOP} width={slot} height={plotH} />
         {c.d && <path class="chart-bar" d={c.d} />}
+        <text class="chart-readout" x={c.readout.x} y={READOUT_Y} text-anchor={c.readout.anchor}>
+          {`${c.label}: ${format(c.value)}`}
+        </text>
       </g>
     ))}
     <text class="chart-label" x={PAD_LEFT} y={H - 4}>
@@ -90,3 +105,7 @@ const last = points.at(-1)?.label ?? '';
     </table>
   </details>
 </figure>
+
+<script>
+  import '../scripts/chart-tap.ts';
+</script>

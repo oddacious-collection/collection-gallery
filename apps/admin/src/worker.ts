@@ -57,7 +57,7 @@ const alerts = (env: Env) => alertSender(env.EMAIL, loadConfig(AdminConfigSchema
 const DAILY: Array<[string, (env: Env) => Promise<unknown>]> = [
   // Like hashes and their daily secrets after 48 hours (ANL-03).
   ['likes', (env) => purgeOldLikes(env.DB)],
-  // Searches that found nothing and not-found addresses after 90 days (D-106).
+  // Searches that found nothing after 90 days (D-106).
   ['visitor_text', (env) => purgeOldVisitorText(env.DB)],
   // Security events older than 12 months (D-98, D-103).
   ['security_events', (env) => purgeOldSecurityEvents(env.DB)],

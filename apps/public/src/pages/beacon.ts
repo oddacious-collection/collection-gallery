@@ -11,8 +11,8 @@
  *   k=visit&r=<host>                 one visit (pages opened before Train 8)
  *
  * Always answers 204 with nothing in it, whatever happened: counted, not
- * counted (a hidden or unknown item, a bot, a beacon from another site, too
- * many from one visitor), or malformed. So the answer says nothing about
+ * counted (a hidden or unknown item, a bot, the owner's own browser, a beacon
+ * from another site, too many from one visitor), or malformed. So the answer says nothing about
  * which items exist, and nobody is ever refused. Nothing about the visitor
  * is kept: their address is only the key of Cloudflare's in-memory rate
  * limit, and the counts are by day, item, country and region. The counts
@@ -24,6 +24,7 @@ import { env, waitUntil } from 'cloudflare:workers';
 import {
   BEACON_MAX_VIEWS,
   isLikelyBot,
+  isUncounted,
   queueCounts,
   referrerHostOf,
   visitorFromRequest,
@@ -41,6 +42,8 @@ export const POST: APIRoute = async ({ request, url }) => {
   // Only this site's own pages, from a browser that says so.
   if (request.headers.get('sec-fetch-site') !== 'same-origin') return done();
   if (isLikelyBot(request.headers.get('user-agent'))) return done();
+  // The owner's own browser (D-211): the same answer, nothing counted.
+  if (isUncounted(request, env.ENVIRONMENT)) return done();
   if (Number(request.headers.get('content-length') ?? MAX_BODY + 1) > MAX_BODY) return done();
   let form: URLSearchParams;
   try {

@@ -12,7 +12,7 @@ export { VisitorLimiter } from './lib/visitor-limiter.ts';
 
 const fetch = createPublicPipeline<Env>(handle, {
   devServer: import.meta.env.DEV,
-  // Feature use and not-found addresses are counted after each answer (M6).
+  // Feature use is counted after each answer (M6).
   // Per visitor, at most COUNT_LIMITER's rate is counted (M6 review).
   analytics: (env) => ({ db: env.DB, limiter: env.COUNT_LIMITER }),
   // The public change counter (Train 8, I-1), confirmed once per request.

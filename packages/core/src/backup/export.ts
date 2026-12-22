@@ -49,7 +49,8 @@ function quoteId(name: string): string {
  * Tables kept out of every export (so out of the off-site backups and the
  * archive), because they must be gone after their retention period, which
  * copies elsewhere would outlive: the security log holds IP addresses (D-98,
- * 12 months); searches that found nothing and not-found addresses hold what
+ * 12 months); searches that found nothing and (retired, D-212) not-found
+ * addresses hold what
  * visitors typed (D-106, 90 days); like hashes and their daily secrets
  * (ANL-03, 48 hours: a backup holding both could recover who liked what).
  */

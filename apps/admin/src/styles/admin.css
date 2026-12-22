@@ -1364,12 +1364,51 @@ a.button-link:hover {
   fill: var(--chart);
 }
 
-.chart-col:hover .chart-bar {
+.chart-hit {
+  fill: transparent;
+}
+
+/* The column pointed at (mouse) or tapped (scripts/chart-tap.ts): its own
+   strip tinted, so a hair-thin column is findable, and its number above. */
+.chart-readout {
+  display: none;
+  pointer-events: none;
+  fill: var(--fg);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.chart-col.is-shown .chart-bar {
   fill: var(--fg);
 }
 
-.chart-hit {
-  fill: transparent;
+.chart-col.is-shown .chart-hit {
+  fill: var(--line);
+}
+
+.chart-col.is-shown .chart-readout {
+  display: block;
+}
+
+@media (hover: hover) {
+  .chart-col:hover .chart-bar {
+    fill: var(--fg);
+  }
+
+  .chart-col:hover .chart-hit {
+    fill: var(--line);
+  }
+
+  .chart-col:hover .chart-readout {
+    display: block;
+  }
+}
+
+/* The drawing shrinks with the screen; the readout must stay readable. */
+@media (max-width: 40rem) {
+  .chart-readout {
+    font-size: 23px;
+  }
 }
 
 .chart-grid {
