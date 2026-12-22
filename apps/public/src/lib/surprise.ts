@@ -11,9 +11,7 @@
  * it without a preflight this site never approves.
  */
 import type { APIContext } from 'astro';
-import { RULE_HEADER } from '@cg/core/public';
-
-export const SURPRISE_HEADER = 'x-cg-surprise';
+import { RULE_HEADER, SURPRISE_HEADER } from '@cg/core/public';
 
 const NO_STORE = { 'cache-control': 'no-store' };
 

@@ -26,7 +26,9 @@ import {
   whereFrom,
 } from '../src/public/analytics.ts';
 import { createPublicPipeline } from '../src/public/index.ts';
+import { SURPRISE_HEADER } from '../src/public/shuffle.ts';
 import { ACTOR, count, insertCategory, insertMedia } from './db-helpers.ts';
+import { noCountCookieName } from '../src/no-count.ts';
 import { PUBLIC_ORIGIN, publicEnv } from './helpers.ts';
 
 const SAFARI =
@@ -161,23 +163,15 @@ describe('searches that found nothing (D-106)', () => {
     expect(await count('search_misses', "date = '2031-01-04'")).toBe(MAX_DISTINCT_PER_DAY + 1);
   });
 
-  it('deletes them after 90 days and never exports them; not-found addresses go at once (D-212)', async () => {
+  it('deletes them after 90 days and never exports them', async () => {
     const old = new Date(Date.now() - 91 * 24 * 3600_000);
     await recordSearchMiss(env.DB, 'ancient', old);
-    // Left from before D-212, however recent.
-    await env.DB.prepare(
-      "INSERT INTO not_found_paths (date, path, count) VALUES (?, '/recent-404', 1)",
-    )
-      .bind(dayOf(new Date()))
-      .run();
     await recordSearchMiss(env.DB, 'recent');
-    expect(await purgeOldVisitorText(env.DB)).toBeGreaterThanOrEqual(2);
+    expect(await purgeOldVisitorText(env.DB)).toBeGreaterThanOrEqual(1);
     expect(await count('search_misses', "term = 'ancient'")).toBe(0);
-    expect(await count('not_found_paths', '1 = 1')).toBe(0);
     expect(await count('search_misses', "term = 'recent'")).toBe(1);
     const tables = await exportableTables(env.DB);
     expect(tables).not.toContain('search_misses');
-    expect(tables).not.toContain('not_found_paths');
     expect(tables).toContain('analytics_daily');
   });
 });
@@ -188,9 +182,6 @@ describe('feature use', () => {
   it('reads it from what browsers navigated to', () => {
     const metrics = (r: Request, status = 200) =>
       featureUse(r, status).map((c) => (c.detail ? `${c.metric}:${c.detail}` : c.metric));
-    expect(metrics(nav('/shuffle'), 302)).toEqual(['surprise']);
-    expect(metrics(nav('/shuffle/abc123?n=1'), 302)).toEqual([]);
-    expect(metrics(nav('/shuffle/abc123?n=2'), 302)).toEqual(['another_surprise']);
     // The slideshow is gone (D-213): its old address counts nothing.
     expect(metrics(nav('/slideshow?i=0'))).toEqual([]);
     expect(metrics(nav('/embed/item/x'))).toEqual(['embed:item']);
@@ -213,6 +204,46 @@ describe('feature use', () => {
     expect(metrics(nav('/?sort=nonsense'))).toEqual([]);
     // The retired /items only redirects (D-NEW-P-1): the list it lands on counts.
     expect(metrics(nav('/items?sort=oldest'))).toEqual([]);
+  });
+
+  it('counts each Surprise me once, where the item is picked, and not when refused', () => {
+    const metrics = (r: Request, status: number) => featureUse(r, status).map((c) => c.metric);
+    // As the button's script asks (apps/public, scripts/surprise.ts).
+    const byScript = (path: string, extra: Record<string, string> = {}, ua = SAFARI) =>
+      nav(path, ua, {
+        'sec-fetch-mode': 'cors',
+        'sec-fetch-site': 'same-origin',
+        [SURPRISE_HEADER]: '1',
+        ...extra,
+      });
+    // The whole of one use, either way: /shuffle makes the code, the next step picks.
+    for (const [ask, ok] of [
+      [byScript, 200],
+      [nav, 302],
+    ] as const) {
+      expect([
+        ...metrics(ask('/shuffle'), ok),
+        ...metrics(ask('/shuffle/abcd1234?n=1'), ok),
+      ]).toEqual(['surprise']);
+      // Pressed again on the item it landed on.
+      expect(metrics(ask('/shuffle/abcd1234?n=2'), ok)).toEqual(['surprise']);
+      // Refused, or not a shuffle.
+      expect(metrics(ask('/shuffle/abcd1234?n=3'), 429)).toEqual([]);
+      expect(metrics(ask('/shuffle/nonsense'), 404)).toEqual([]);
+    }
+    // The page the script then opens is not another use.
+    expect(metrics(nav('/item/x?shuffle=abcd1234&n=1'), 200)).toEqual([]);
+    // Bots, and requests a browser doesn't say came from this site.
+    expect(
+      metrics(
+        byScript('/shuffle/abcd1234?n=1', {}, 'Googlebot/2.1 (+http://www.google.com/bot.html)'),
+        200,
+      ),
+    ).toEqual([]);
+    expect(
+      metrics(byScript('/shuffle/abcd1234?n=1', { 'sec-fetch-site': 'cross-site' }), 200),
+    ).toEqual([]);
+    expect(metrics(byScript('/shuffle/abcd1234?n=1', { [SURPRISE_HEADER]: '' }), 200)).toEqual([]);
   });
 
   it('leaves out fetches, bots, failures and anything but GET', () => {
@@ -249,6 +280,40 @@ describe('feature use', () => {
       expect(isLikelyBot(ua)).toBe(true);
   });
 
+  it('the pipeline counts a Surprise me by the button’s script once, and never the owner’s (D-211)', async () => {
+    const pipeline = createPublicPipeline(
+      async (req: Request) => Response.json({ location: new URL(req.url).pathname }),
+      { analytics: () => ({ db: env.DB, limiter: allowAll }) },
+    );
+    const day = dayOf(new Date());
+    const total = async () =>
+      (
+        await env.DB.prepare(
+          "SELECT coalesce(sum(count), 0) AS n FROM analytics_daily WHERE metric = 'surprise' AND date = ?",
+        )
+          .bind(day)
+          .first<{ n: number }>()
+      )?.n ?? 0;
+    const press = async (extra: Record<string, string> = {}) => {
+      for (const path of ['/shuffle', '/shuffle/abcd1234?n=1']) {
+        const ctx = createExecutionContext();
+        const script = {
+          'sec-fetch-mode': 'cors',
+          'sec-fetch-site': 'same-origin',
+          [SURPRISE_HEADER]: '1',
+          ...extra,
+        };
+        await pipeline(nav(path, SAFARI, script), publicEnv(), ctx);
+        await waitOnExecutionContext(ctx);
+      }
+    };
+    const before = await total();
+    await press();
+    expect(await total()).toBe(before + 1);
+    await press({ cookie: `${noCountCookieName('staging')}=1` });
+    expect(await total()).toBe(before + 1);
+  });
+
   it('the pipeline counts after answering, and only the beacon and contact take POST', async () => {
     const pipeline = createPublicPipeline(
       async (req: Request) =>
@@ -265,8 +330,6 @@ describe('feature use', () => {
       await waitOnExecutionContext(ctx);
     }
     expect(await count('analytics_daily', "metric = 'embed' AND date = ?", day)).toBe(before + 1);
-    // Not-found addresses aren't collected (D-212); the security log has them.
-    expect(await count('not_found_paths', '1 = 1')).toBe(0);
 
     const post = (path: string) =>
       pipeline(
