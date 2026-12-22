@@ -109,7 +109,9 @@ test.describe('view and visit beacon (ANL-01, ANL-04)', () => {
     async ({ page, received }) => {
       const slug = PUBLIC_SLUGS[0] as string;
       // The page's clock stands still unless this test moves it, so however slow
-      // the machine is, the 5-second batch can't be what sends the view.
+      // the machine is, the 5-second batch can't be what sends the view. (A fixed
+      // wait failed on CI: a WebKit just started there hadn't reported the item
+      // on screen 1.6 seconds after the page loaded, so nothing was waiting yet.)
       await page.clock.install({ time: 0 });
       await page.clock.pauseAt(1_000);
       await page.goto(`${PUBLIC}/item/${slug}`);
