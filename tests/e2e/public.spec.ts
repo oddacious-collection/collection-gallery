@@ -12,7 +12,8 @@ test.describe('public site', () => {
     const res = await page.goto(`${PUBLIC}/`);
     expect(res?.status()).toBe(200);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Collection Gallery');
-    await expect(page.getByText('collection of collections')).toBeVisible();
+    // The name in the bar is enough: no line about the site (owner, D-213).
+    await expect(page.getByText('collection of collections')).toHaveCount(0);
   });
 
   test('home page has no accessibility violations', async ({ page }) => {

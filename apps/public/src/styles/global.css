@@ -416,14 +416,6 @@ main {
   margin: 0;
 }
 
-/* Home's one line about the site; its name is in the bar. */
-.intro {
-  color: var(--text-2);
-  font-size: 1.1rem;
-  max-width: 40rem;
-  margin: 0;
-}
-
 /* ---------------------------------------------------------------- cards */
 
 .card-grid {

@@ -45,7 +45,7 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 
 You found "Something completely different" too close to Surprise me, wanted Latest, Collections and Surprise me on every page, and the slideshow gone.
 
-- **One bar at the top of every page:** Latest, Collections, Surprise me and search. It stays while you scroll; on phones only the row of three links stays (about 55 px). Home's sidebar and tabs are gone. On a phone, home's first photo starts about 150 px higher.
+- **One bar at the top of every page:** Latest, Collections, Surprise me and search. It stays while you scroll; on phones only the row of three links stays (about 55 px). Home's sidebar and tabs are gone. Home goes straight from the bar to the items, without the "collection of collections" line, so on a phone its first photo starts about 180 px higher.
 - **Surprise me picks from everything, from anywhere**, and doesn't repeat while you keep pressing it.
 - **Removed:** "Something completely different", "Another surprise" (now just Surprise me) and the slideshow, with its setting. Old addresses: a "completely different" link opens its item; `/slideshow` is "not found".
 - **Speed and load (D-204):** every page stays cacheable, no new database reads, nothing per item; the slideshow's and `away=`'s uncached renders are gone. Public JavaScript for all pages together: 7.4 KB. No migration.

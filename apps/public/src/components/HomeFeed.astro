@@ -1,9 +1,9 @@
 ---
 /**
- * The home page (D-NEW-C-1, amending PUB-01; D-213): one intro line, then
- * every public item, newest first, as the feed (or the visitor's chosen
- * view, filters and sort). The site's name is in the bar above it. Shown at `/`; the old
- * `/items` redirects there (D-NEW-P-1).
+ * The home page (D-NEW-C-1, amending PUB-01; D-213): every public item,
+ * newest first, as the feed (or the visitor's chosen view, filters and
+ * sort). The site's name is in the bar above it; the heading is for screen
+ * readers. Shown at `/`; the old `/items` redirects there (D-NEW-P-1).
  */
 import type { AllItems } from '../lib/all-items.ts';
 import CardGrid from './CardGrid.astro';
@@ -18,14 +18,12 @@ import { contextQuery, hasListFilters } from '../lib/context.ts';
 interface Props {
   list: AllItems;
   name: string;
-  description: string;
 }
-const { list, name, description } = Astro.props;
+const { list, name } = Astro.props;
 const { context, view, grid, feed, total, page, size, offset } = list;
 ---
 
 <h1 class="visually-hidden">{name}</h1>
-<p class="intro">{description}</p>
 <div class="list-head">
   <p class="list-count muted">
     {total} item{total === 1 ? '' : 's'}
