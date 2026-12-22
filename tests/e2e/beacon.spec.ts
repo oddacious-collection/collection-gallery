@@ -94,6 +94,29 @@ test.describe('view and visit beacon (ANL-01, ANL-04)', () => {
     }).toEqual(reference);
   });
 
+  test("the owner's don't-count-me cookie changes no answer (D-211)", async ({ request }) => {
+    const cookie = 'cg_nocount_local=1';
+    for (const path of ['/', `/item/${PUBLIC_SLUGS[0]}`, '/search?q=nothing-like-this-anywhere']) {
+      const get = async (headers: Record<string, string>) => {
+        const res = await request.get(`${PUBLIC}${path}`, { headers });
+        expectNoCookies(res);
+        return { status: res.status(), body: await res.text() };
+      };
+      expect(await get({ cookie })).toEqual(await get({}));
+    }
+    const res = await request.post(`${PUBLIC}/beacon`, {
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        'sec-fetch-site': 'same-origin',
+        origin: PUBLIC,
+        cookie,
+      },
+      data: `k=b&r=&s=${PUBLIC_SLUGS[0]}`,
+    });
+    expectNoCookies(res);
+    expect(res.status()).toBe(204);
+  });
+
   test('a beacon from another site is refused before it is read, and GET is not allowed', async ({
     request,
   }) => {

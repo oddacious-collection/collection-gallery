@@ -1,5 +1,5 @@
 /**
- * Train 8 lane C (rec. 3): views, visits and the not-found and feature counts
+ * Train 8 lane C (rec. 3): views, visits and the feature counts
  * merged in the Worker's memory and written as one D1 batch, each count one
  * upsert statement (a view finds its item by slug inside the statement), and
  * hidden items still never counted.
@@ -90,12 +90,11 @@ describe('batched counts (Train 8, rec. 3)', () => {
       queueVisit(db, '', where, day),
       recordRequest(db, nav('/slideshow'), 200, day),
       recordRequest(db, nav('/slideshow'), 200, day),
-      recordRequest(db, nav('/batched-missing'), 404, day),
     ]);
     expect(calls.batches).toBe(1);
     // Merged: one statement per different count (the malformed slug is dropped
     // before; the hidden and unknown ones insert nothing).
-    expect(calls.statements).toBe(9);
+    expect(calls.statements).toBe(8);
     // Item IDs are ULIDs: `shown` was made first.
     expect(await views('2033-05-01')).toEqual([
       { item_id: shown.id, country: 'NZ', region: 'Wellington', count: 5 },
@@ -113,10 +112,6 @@ describe('batched counts (Train 8, rec. 3)', () => {
       "SELECT count FROM analytics_daily WHERE metric = 'slideshow' AND date = '2033-05-01'",
     ).first<{ count: number }>();
     expect(slideshow?.count).toBe(2);
-    const missing = await env.DB.prepare(
-      "SELECT count FROM not_found_paths WHERE path = '/batched-missing' AND date = '2033-05-01'",
-    ).first<{ count: number }>();
-    expect(missing?.count).toBe(1);
   });
 
   it('adds to counts already written (an upsert, not a replace)', async () => {
@@ -169,8 +164,8 @@ describe('batched counts (Train 8, rec. 3)', () => {
     const { db, calls } = countingDb();
     const day = new Date('2033-05-05T10:00:00Z');
     const counts = Array.from({ length: ANALYTICS_MAX_PENDING }, (_, i) => ({
-      kind: 'not_found' as const,
-      path: `/full-${i}`,
+      kind: 'count' as const,
+      count: { metric: 'filter' as const, detail: `full-${i}` },
     }));
     await queueCounts(db, counts, day);
     expect(calls.batches).toBe(1);

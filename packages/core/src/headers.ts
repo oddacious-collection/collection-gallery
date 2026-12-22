@@ -189,8 +189,10 @@ const STRIPPED_HEADERS = [
 /**
  * Returns a copy of `response` with the security headers applied. Every
  * `Set-Cookie` from the app is removed on both hosts (INV-3 / SEC-08): public
- * sets no cookies at all, and on admin the only cookie is Access's own
- * `CF_Authorization`, which Cloudflare sets at the edge, not via the Worker.
+ * and media set no cookies at all. On admin there are two: Access's own
+ * `CF_Authorization`, which Cloudflare sets at the edge, not via the Worker,
+ * and the "don't count me" cookie (D-211), which the admin pipeline adds after
+ * this, once Access has verified the sign-in. No app code can set either.
  */
 /**
  * The one exception to the admin's `no-store` (D-208): a photo file the admin

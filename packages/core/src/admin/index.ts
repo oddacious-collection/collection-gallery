@@ -4,7 +4,7 @@
  * `assets.run_worker_first: true`):
  *
  *   config check → Access JWT (SEC-03) → method/CSRF check (SEC-04)
- *   → app → security headers (SEC-07)
+ *   → app → security headers (SEC-07) → the "don't count me" cookie (D-211)
  *
  * Every step fails closed with a generic error (SEC-12).
  */
@@ -12,6 +12,7 @@ import { ConfigError, loadConfig } from '../config.ts';
 import { AdminConfigSchema, type AdminConfig } from './config.ts';
 import { errorResponse, logEvent } from '../errors.ts';
 import { withSecurityHeaders } from '../headers.ts';
+import { noCountCookie } from './no-count.ts';
 import { verifyAccessRequest, type AccessVerifyOptions } from './access.ts';
 import { logRequest, requestRow, takeRule, type RequestLogBindings } from '../seclog.ts';
 import {
@@ -201,6 +202,11 @@ export function createAdminPipeline<Env extends object>(
       const taken = takeRule(await app(forwarded, env, ctx));
       rule = taken.rule;
       answer = withSecurityHeaders(taken.response, headerOpts);
+      // The one cookie this Worker sets (D-211, SEC-08), on pages only and
+      // only here, past the Access check: the owner's own visits to the
+      // public site aren't counted. The app's own cookies are stripped above.
+      if (answer.status === 200 && /^text\/html\b/i.test(answer.headers.get('content-type') ?? ''))
+        answer.headers.append('Set-Cookie', noCountCookie(config));
     } catch {
       logEvent('error', 'admin_unhandled_error', { method: request.method });
       answer = withSecurityHeaders(errorResponse(500), headerOpts);

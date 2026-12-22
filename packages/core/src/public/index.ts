@@ -15,6 +15,7 @@ import {
 } from '../config.ts';
 import { errorResponse, logEvent } from '../errors.ts';
 import { withSecurityHeaders } from '../headers.ts';
+import { isUncounted } from '../no-count.ts';
 import { settings } from '../db/schema.ts';
 import { recordRequest } from './analytics.ts';
 import { visitorFromRequest } from './contact.ts';
@@ -201,8 +202,6 @@ export {
   dayOf,
   featureUse,
   isLikelyBot,
-  notFoundPath,
-  recordNotFound,
   recordRequest,
   recordSearchMiss,
   recordView,
@@ -222,6 +221,8 @@ export {
   type QueuedCount,
 } from './analytics.ts';
 export { likeCount, likeItem, likedToday } from './likes.ts';
+/** The owner's "don't count me" cookie (D-211): every count but likes asks this first. */
+export { isUncounted } from '../no-count.ts';
 /** The app's note of which rule refused a request, for the security log (M7 step 2). */
 export { RULE_HEADER } from '../seclog.ts';
 export { visitorOf } from '../contact-backoff.ts';
@@ -292,8 +293,9 @@ export interface PublicPipelineOptions<Env = unknown> {
    */
   devServer?: boolean;
   /**
-   * The database to count feature use and not-found addresses in (M6 step 3,
-   * analytics.ts), after each answer is ready. Left out, nothing is counted.
+   * The database to count feature use in (M6 step 3, analytics.ts), after
+   * each answer is ready. Left out, nothing is counted; nor is a browser with
+   * the owner's "don't count me" cookie (D-211).
    */
   analytics?: (env: Env) => {
     db: D1Database;
@@ -521,7 +523,7 @@ export function createPublicPipeline<Env extends object>(
     };
 
     const deliver = ({ rule, response }: Rendered): Response => {
-      if (options.analytics) {
+      if (options.analytics && !isUncounted(request, config.ENVIRONMENT)) {
         const { db, limiter } = options.analytics(env);
         const allowed = async () =>
           (await limiter.limit({ key: `count:${visitorFromRequest(request).visitor}` })).success;
