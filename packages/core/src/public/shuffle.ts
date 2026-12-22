@@ -14,6 +14,8 @@
 
 /** A shuffle code: 8 lower-case letters and digits. */
 export const SHUFFLE_CODE = /^[a-z0-9]{8}$/;
+/** Sent by the button's own script (apps/public, scripts/surprise.ts), which asks where the surprise is before going there. */
+export const SURPRISE_HEADER = 'x-cg-surprise';
 const ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
 
 /** A new random code (Web Crypto; ~41 bits). */

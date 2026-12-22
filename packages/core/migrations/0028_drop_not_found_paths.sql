@@ -1,0 +1,1 @@
+DROP TABLE `not_found_paths`;

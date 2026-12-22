@@ -62,7 +62,7 @@ export const ANALYTICS_METRICS = [
   'like',
   'visit',
   'surprise',
-  'another_surprise',
+  'another_surprise', // counted as surprise since Train 17; kept for the counts from before
   'slideshow', // removed (D-213); kept for the counts from before
   'filter',
   'sort',
@@ -915,22 +915,6 @@ export const searchMisses = sqliteTable(
     count: integer('count').notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.date, t.term] })],
-);
-
-/**
- * Retired (D-212): not-found addresses per day. Nothing writes or reads it any
- * more, and the daily job empties it. It stays until a later migration drops
- * it: migrations run before the new Workers are live, and the Workers of the
- * release before D-212 still write here.
- */
-export const notFoundPaths = sqliteTable(
-  'not_found_paths',
-  {
-    date: text('date').notNull(),
-    path: text('path').notNull(),
-    count: integer('count').notNull().default(0),
-  },
-  (t) => [primaryKey({ columns: [t.date, t.path] })],
 );
 
 /**

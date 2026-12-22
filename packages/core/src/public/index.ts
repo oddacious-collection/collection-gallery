@@ -173,7 +173,13 @@ export {
   type License,
   type LicenseInfo,
 } from '../licenses.ts';
-export { SHUFFLE_CODE, newShuffleCode, shuffleOrder, shuffleSpot } from './shuffle.ts';
+export {
+  SHUFFLE_CODE,
+  SURPRISE_HEADER,
+  newShuffleCode,
+  shuffleOrder,
+  shuffleSpot,
+} from './shuffle.ts';
 export {
   LIMIT_ACTIONS,
   VISITOR_LIMITS,

@@ -238,6 +238,8 @@ open nothing in the meantime.
 
 ## Part C: two clean weeks later: HSTS preload (D-113 (8))
 
+**Not planned (2026-12-22, see the backlog in PROGRESS).** The steps stay here in case that changes.
+
 "Clean" means: every host on HTTPS without a certificate or redirect
 problem, and no plan for a subdomain that couldn't do HTTPS. Preloading
 tells browsers never to try plain HTTP on the domain **or any subdomain**,

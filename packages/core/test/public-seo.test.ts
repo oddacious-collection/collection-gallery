@@ -71,12 +71,19 @@ describe('robots.txt (RGT-06, D-93)', () => {
     expect(groups[0]).not.toMatch(/^Disallow: \/$/m); // search engines may crawl
     for (const ua of AI_TRAINING_CRAWLERS) expect(txt).toContain(`User-agent: ${ua}\n`);
     expect(groups[1]).toMatch(/Disallow: \/$/m);
+    // Meta's AI search (D-216) is refused under its own comment, apart from the training list.
+    const meta = groups.find((g) => /^User-agent: meta-webindexer$/m.test(g));
+    expect(meta).toBe(
+      "# Nor is the crawler for Meta's AI search.\nUser-agent: meta-webindexer\nDisallow: /",
+    );
+    // It makes the link previews on Facebook, WhatsApp and Messenger: never named.
+    expect(txt).not.toMatch(/facebookexternalhit/i);
     // The search crawlers themselves are never named (only "-Extended" training tokens).
     expect(txt).not.toMatch(/User-agent: (Googlebot|Bingbot|Applebot)$/m);
     expect(txt).toContain('Sitemap: https://example.org/sitemap.xml');
   });
 
-  it('D-97: AI search fetchers that cite and link are not turned away', () => {
+  it('D-97: AI search fetchers that cite and link are not turned away (but Meta’s is, D-216)', () => {
     const txt = robotsTxt(true, 'https://example.org/sitemap.xml');
     for (const ua of [
       'OAI-SearchBot',

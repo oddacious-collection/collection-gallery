@@ -469,7 +469,7 @@ try {
     const differ = MOVING_TABLES.filter((n) => arrived[n] !== afterDrops[n]);
     if (differ.length > 0) stop(`${targetName} differs from the plan in: ${differ.join(', ')}`);
     if (brokenLinks(target) > 0) stop(`links broken in ${targetName}`);
-    // The content tables only: request logs such as not_found_paths record
+    // The content tables only: request logs such as search_misses record
     // whatever visitors typed, the leak crawl's own probe addresses included.
     const leftThere = markerRows(target, textColumnsOf(target, MOVING_TABLES));
     if (Object.keys(leftThere).length > 0)

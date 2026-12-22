@@ -81,10 +81,17 @@ export const AI_TRAINING_CRAWLERS = [
 ] as const;
 
 /**
+ * Crawlers that index pages for an AI search the owner doesn't want to be in
+ * (D-216): Meta's, which feeds Meta AI's answers. Not `facebookexternalhit`:
+ * that one makes the link previews on Facebook, WhatsApp and Messenger.
+ */
+export const AI_SEARCH_CRAWLERS = ['meta-webindexer'] as const;
+
+/**
  * robots.txt. Production: search engines welcome except for pages that are
  * only variants or fragments (feed pieces, shuffle, search results); the AI
- * training crawlers are disallowed; the sitemap is named. Anywhere else
- * (staging, local): nothing may be crawled.
+ * training crawlers and Meta's AI search are disallowed; the sitemap is
+ * named. Anywhere else (staging, local): nothing may be crawled.
  */
 export function robotsTxt(production: boolean, sitemapUrl: string): string {
   if (!production) return 'User-agent: *\nDisallow: /\n';
@@ -98,6 +105,10 @@ export function robotsTxt(production: boolean, sitemapUrl: string): string {
     '',
     '# Crawlers that collect pages to train AI models are not (RGT-06).',
     ...AI_TRAINING_CRAWLERS.map((ua) => `User-agent: ${ua}`),
+    'Disallow: /',
+    '',
+    "# Nor is the crawler for Meta's AI search.",
+    ...AI_SEARCH_CRAWLERS.map((ua) => `User-agent: ${ua}`),
     'Disallow: /',
     '',
     `Sitemap: ${sitemapUrl}`,

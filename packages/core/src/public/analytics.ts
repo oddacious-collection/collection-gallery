@@ -8,9 +8,9 @@
  *   from the first-party beacon; per item, with country and region.
  * - **visit**: a page opened from outside the site, with the referring
  *   site's host only ('' when there was none); with country and region.
- * - **feature use** (Surprise me, another surprise, filters and sorts used,
- *   searches, embeds shown, "Ask to use this photo"
- *   opened, photo requests sent): site-level counts, read from the request.
+ * - **feature use** (Surprise me, filters and sorts used, searches, embeds
+ *   shown, "Ask to use this photo" opened, photo requests sent): site-level
+ *   counts, read from the request.
  * - **searches that found nothing** (D-106): words visitors typed, in their
  *   own table, capped per day, deleted after 90 days by the admin's daily
  *   job, never exported.
@@ -24,9 +24,10 @@
  * is the same whether it was counted or not.
  *
  * Bots: views come only from JavaScript; feature use is counted only for
- * page loads a browser says it navigated to (Sec-Fetch-Mode), and requests
- * from user agents that name themselves as crawlers, tools or headless
- * browsers are never counted.
+ * page loads a browser says it navigated to (Sec-Fetch-Mode), plus the
+ * Surprise me button's own request, which a browser says came from this site
+ * (Sec-Fetch-Site); requests from user agents that name themselves as
+ * crawlers, tools or headless browsers are never counted.
  *
  * Batched writes (Train 8, rec. 3): views and visits from the beacon, and the
  * feature counts of finished requests, are merged in this
@@ -45,6 +46,7 @@ import { logEvent } from '../errors.ts';
 import { type ANALYTICS_METRICS, analyticsDaily } from '../db/schema.ts';
 import { SLUG_MAX_LENGTH, SLUG_PATTERN } from '../slug.ts';
 import { publiclyVisible } from './items.ts';
+import { SURPRISE_HEADER } from './shuffle.ts';
 
 export type Metric = (typeof ANALYTICS_METRICS)[number];
 
@@ -288,25 +290,39 @@ const FILTER_KINDS: ReadonlyArray<[string, (p: URLSearchParams) => boolean]> = [
 ];
 const SORTS = new Set(['newest', 'oldest', 'title', 'title-desc', 'category', 'best']);
 
+/** The step of "Surprise me" that picks the item, and the one its limit is on. */
+const SURPRISE_PICK = /^\/shuffle\/[^/]+$/;
+
 /**
  * The feature use a request shows, from its address and answer alone: only
- * for GET page loads a browser navigated to (not fetches, not HEAD), by a
- * user agent that doesn't name itself a bot.
+ * for GET page loads a browser navigated to (not HEAD, and no fetches but the
+ * Surprise me button's), by a user agent that doesn't name itself a bot.
+ *
+ * Surprise me is counted at /shuffle/{code} only, the step that picks the
+ * item: each use passes it exactly once, the first (/shuffle leads there) and
+ * every later one, by the button's script (answered 200 with where to go) or
+ * without it (a redirect). A refused use answers 429 there and counts nothing.
  */
 export function featureUse(request: Request, status: number): Count[] {
   if (request.method !== 'GET') return [];
-  if (request.headers.get('sec-fetch-mode') !== 'navigate') return [];
   if (isLikelyBot(request.headers.get('user-agent'))) return [];
   const url = new URL(request.url);
   const path = url.pathname;
+  const navigated = request.headers.get('sec-fetch-mode') === 'navigate';
+  if (SURPRISE_PICK.test(path)) {
+    const byScript =
+      request.headers.get(SURPRISE_HEADER) === '1' &&
+      request.headers.get('sec-fetch-site') === 'same-origin';
+    return (byScript && status === 200) || (navigated && status === 302)
+      ? [{ metric: 'surprise' }]
+      : [];
+  }
+  if (!navigated) return [];
   const p = url.searchParams;
   const ok = status >= 200 && status < 300;
   const out: Count[] = [];
 
-  if (path === '/shuffle' && status === 302) out.push({ metric: 'surprise' });
-  else if (/^\/shuffle\/[^/]+$/.test(path) && status === 302 && Number(p.get('n') ?? '1') > 1)
-    out.push({ metric: 'another_surprise' });
-  else if (path.startsWith('/embed/item/') && ok) out.push({ metric: 'embed', detail: 'item' });
+  if (path.startsWith('/embed/item/') && ok) out.push({ metric: 'embed', detail: 'item' });
   else if (path.startsWith('/embed/category/') && ok)
     out.push({ metric: 'embed', detail: 'category' });
   else if (path === '/contact' && ok && p.has('photo')) out.push({ metric: 'ask_photo' });

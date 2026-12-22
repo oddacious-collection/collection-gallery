@@ -61,7 +61,6 @@ export const MOVE_TABLES: Record<string, { rule: MoveRule; why: string }> = {
   message_replies: { rule: 'stays', why: 'replies to contact messages' },
   analytics_daily: { rule: 'stays', why: 'analytics and likes from testing' },
   search_misses: { rule: 'stays', why: 'searches that found nothing' },
-  not_found_paths: { rule: 'stays', why: 'not-found addresses (retired, empty)' },
   security_events: { rule: 'stays', why: 'security events' },
   like_secrets: { rule: 'stays', why: 'like data' },
   like_dedupe: { rule: 'stays', why: 'like data' },

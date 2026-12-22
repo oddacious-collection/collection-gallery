@@ -23,7 +23,7 @@ Pick a range at the top of this part: **7 days**, **30 days**, **90 days**, **A 
 - **Top items** and **Categories**: views and likes.
 - **Where from**: country, and region where Cloudflare knows it. Never a city, never an address.
 - **Where visits came from**: the other sites, by name only (never the page). "Directly" means typed, bookmarked or from an app.
-- **What people used**: Surprise me, filters, sorts, searches, embeds on other sites, and photo requests.
+- **What people used**: Surprise me, filters, sorts, searches, embeds on other sites, and photo requests. Surprise me counts from before late December 2026 are far too low: most presses were missed.
 - **Searches that found nothing**: what people looked for and didn't find, as typed. A good list of things to add or tag. Kept 90 days.
 - **Rate limits**: how often each limit let someone through or refused them, and how many visitors that was. [Security](security.md) has the details and lets you lift a limit.
 
