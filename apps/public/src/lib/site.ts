@@ -17,6 +17,13 @@ import { publicDb } from './db.ts';
 /** Until the owner names the site in Settings (ADM-15). */
 export const DEFAULT_SITE_NAME = 'Collection Gallery';
 
+/**
+ * What the site is, for people who aren't on it yet: search engines, link
+ * previews and RSS (owner's wording, D-213). Never shown on a page.
+ */
+export const SITE_DESCRIPTION =
+  'A modern wunderkammer of oddities and curiosities: meteorites, fossils, stone tools, medical quackery, secret societies, espionage and more.';
+
 /** The contact form has everything it needs (§5.7). */
 export function contactConfigured(): boolean {
   return Boolean(

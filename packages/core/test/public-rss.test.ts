@@ -107,7 +107,7 @@ describe('listRssItems (INV-1)', () => {
 const CHANNEL = {
   title: 'Rocks & <Things>',
   link: 'https://example.org/',
-  description: "Pat's collection of collections.",
+  description: "Pat's oddities & curiosities.",
   self: 'https://example.org/rss.xml',
 };
 
@@ -163,7 +163,7 @@ describe('rssXml', () => {
     expect(doc).toContain('<guid isPermaLink="true">https://example.org/item/a-rock</guid>');
     expect(doc).toContain('<pubDate>Thu, 10 Dec 2026 09:30:00 GMT</pubDate>');
     expect(doc).toContain('<lastBuildDate>Thu, 10 Dec 2026 09:30:00 GMT</lastBuildDate>');
-    expect(doc).toContain('<description>Pat&apos;s collection of collections.</description>');
+    expect(doc).toContain('<description>Pat&apos;s oddities &amp; curiosities.</description>');
     expect(doc).toContain(
       '<media:content url="https://media.example.org/media/abc" type="image/jpeg" medium="image" width="1200" height="900">',
     );

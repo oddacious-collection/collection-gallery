@@ -13,7 +13,17 @@ test.describe('public site', () => {
     expect(res?.status()).toBe(200);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Collection Gallery');
     // The name in the bar is enough: no line about the site (owner, D-213).
-    await expect(page.getByText('collection of collections')).toHaveCount(0);
+    await expect(page.locator('main').getByText('wunderkammer')).toHaveCount(0);
+    // Search engines and link previews are told what is here, and the old
+    // phrase is nowhere, hidden text included.
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+      'content',
+      /wunderkammer/,
+    );
+    for (const path of ['/', '/about', '/collections', '/search', '/rss.xml', '/no-such-page']) {
+      const text = await (await page.request.get(`${PUBLIC}${path}`)).text();
+      expect(text, path).not.toMatch(/collection of collections/i);
+    }
   });
 
   test('home page has no accessibility violations', async ({ page }) => {

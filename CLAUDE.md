@@ -1,6 +1,6 @@
 # Collection Gallery
 
-A public web gallery for one owner's personal "collection of collections" (meteorites, books, and so on), with a private, passkey-protected admin area. There is a single owner and no visitor accounts.
+A public web gallery for one owner's personal wunderkammer (meteorites, fossils, medical quackery, books, and so on), with a private, passkey-protected admin area. There is a single owner and no visitor accounts.
 
 **The full specification is `docs/REQUIREMENTS.md`. Read it before starting any milestone.**
 Decisions recorded there (§13 Decision log) are settled. Don't re-argue them. If something is ambiguous, contradictory or infeasible, stop and ask the owner. Don't guess on anything touching the invariants below.

@@ -8,7 +8,13 @@
 import '../styles/global.css';
 import { jsonLd } from '@cg/core/public';
 import { mediaOrigin } from '../lib/images.ts';
-import { absolute, siteInfo, siteInfoForNotFound, siteInfoWithoutDatabase } from '../lib/site.ts';
+import {
+  SITE_DESCRIPTION,
+  absolute,
+  siteInfo,
+  siteInfoForNotFound,
+  siteInfoWithoutDatabase,
+} from '../lib/site.ts';
 
 interface Props {
   title: string;
@@ -43,7 +49,7 @@ interface Props {
 }
 const {
   title,
-  description = 'A collection of collections.',
+  description = SITE_DESCRIPTION,
   canonical,
   image = null,
   ogType = 'website',

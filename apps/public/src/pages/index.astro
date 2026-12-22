@@ -14,10 +14,9 @@ const [site, list] = await Promise.all([
   loadAllItems(Astro.url, Astro.locals),
 ]);
 if (list instanceof Response) return list;
-const description = `${site.owner}'s collection of collections.`;
 ---
 
-<Base title={site.name} description={description} canonical="/">
+<Base title={site.name} canonical="/">
   <HomeFeed list={list} name={site.name} />
 </Base>
 
