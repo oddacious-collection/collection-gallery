@@ -42,6 +42,10 @@ beforeEach(() => {
   setAnalyticsFlushDelayForTests(0);
 });
 
+/** One name fewer than the most kept in a day: `site0.example`, `site1.example`, … */
+const upTo = (name: string, end = '') =>
+  Array.from({ length: MAX_DISTINCT_PER_DAY - 1 }, (_, i) => `${name}${i}${end}`);
+
 async function item(title: string, publish: boolean) {
   const row = await createItem(env.DB, { title }, ACTOR);
   const cat = await insertCategory('Cat', `cat-${row.id.toLowerCase()}`);
@@ -97,8 +101,15 @@ describe('visits and referrers (ANL-04)', () => {
 
   it(`keeps at most ${MAX_DISTINCT_PER_DAY} different hosts a day; the rest count as "${OTHER}"`, async () => {
     const day = new Date('2031-01-03T10:00:00Z');
-    for (let i = 0; i < MAX_DISTINCT_PER_DAY; i++)
-      await recordVisit(env.DB, `site${i}.example`, where, day);
+    // All but the last place taken, in one write; the real function takes it.
+    await env.DB.prepare(
+      `INSERT INTO analytics_daily (date, metric, country, region, referrer_host, count)
+       SELECT '2031-01-03', 'visit', ?, ?, value, 1 FROM json_each(?)`,
+    )
+      .bind(where.country, where.region, JSON.stringify(upTo('site', '.example')))
+      .run();
+    await recordVisit(env.DB, 'last-one.example', where, day);
+    expect(await count('analytics_daily', "referrer_host = 'last-one.example'")).toBe(1);
     await recordVisit(env.DB, 'one-too-many.example', where, day);
     await recordVisit(env.DB, 'site0.example', where, day);
     await recordVisit(env.DB, '', where, day);
@@ -125,7 +136,16 @@ describe('searches that found nothing (D-106)', () => {
     const day = new Date('2031-01-04T10:00:00Z');
     await recordSearchMiss(env.DB, 'Moon rock', day);
     await recordSearchMiss(env.DB, 'moon  ROCK', day);
-    for (let i = 0; i < MAX_DISTINCT_PER_DAY; i++) await recordSearchMiss(env.DB, `w${i}`, day);
+    // With "moon rock", all but the last place taken, in one write.
+    await env.DB.prepare(
+      `INSERT INTO search_misses (date, term, count)
+       SELECT '2031-01-04', value, 1 FROM json_each(?)`,
+    )
+      .bind(JSON.stringify(upTo('w').slice(1)))
+      .run();
+    await recordSearchMiss(env.DB, 'last one', day);
+    expect(await count('search_misses', "term = 'last one'")).toBe(1);
+    await recordSearchMiss(env.DB, 'one too many', day);
     const { results } = await env.DB.prepare(
       "SELECT term, count FROM search_misses WHERE date = '2031-01-04' AND term IN ('moon rock', ?)",
     )

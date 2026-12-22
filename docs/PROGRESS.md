@@ -11,7 +11,7 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 **Checking work, in proportion (agreed 2026-12-02; the owner left the how to Claude, as long as nothing is weakened):**
 
 - **While building:** lint, typecheck and the unit tests for what changed (seconds).
-- **Each commit:** all unit tests, lint, typecheck. Plus `leak:local` when the change touches public pages, public queries, the seed or the leak suite.
+- **Each commit:** the unit tests the branch affects (`npm run test:changed`, D-215; CI runs them all on every pull request), lint, typecheck. Plus `leak:local` when the change touches public pages, public queries, the seed or the leak suite.
 - **Before a staging deploy (the INV-1 gate):** the full local chain, with e2e in one browser (WebKit, closest to the owner's iPhone). Deploy in batches: when the owner needs to try something, or every few steps, not every commit. The staging leak crawl runs after deploys that change public-facing code.
 - **End of each milestone, and in CI once GitHub is back:** everything, in all three browsers, plus the staging crawl.
 - **Security review:** each milestone kickoff gets a short security design section for the owner to poke at (what data, who can reach it, abuse cases, what fails). Each milestone end gets an independent fresh-context security review of the diff. Before production (M7): an outside review if the budget allows.

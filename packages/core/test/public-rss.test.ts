@@ -13,7 +13,7 @@ import {
 } from '../src/admin/items.ts';
 import { randomKey } from '../src/ids.ts';
 import { listRssItems, rssDate, rssXml, xmlText, type RssEntry } from '../src/public/rss.ts';
-import { ACTOR, insertCategory, insertMedia } from './db-helpers.ts';
+import { ACTOR, copyItem, insertCategory, insertMedia } from './db-helpers.ts';
 
 const SENTINEL = 'SENTINEL-ADMIN-ONLY-RSS-5e1d';
 
@@ -96,10 +96,9 @@ describe('listRssItems (INV-1)', () => {
   });
 
   it('holds at most 30 items', async () => {
-    for (let i = 0; i < 32; i++) {
-      const row = await item(`Rss many ${i}`);
-      await setItemStatus(env.DB, row.id, 'public', ACTOR);
-    }
+    const row = await item('Rss many');
+    await setItemStatus(env.DB, row.id, 'public', ACTOR);
+    await copyItem(row.id, 31);
     expect((await listRssItems(env.DB)).length).toBe(30);
   });
 });

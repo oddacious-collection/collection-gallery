@@ -20,6 +20,7 @@
     "format": "prettier --write .",
     "typecheck": "tsc -p packages/core --noEmit && npm run typecheck -w @cg/public && npm run typecheck -w @cg/admin && npm run typecheck -w @cg/backup && npm run typecheck -w @cg/mail && tsc -p tsconfig.tools.json --noEmit",
     "test": "npm run test -w @cg/core",
+    "test:changed": "npm run test:changed -w @cg/core",
     "test:e2e": "playwright test",
     "check:bundle": "node scripts/check-public-bundle.ts",
     "db:generate": "npm run db:generate -w @cg/core",

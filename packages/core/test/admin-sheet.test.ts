@@ -26,7 +26,7 @@ import {
   type SheetRowsInput,
 } from '../src/admin/sheet.ts';
 import { LIST_SEPARATOR, readSheetCsv, writeCsv } from '../src/import/index.ts';
-import { ACTOR, count, insertCategory, insertMedia } from './db-helpers.ts';
+import { ACTOR, copyItem, count, insertCategory, insertMedia } from './db-helpers.ts';
 
 let n = 0;
 const uniq = () => `${Date.now().toString(36)}${(n++).toString(36)}`;
@@ -503,10 +503,10 @@ function countingDb() {
 describe('request size (D1 allows 1,000 queries per request)', () => {
   it('a full apply batch and a full preview batch stay well under the limit', async () => {
     const cat = await category();
+    const first = await item();
+    await insertMedia(first.id);
     const rows = [];
-    for (let i = 0; i < SHEET_BATCH; i++) {
-      const it1 = await item();
-      await insertMedia(it1.id);
+    for (const [i, it1] of [first, ...(await copyItem(first.id, SHEET_BATCH - 1))].entries()) {
       rows.push({
         line: i + 2,
         cells: {

@@ -27,7 +27,7 @@ import {
 } from '../src/admin/tags.ts';
 import { nameCase } from '../src/name-case.ts';
 import { getPublicItemDetail, listContextCards, publicTagRedirect } from '../src/public/catalog.ts';
-import { ACTOR, count, insertCategory, insertMedia } from './db-helpers.ts';
+import { ACTOR, copyItem, count, insertCategory, insertMedia } from './db-helpers.ts';
 
 const DAY = 24 * 3600 * 1000;
 let n = 0;
@@ -132,13 +132,10 @@ describe('merging tags', () => {
   it('handles more items than one chunk', async () => {
     const a = uniq('Qzchunka');
     const b = uniq('Qzchunkb');
-    const ids: string[] = [];
-    for (let i = 0; i < 55; i++) {
-      const it = await createItem(env.DB, { title: `Chunk ${i}` }, ACTOR);
-      await setItemTags(env.DB, it.id, [a], ACTOR);
-      ids.push(it.id);
-    }
-    await setItemTags(env.DB, ids[0] ?? '', [a, b], ACTOR);
+    const first = await createItem(env.DB, { title: 'Chunk' }, ACTOR);
+    await setItemTags(env.DB, first.id, [a], ACTOR);
+    await copyItem(first.id, 54);
+    await setItemTags(env.DB, first.id, [a, b], ACTOR);
     expect(await mergeTags(env.DB, await tagId(a), await tagId(b), ACTOR)).toBe(55);
     expect(await count('item_tags', 'tag_id = ?', await tagId(b))).toBe(55);
   });

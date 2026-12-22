@@ -18,6 +18,7 @@
   },
   "scripts": {
     "test": "vitest run",
+    "test:changed": "vitest run --changed origin/main --passWithNoTests",
     "test:watch": "vitest",
     "db:generate": "drizzle-kit generate"
   },

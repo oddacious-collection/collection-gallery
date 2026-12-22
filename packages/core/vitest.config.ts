@@ -30,11 +30,11 @@ export default defineConfig(async () => {
     test: {
       include: ['test/**/*.test.ts'],
       setupFiles: ['./test/apply-migrations.ts'],
-      // D-177: on the owner's PC, with several sessions building at once,
-      // slow-but-correct tests ran past Vitest's 5-second default and failed,
-      // so lanes waited for CI to learn their unit tests passed. Locally a
-      // test gets 30 seconds; CI keeps the 5-second default, so a test that
-      // has really become slow still fails there.
+      // Locally a test gets 30 seconds (D-177); CI keeps Vitest's 5-second
+      // default, so a test that has really become slow still fails there. The
+      // reason isn't a busy processor (measured, D-215): on Windows each
+      // database write outside a batch waits about 45 ms for the disk, and
+      // about 20 test files share it. Many rows: use a batch (db-helpers.ts).
       testTimeout: process.env['CI'] ? 5_000 : 30_000,
       hookTimeout: process.env['CI'] ? 10_000 : 60_000,
     },

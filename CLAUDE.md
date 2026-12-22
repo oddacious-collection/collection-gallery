@@ -38,6 +38,7 @@ Run from the repo root (Node 26, `npm ci` first).
 | `npm run dev:public` / `npm run dev:admin` | Astro dev servers on :4321 / :4322 (admin skips Access locally, dev only — D-35) |
 | `npm run build` | Builds both Workers. Set `CLOUDFLARE_ENV=staging` to build for staging |
 | `npm test` | Core unit/integration tests inside workerd (Vitest; 30 s per test locally, 5 s in CI, D-177) |
+| `npm run test:changed` | Only the unit test files your branch's changes affect (against `origin/main`); use this while building, CI runs them all (D-215). After changing a migration, run `npm test` |
 | `npm run test:e2e` | Playwright + axe against the **built** Workers (run `npm run build` and `npm run db:migrate:local` first) |
 | `npm run lint` | ESLint (incl. the public/admin import boundary) + Prettier check |
 | `npm run typecheck` | `tsc` for core/scripts + `astro check` for both apps |

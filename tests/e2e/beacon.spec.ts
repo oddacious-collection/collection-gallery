@@ -138,7 +138,7 @@ test.describe('view and visit beacon (ANL-01, ANL-04)', () => {
       expect(beacon?.site).toBe('same-origin');
       // The visit and the one view, together.
       expect(beacon?.body).toBe(`k=b&r=&s=${slug}`);
-      // The Worker took it (a busy machine can be slow to answer).
+      // The Worker took it (its answer can come later than the next page).
       await expect.poll(() => beacon?.answer, { timeout: 15_000 }).toBe(204);
     },
   );
