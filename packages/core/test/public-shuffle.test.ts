@@ -5,11 +5,7 @@ import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { createCategory } from '../src/admin/categories.ts';
 import { createItem, setItemCategories, setItemStatus } from '../src/admin/items.ts';
-import {
-  contextPosition,
-  listContextCards,
-  shufflePick,
-} from '../src/public/catalog.ts';
+import { contextPosition, listContextCards, shufflePick } from '../src/public/catalog.ts';
 import { SHUFFLE_CODE, newShuffleCode, shuffleOrder, shuffleSpot } from '../src/public/shuffle.ts';
 import { ACTOR, insertMedia } from './db-helpers.ts';
 import { contextFromUrl, contextQuery, scopeQuery } from '../../../apps/public/src/lib/context.ts';
