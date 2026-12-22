@@ -3,9 +3,10 @@
  * Dashboard (ANL-05, M6 step 9, with the owner's extras). The collection as
  * it is now, then the traffic for a date range: visits, views and likes,
  * items and categories, places, referrers and the share from search
- * engines, feature use, searches that found nothing, 404s, and the rate
- * limits (counts only; the details stay on Security). Server-drawn, no
- * script. Counts are daily totals with nothing about who.
+ * engines, feature use, searches that found nothing, and the rate limits
+ * (counts only; the details stay on Security). Server-drawn; the only script
+ * shows a chart's number on a tap. Counts are daily totals with nothing about
+ * who, and leave out the owner's own browsers (D-211).
  */
 import { env } from 'cloudflare:workers';
 import {
@@ -208,8 +209,9 @@ const referredVisits = traffic.searchShare.referred;
       valueHeading="Visits"
     />
     <p class="hint">
-      Counted only when a page runs its script; known robots are left out. Cloudflare's own
-      dashboard has the server-side totals.
+      Counted only when a page runs its script; known robots are left out. So are your own visits,
+      except likes, in any browser where you have opened this admin. Cloudflare's own dashboard has
+      the server-side totals, yours included.
     </p>
   </section>
 
@@ -430,35 +432,6 @@ const referredVisits = traffic.searchShare.referred;
         </table>
       )}
       <p class="hint">What visitors typed, as typed; kept {VISITOR_TEXT_RETENTION_DAYS} days.</p>
-    </section>
-
-    <section class="card" aria-labelledby="nf-h">
-      <h2 id="nf-h">Pages not found</h2>
-      {traffic.notFound.length === 0 ? (
-        <p class="muted">None in this range.</p>
-      ) : (
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th scope="col">Address</th>
-              <th scope="col" class="num">
-                Times
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {traffic.notFound.map((p) => (
-              <tr>
-                <th scope="row" class="mono message-text">
-                  {p.path}
-                </th>
-                <td class="num">{n(p.count)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      <p class="hint">Approximate: includes robots probing for weaknesses.</p>
     </section>
 
     <section class="card" aria-labelledby="lim-h">

@@ -15,8 +15,6 @@ import {
   dayOf,
   featureUse,
   isLikelyBot,
-  notFoundPath,
-  recordNotFound,
   recordRequest,
   recordSearchMiss,
   recordView,
@@ -120,7 +118,7 @@ describe('visits and referrers (ANL-04)', () => {
   });
 });
 
-describe('searches that found nothing and not-found addresses (D-106)', () => {
+describe('searches that found nothing (D-106)', () => {
   it('keeps the words, tidied and capped, at most a set number a day', async () => {
     expect(searchTerm('  Moon\u0000  ROCK\n ')).toBe('moon rock');
     expect(searchTerm('x'.repeat(500))).toHaveLength(80);
@@ -143,30 +141,19 @@ describe('searches that found nothing and not-found addresses (D-106)', () => {
     expect(await count('search_misses', "date = '2031-01-04'")).toBe(MAX_DISTINCT_PER_DAY + 1);
   });
 
-  it('keeps the path only, never the query string', async () => {
-    expect(notFoundPath(new URL('https://x.test/wp-admin/setup.php?user=alice&pw=x'))).toBe(
-      '/wp-admin/setup.php',
-    );
-    expect(notFoundPath(new URL('https://x.test/caf%C3%A9'))).toBe('/café');
-    await recordNotFound(
-      env.DB,
-      new URL('https://x.test/old-page?email=a@b.test'),
-      new Date('2031-01-05T01:00:00Z'),
-    );
-    const { results } = await env.DB.prepare(
-      "SELECT path FROM not_found_paths WHERE date = '2031-01-05'",
-    ).all();
-    expect(results).toEqual([{ path: '/old-page' }]);
-  });
-
-  it('deletes them after 90 days and never exports them', async () => {
+  it('deletes them after 90 days and never exports them; not-found addresses go at once (D-212)', async () => {
     const old = new Date(Date.now() - 91 * 24 * 3600_000);
     await recordSearchMiss(env.DB, 'ancient', old);
-    await recordNotFound(env.DB, new URL('https://x.test/ancient'), old);
+    // Left from before D-212, however recent.
+    await env.DB.prepare(
+      "INSERT INTO not_found_paths (date, path, count) VALUES (?, '/recent-404', 1)",
+    )
+      .bind(dayOf(new Date()))
+      .run();
     await recordSearchMiss(env.DB, 'recent');
     expect(await purgeOldVisitorText(env.DB)).toBeGreaterThanOrEqual(2);
     expect(await count('search_misses', "term = 'ancient'")).toBe(0);
-    expect(await count('not_found_paths', "path = '/ancient'")).toBe(0);
+    expect(await count('not_found_paths', '1 = 1')).toBe(0);
     expect(await count('search_misses', "term = 'recent'")).toBe(1);
     const tables = await exportableTables(env.DB);
     expect(tables).not.toContain('search_misses');
@@ -258,7 +245,8 @@ describe('feature use', () => {
       await waitOnExecutionContext(ctx);
     }
     expect(await count('analytics_daily', "metric = 'embed' AND date = ?", day)).toBe(before + 1);
-    expect(await count('not_found_paths', "path = '/nowhere' AND date = ?", day)).toBe(1);
+    // Not-found addresses aren't collected (D-212); the security log has them.
+    expect(await count('not_found_paths', '1 = 1')).toBe(0);
 
     const post = (path: string) =>
       pipeline(
@@ -279,13 +267,12 @@ describe('feature use', () => {
     };
     const before = await count('analytics_daily', "metric = 'embed' AND date = ?", day);
     await recordRequest(env.DB, nav('/embed/item/x'), 200, new Date(), no);
-    await recordRequest(env.DB, nav('/limited-404'), 404, new Date(), no);
     expect(await count('analytics_daily', "metric = 'embed' AND date = ?", day)).toBe(before);
-    expect(await count('not_found_paths', "path = '/limited-404'")).toBe(0);
-    expect(asked).toBe(2);
-    // A plain page with nothing to count never reaches the limit.
+    expect(asked).toBe(1);
+    // A plain page or a 404 with nothing to count never reaches the limit.
     await recordRequest(env.DB, nav('/about'), 200, new Date(), no);
-    expect(asked).toBe(2);
+    await recordRequest(env.DB, nav('/no-such-page'), 404, new Date(), no);
+    expect(asked).toBe(1);
     // Several counts from one page are written together.
     await recordRequest(env.DB, nav('/search?q=moon&tag=rock&sort=oldest'), 200);
     expect(

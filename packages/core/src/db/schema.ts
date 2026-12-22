@@ -918,9 +918,10 @@ export const searchMisses = sqliteTable(
 );
 
 /**
- * Addresses on the public site that answered "not found", per day (D-106):
- * the path only (never the query), admin-only, capped per day, deleted after
- * 90 days, never exported.
+ * Retired (D-212): not-found addresses per day. Nothing writes or reads it any
+ * more, and the daily job empties it. It stays until a later migration drops
+ * it: migrations run before the new Workers are live, and the Workers of the
+ * release before D-212 still write here.
  */
 export const notFoundPaths = sqliteTable(
   'not_found_paths',

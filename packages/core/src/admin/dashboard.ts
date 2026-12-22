@@ -3,7 +3,7 @@
  * extras): the collection (items, cost, estimated value, per category with
  * its subcategories, value over time) and, for a date range, the traffic
  * (visits, views, likes, items, categories, places, referrers, feature use,
- * searches that found nothing, 404s, rate limits).
+ * searches that found nothing, rate limits).
  *
  * Everything here is read from daily counts and the collection itself; the
  * security log is only counted, never shown or joined to traffic (PRV-03).
@@ -308,7 +308,6 @@ export interface TrafficSummary {
   searchShare: { fromSearch: number; referred: number; direct: number };
   features: Array<{ metric: string; detail: string; count: number }>;
   searchMisses: Array<{ term: string; count: number }>;
-  notFound: Array<{ path: string; count: number }>;
   /** Security events counted by kind and result (never their details). */
   limits: Array<{ kind: string; result: string; count: number; visitors: number }>;
 }
@@ -320,28 +319,27 @@ export async function trafficSummary(
   range: DashboardRange,
 ): Promise<TrafficSummary> {
   const { from, to } = range;
-  const [byDay, items, cats, places, regions, refs, features, misses, missing, limits] =
-    await d1.batch([
-      d1
-        .prepare(
-          `SELECT date, metric, sum(count) AS n FROM analytics_daily
+  const [byDay, items, cats, places, regions, refs, features, misses, limits] = await d1.batch([
+    d1
+      .prepare(
+        `SELECT date, metric, sum(count) AS n FROM analytics_daily
            WHERE date BETWEEN ? AND ? AND metric IN ('view', 'like', 'visit')
            GROUP BY date, metric`,
-        )
-        .bind(from, to),
-      d1
-        .prepare(
-          `SELECT a.item_id AS itemId, i.title AS title,
+      )
+      .bind(from, to),
+    d1
+      .prepare(
+        `SELECT a.item_id AS itemId, i.title AS title,
                   sum(CASE WHEN a.metric = 'view' THEN a.count ELSE 0 END) AS views,
                   sum(CASE WHEN a.metric = 'like' THEN a.count ELSE 0 END) AS likes
            FROM analytics_daily a LEFT JOIN items i ON i.id = a.item_id
            WHERE a.date BETWEEN ? AND ? AND a.metric IN ('view', 'like') AND a.item_id != ''
            GROUP BY a.item_id ORDER BY views DESC, likes DESC LIMIT 20`,
-        )
-        .bind(from, to),
-      d1
-        .prepare(
-          `WITH per_item AS (
+      )
+      .bind(from, to),
+    d1
+      .prepare(
+        `WITH per_item AS (
              SELECT a.item_id AS item,
                     sum(CASE WHEN a.metric = 'view' THEN a.count ELSE 0 END) AS views,
                     sum(CASE WHEN a.metric = 'like' THEN a.count ELSE 0 END) AS likes
@@ -356,63 +354,57 @@ export async function trafficSummary(
            SELECT c.id AS id, c.name AS name, sum(pairs.views) AS views, sum(pairs.likes) AS likes
            FROM pairs JOIN categories c ON c.id = pairs.cat
            GROUP BY c.id ORDER BY views DESC, likes DESC LIMIT 30`,
-        )
-        .bind(from, to),
-      d1
-        .prepare(
-          `SELECT country,
+      )
+      .bind(from, to),
+    d1
+      .prepare(
+        `SELECT country,
                   sum(CASE WHEN metric = 'visit' THEN count ELSE 0 END) AS visits,
                   sum(CASE WHEN metric = 'view' THEN count ELSE 0 END) AS views,
                   sum(CASE WHEN metric = 'like' THEN count ELSE 0 END) AS likes
            FROM analytics_daily
            WHERE date BETWEEN ? AND ? AND metric IN ('view', 'like', 'visit')
            GROUP BY country ORDER BY visits + views DESC LIMIT 50`,
-        )
-        .bind(from, to),
-      d1
-        .prepare(
-          `SELECT country, region,
+      )
+      .bind(from, to),
+    d1
+      .prepare(
+        `SELECT country, region,
                   sum(CASE WHEN metric = 'visit' THEN count ELSE 0 END) AS visits,
                   sum(CASE WHEN metric = 'view' THEN count ELSE 0 END) AS views
            FROM analytics_daily
            WHERE date BETWEEN ? AND ? AND metric IN ('view', 'visit') AND region != ''
            GROUP BY country, region ORDER BY visits + views DESC LIMIT 30`,
-        )
-        .bind(from, to),
-      d1
-        .prepare(
-          `SELECT referrer_host AS host, sum(count) AS visits FROM analytics_daily
+      )
+      .bind(from, to),
+    d1
+      .prepare(
+        `SELECT referrer_host AS host, sum(count) AS visits FROM analytics_daily
            WHERE date BETWEEN ? AND ? AND metric = 'visit'
            GROUP BY referrer_host ORDER BY visits DESC LIMIT ${REFERRER_ROWS}`,
-        )
-        .bind(from, to),
-      d1
-        .prepare(
-          `SELECT metric, detail, sum(count) AS count FROM analytics_daily
+      )
+      .bind(from, to),
+    d1
+      .prepare(
+        `SELECT metric, detail, sum(count) AS count FROM analytics_daily
            WHERE date BETWEEN ? AND ? AND metric NOT IN ('view', 'like', 'visit')
            GROUP BY metric, detail ORDER BY metric, count DESC`,
-        )
-        .bind(from, to),
-      d1
-        .prepare(
-          `SELECT term, sum(count) AS count FROM search_misses
+      )
+      .bind(from, to),
+    d1
+      .prepare(
+        `SELECT term, sum(count) AS count FROM search_misses
            WHERE date BETWEEN ? AND ? GROUP BY term ORDER BY count DESC, term LIMIT 30`,
-        )
-        .bind(from, to),
-      d1
-        .prepare(
-          `SELECT path, sum(count) AS count FROM not_found_paths
-           WHERE date BETWEEN ? AND ? GROUP BY path ORDER BY count DESC, path LIMIT 30`,
-        )
-        .bind(from, to),
-      d1
-        .prepare(
-          `SELECT kind, result, count(*) AS count, count(DISTINCT visitor) AS visitors
+      )
+      .bind(from, to),
+    d1
+      .prepare(
+        `SELECT kind, result, count(*) AS count, count(DISTINCT visitor) AS visitors
            FROM security_events WHERE at >= ? AND at < ?
            GROUP BY kind, result ORDER BY kind, result`,
-        )
-        .bind(`${from}T00:00:00.000Z`, `${addDays(to, 1)}T00:00:00.000Z`),
-    ]);
+      )
+      .bind(`${from}T00:00:00.000Z`, `${addDays(to, 1)}T00:00:00.000Z`),
+  ]);
 
   const days = new Map<string, { visits: number; views: number; likes: number }>();
   const totals = { visits: 0, views: 0, likes: 0 };
@@ -453,7 +445,6 @@ export async function trafficSummary(
       (f) => !TRAFFIC.has(f.metric),
     ),
     searchMisses: misses?.results as TrafficSummary['searchMisses'],
-    notFound: missing?.results as TrafficSummary['notFound'],
     limits: limits?.results as TrafficSummary['limits'],
   };
 }

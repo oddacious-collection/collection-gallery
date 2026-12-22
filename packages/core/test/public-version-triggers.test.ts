@@ -521,7 +521,6 @@ const NOT_COUNTED: Record<string, string> = {
   analytics_daily: 'view/like/visit counts: the like count is served live by /like, never cached',
   like_dedupe: 'likes: live endpoint only',
   like_secrets: 'likes: live endpoint only',
-  not_found_paths: 'analytics writes only',
   search_misses: 'analytics writes only',
   security_events: 'limiter and contact refusals: never shown publicly',
   permission_requests: 'the contact form writes them; never shown publicly',

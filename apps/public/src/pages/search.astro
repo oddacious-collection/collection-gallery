@@ -8,10 +8,11 @@
  * A search's results are remembered for a few minutes (R-14), so its other
  * pages, views and items don't count again; only a new search does.
  */
-import { waitUntil } from 'cloudflare:workers';
+import { env, waitUntil } from 'cloudflare:workers';
 import {
   SEARCH_MAX_QUERY,
   isLikelyBot,
+  isUncounted,
   listContextCards,
   listContextItems,
   listPublicCategories,
@@ -136,14 +137,16 @@ if (q) {
     feed = found.feed;
   }
   // Searches that found nothing (D-106): the words only, counted per day,
-  // when they alone found nothing (no category or filters), from a browser.
+  // when they alone found nothing (no category or filters), from a browser
+  // that isn't the owner's (D-211).
   if (
     results?.total === 0 &&
     page === 1 &&
     !scope &&
     !options.filters &&
     Astro.request.headers.get('sec-fetch-mode') === 'navigate' &&
-    !isLikelyBot(Astro.request.headers.get('user-agent'))
+    !isLikelyBot(Astro.request.headers.get('user-agent')) &&
+    !isUncounted(Astro.request, env.ENVIRONMENT)
   ) {
     waitUntil(recordSearchMiss(primaryDb(), q).catch(() => undefined));
   }

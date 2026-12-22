@@ -11,9 +11,13 @@
  * - **feature use** (Surprise me, another surprise, filters and sorts used,
  *   searches, embeds shown, "Ask to use this photo"
  *   opened, photo requests sent): site-level counts, read from the request.
- * - **searches that found nothing** and **not-found addresses** (D-106):
- *   words and paths visitors typed, in their own tables, capped per day,
- *   deleted after 90 days by the admin's daily job, never exported.
+ * - **searches that found nothing** (D-106): words visitors typed, in their
+ *   own table, capped per day, deleted after 90 days by the admin's daily
+ *   job, never exported.
+ *
+ * Not-found addresses are no longer counted (D-212); the security log has
+ * them for 90 days. The owner's own browsers are never counted, except their
+ * likes (D-211): the callers ask `isUncounted` (../no-count.ts) first.
  *
  * Hidden items are never counted: a view names an item by its public slug,
  * which is looked up among public items only, and the answer to the visitor
@@ -22,11 +26,10 @@
  * Bots: views come only from JavaScript; feature use is counted only for
  * page loads a browser says it navigated to (Sec-Fetch-Mode), and requests
  * from user agents that name themselves as crawlers, tools or headless
- * browsers are never counted. Not-found addresses are counted for everyone
- * (probes are worth seeing), so they are approximate by nature.
+ * browsers are never counted.
  *
  * Batched writes (Train 8, rec. 3): views and visits from the beacon, and the
- * not-found and feature counts of finished requests, are merged in this
+ * feature counts of finished requests, are merged in this
  * Worker instance's memory and written as one D1 batch a few seconds after
  * the first of them (each count a single upsert statement, a view naming its
  * item by slug inside the statement, so there is no separate look-up). A
@@ -45,13 +48,12 @@ import { publiclyVisible } from './items.ts';
 
 export type Metric = (typeof ANALYTICS_METRICS)[number];
 
-/** At most this many different referring hosts, search words and not-found paths are kept per day; the rest count as OTHER. */
+/** At most this many different referring hosts and search words are kept per day; the rest count as OTHER. */
 export const MAX_DISTINCT_PER_DAY = 200;
 export const OTHER = '(other)';
-/** Searches that found nothing and not-found paths are deleted after this many days (D-106). */
+/** Searches that found nothing are deleted after this many days (D-106). */
 export const VISITOR_TEXT_RETENTION_DAYS = 90;
 export const MAX_TERM_LENGTH = 80;
-export const MAX_PATH_LENGTH = 200;
 
 /** The day a count belongs to (UTC). */
 export const dayOf = (now: Date): string => now.toISOString().slice(0, 10);
@@ -262,60 +264,20 @@ export async function recordSearchMiss(
 ): Promise<void> {
   const term = searchTerm(q);
   if (!term) return;
-  await countText(d1, 'search_misses', 'term', dayOf(now), term);
-}
-
-/** A not-found path as counted: the path only, printable, capped. */
-export function notFoundPath(url: URL): string {
-  let path = url.pathname;
-  try {
-    path = decodeURIComponent(path);
-  } catch {
-    // Keep it encoded.
-  }
-  return plainText(path).slice(0, MAX_PATH_LENGTH) || '/';
-}
-
-/** An address that answered "not found" (D-106), capped per day. Never the query string. */
-export async function recordNotFound(
-  d1: D1Database,
-  url: URL,
-  now: Date = new Date(),
-): Promise<void> {
-  await countText(d1, 'not_found_paths', 'path', dayOf(now), notFoundPath(url));
-}
-
-async function countText(
-  d1: D1Database,
-  table: 'search_misses' | 'not_found_paths',
-  column: 'term' | 'path',
-  date: string,
-  value: string,
-): Promise<void> {
-  await textStatement(d1, table, column, date, value, 1).run();
-}
-
-function textStatement(
-  d1: D1Database,
-  table: 'search_misses' | 'not_found_paths',
-  column: 'term' | 'path',
-  date: string,
-  value: string,
-  n: number,
-): D1PreparedStatement {
   // One statement: count it under its own name if it's already there today
   // or there's room for another, otherwise under OTHER.
-  return d1
+  await d1
     .prepare(
-      `INSERT INTO ${table} (date, ${column}, count)
+      `INSERT INTO search_misses (date, term, count)
        SELECT ?1,
-              CASE WHEN EXISTS(SELECT 1 FROM ${table} WHERE date = ?1 AND ${column} = ?2)
-                     OR (SELECT count(*) FROM ${table} WHERE date = ?1) < ?3
+              CASE WHEN EXISTS(SELECT 1 FROM search_misses WHERE date = ?1 AND term = ?2)
+                     OR (SELECT count(*) FROM search_misses WHERE date = ?1) < ?3
                    THEN ?2 ELSE ?4 END,
-              ?5
-       ON CONFLICT (date, ${column}) DO UPDATE SET count = count + excluded.count`,
+              1
+       ON CONFLICT (date, term) DO UPDATE SET count = count + excluded.count`,
     )
-    .bind(date, value, MAX_DISTINCT_PER_DAY, OTHER, n);
+    .bind(dayOf(now), term, MAX_DISTINCT_PER_DAY, OTHER)
+    .run();
 }
 
 const FILTER_KINDS: ReadonlyArray<[string, (p: URLSearchParams) => boolean]> = [
@@ -363,8 +325,7 @@ export function featureUse(request: Request, status: number): Count[] {
 }
 
 /**
- * Counts what a finished request shows: its feature use, or its address if
- * it answered "not found". Called after the answer is ready (waitUntil), so
+ * Counts the feature use a finished request shows. Called after the answer is ready (waitUntil), so
  * it never slows a page; failures are the caller's to log. The counts join
  * this instance's batch (see {@link queueCounts}); the promise settles once
  * the batch they joined has been written, so the caller's waitUntil keeps the
@@ -378,16 +339,10 @@ export async function recordRequest(
   /**
    * Asked only when there is something to write; false writes nothing. The
    * pipeline passes a per-visitor rate limit, so a flood of made-up page
-   * loads or 404s can't turn into a flood of database writes (M6 review).
+   * loads can't turn into a flood of database writes (M6 review).
    */
   allowed: () => Promise<boolean> = () => Promise.resolve(true),
 ): Promise<void> {
-  if (status === 404 && (request.method === 'GET' || request.method === 'HEAD')) {
-    if (await allowed()) {
-      await queueCounts(d1, [{ kind: 'not_found', path: notFoundPath(new URL(request.url)) }], now);
-    }
-    return;
-  }
   const counts = featureUse(request, status);
   if (counts.length === 0 || !(await allowed())) return;
   await queueCounts(
@@ -406,7 +361,6 @@ export const BEACON_MAX_VIEWS = 20;
 export type QueuedCount =
   | { kind: 'view'; slug: string; where: Where }
   | { kind: 'visit'; host: string; where: Where }
-  | { kind: 'not_found'; path: string }
   | { kind: 'count'; count: Count };
 
 /**
@@ -450,8 +404,6 @@ function keyOf(date: string, c: QueuedCount): string {
       return JSON.stringify([date, 'v', c.slug, c.where.country, c.where.region]);
     case 'visit':
       return JSON.stringify([date, 's', c.host, c.where.country, c.where.region]);
-    case 'not_found':
-      return JSON.stringify([date, 'n', c.path]);
     case 'count': {
       const k = c.count;
       return JSON.stringify([
@@ -474,8 +426,6 @@ function statementFor(d1: D1Database, date: string, c: QueuedCount, n: number) {
       return viewStatement(d1, date, c.slug, c.where, n);
     case 'visit':
       return visitStatement(d1, date, c.host, c.where, n);
-    case 'not_found':
-      return textStatement(d1, 'not_found_paths', 'path', date, c.path, n);
     case 'count':
       return countStatement(d1, date, c.count, n);
   }

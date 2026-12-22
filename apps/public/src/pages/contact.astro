@@ -24,6 +24,7 @@ import {
   getPublicItemBySlug,
   getPublicItemDetail,
   handleContact,
+  isUncounted,
   parsePhotoLink,
   recordBurst,
   visitorFromRequest,
@@ -98,8 +99,9 @@ if (Astro.request.method === 'POST') {
     );
   }
   if (outcome.ok) {
-    // Feature use (M6 step 3): a photo request sent, counted per day only.
-    if (raw['about'] === 'photo')
+    // Feature use (M6 step 3): a photo request sent, counted per day only
+    // (not from the owner's own browser, D-211).
+    if (raw['about'] === 'photo' && !isUncounted(Astro.request, env.ENVIRONMENT))
       waitUntil(count(primaryDb(), { metric: 'photo_request' }).catch(() => undefined));
     return Astro.redirect('/contact?sent=1', 303);
   }
