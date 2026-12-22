@@ -6,8 +6,8 @@
 - Choose a view: **Feed** (one item after another, swipe or scroll), **Grid**, **List** (small photo, title, date, categories) or **Masonry** (photos at their own shapes).
 - **Search** titles, descriptions, tags, category names and public field values.
 - **Filter and sort** any list: by categories (any of them), tags (all of them), posting month, and public choice or number fields; sort newest, oldest, by title or by category.
-- **Surprise me**: jump to a random item from the list they're on, then **Another surprise**, without repeats until they've seen them all. Each visitor can spin a lot, but not endlessly fast: no more than 10 in 10 seconds, 60 in 2 minutes or 600 in an hour. Past that they're asked to try again later, without being told the numbers. One visitor spinning too fast never stops anyone else.
-- **Play slideshow**: every photo and video of the list they're on, full screen, moving on by itself (the speed is in [Settings](settings.md); videos play to the end), with Pause, Previous and Next.
+- The same bar at the top of every page: **Latest** (everything, newest first), **Collections** (every category) and **Surprise me**, plus search. It stays in view while scrolling; on phones only the three links stay.
+- **Surprise me**: jump to a random item from the whole collection. Pressing it again goes on without repeats until they've seen everything. Each visitor can spin a lot, but not endlessly fast: no more than 10 in 10 seconds, 60 in 2 minutes or 600 in an hour. Past that they're asked to try again later, without being told the numbers. One visitor spinning too fast never stops anyone else.
 - Open an item: photos and videos, description, posted date, categories, tags, public fields, and the licence and credit line under the photos.
 - **More like this**, under the item: up to 6 other public items that share its tags or its place in the category tree, best match first. A shared tag counts most, then a shared category, then a shared parent category, and a label few items carry counts more than one most items carry. **See more like this** opens the full list (up to 48) when there are more than 6. When nothing matches, there's no row: it's never filled with unrelated items. Items of equal match take turns: their order changes each day. The better your tags, the better the matches; hidden items (drafts, private, wishlist, trash) never appear and never change it.
 - **Ask to use this photo** (under each photo and on its full-size view), or send you a message: both through the contact form, when it's switched on in [Settings](settings.md). What arrives is described in [Messages](messages.md).
@@ -17,7 +17,7 @@ Filters, views and surprises are all in the page's address, so a visitor can sha
 
 ## Search engines
 
-On the live site, search engines can find every public item, collection and list. Each page has a short description made from its own words, and each photo carries its licence and your credit, so image search can show the "Licensable" label. Variations of a list (filters, sorts, views, surprises, slideshows) and search results are kept out of search engines' results, so the real pages are what people find. Crawlers that collect pages to train AI models are asked to stay away. The test site is never indexed.
+On the live site, search engines can find every public item, collection and list. Each page has a short description made from its own words, and each photo carries its licence and your credit, so image search can show the "Licensable" label. Variations of a list (filters, sorts, views, surprises) and search results are kept out of search engines' results, so the real pages are what people find. Crawlers that collect pages to train AI models are asked to stay away. The test site is never indexed.
 
 ## On other websites
 

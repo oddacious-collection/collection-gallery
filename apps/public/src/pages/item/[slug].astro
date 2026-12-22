@@ -96,12 +96,17 @@ const prev = position > 0 ? around.cards[0] : undefined;
 const next = around.cards[position > 0 ? 2 : 1];
 const total = around.total;
 
-// Shuffle mode (D-83): the next surprise of the same shuffle.
-const nextSurprise = context.shuffle
-  ? `/shuffle/${context.shuffle.code}${scopeQuery(context)}${scopeQuery(context) ? '&' : '?'}n=${context.shuffle.n + 1}`
-  : null;
+// Shuffle mode (D-83): "Surprise me" in the bar goes on with this shuffle, so
+// nothing repeats. An old link to a shuffle of one list only (before D-213)
+// starts a new one: Surprise me now always picks from everything.
+const surpriseHref =
+  context.shuffle && !scopeQuery(context)
+    ? `/shuffle/${context.shuffle.code}?n=${context.shuffle.n + 1}`
+    : undefined;
 
-let back: { href: string; label: string };
+// Back to the list the visitor came from. The whole collection needs no link
+// of its own: that is "Latest" in the bar (D-213).
+let back: { href: string; label: string } | null = null;
 if (context.kind === 'category') {
   const ctx = context;
   const cat = (await categoriesPending).find((c) => c.slug === ctx.slug);
@@ -111,8 +116,6 @@ if (context.kind === 'category') {
   };
 } else if (context.kind === 'search') {
   back = { href: `/search${contextQuery(context)}`, label: `Search: ${context.q}` };
-} else {
-  back = { href: '/', label: 'Latest' };
 }
 const og = item.media[0]?.og;
 const similar = await similarPending;
@@ -173,6 +176,7 @@ const structuredData = {
   structuredData={structuredData}
   canonical={`/item/${encodeURIComponent(item.slug)}`}
   ogType="article"
+  surpriseHref={surpriseHref}
   image={
     og
       ? {
@@ -184,14 +188,11 @@ const structuredData = {
       : null
   }
 >
-  <p class="back-link">
-    <a href={back.href}>← {back.label}</a>
-    {nextSurprise && (
-      <a class="surprise" href={nextSurprise} data-surprise>
-        Another surprise
-      </a>
-    )}
-  </p>
+  {back && (
+    <p class="back-link">
+      <a href={back.href}>← {back.label}</a>
+    </p>
+  )}
   <div
     class="feed"
     data-feed
@@ -214,5 +215,4 @@ const structuredData = {
 
 <script>
   import '../../scripts/feed.ts';
-  import '../../scripts/surprise.ts';
 </script>

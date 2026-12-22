@@ -882,7 +882,6 @@ describe('the attack-path list', () => {
       '/item/a-real-item-2/photo/3',
       '/category/meteorites',
       '/feed',
-      '/slideshow',
       '/search',
       '/embed/item/a-real-item-2',
       '/embed/category/meteorites',

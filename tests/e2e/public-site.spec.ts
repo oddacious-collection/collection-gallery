@@ -43,15 +43,12 @@ const PAGES = [
   '/search?q=olivine&view=list',
   // Shuffle mode (D-83).
   '/item/gibeon-iron-meteorite?shuffle=testtest&n=1',
-  // "Something completely different" lands here (discovery step 2).
-  '/item/first-edition-dune?away=meteorites&shuffle=testtest&n=1',
   // Filtered and sorted (D-82).
   '/?tag=iron&sort=category&view=list',
   '/collections',
   '/about',
   '/using-photos',
   '/privacy',
-  '/slideshow',
   '/search?q=olivine&view=feed',
   '/item/seymchan-pallasite-slice',
   '/item/seymchan-pallasite-slice?in=meteorites',
@@ -168,15 +165,15 @@ test.describe('not found (PUB-15) and redirects', () => {
       expect(await res.text(), url).toBe(body);
       expectSecurityHeaders(res, 'public');
     }
-    // M5: embeds (PUB-13) and the slideshow (PUB-11) of anything non-public
-    // are the same 404. Embed headers depend on the path alone (framing is
+    // M5: embeds (PUB-13) of anything non-public are the same 404, and so is
+    // the slideshow's old address (removed, D-213). Embed headers depend on the path alone (framing is
     // allowed under /embed/), so only the status and body are compared.
     for (const url of [
       ...HIDDEN_SLUGS.map((s) => `/embed/item/${s}`),
       '/embed/item/no-such-item',
       '/embed/category/sentinel-hidden-category',
+      '/slideshow',
       '/slideshow?in=sentinel-hidden-category',
-      '/slideshow?in=no-such-category',
     ]) {
       const res = await request.get(`${PUBLIC}${url}`);
       expect(res.status(), url).toBe(404);
@@ -249,12 +246,7 @@ test.describe('photos (MED-10)', () => {
       .evaluateAll((els) => els.map((e) => e.getAttribute('alt')));
     expect(alts.sort()).toEqual(['Gibeon iron meteorite', 'Gibeon slice turning in the light']);
 
-    // The slideshow and a category's link preview: never an empty description.
-    await page.goto(`${PUBLIC}/slideshow`);
-    for (const alt of await page
-      .locator('[data-slide] img')
-      .evaluateAll((els) => els.map((e) => e.getAttribute('alt'))))
-      expect(alt?.trim()).toBeTruthy();
+    // A category's link preview: never an empty description.
     await page.goto(`${PUBLIC}/category/meteorites`);
     expect((await ogAlt())?.trim()).toBeTruthy();
   });
@@ -376,11 +368,11 @@ test.describe('search (PUB-08)', () => {
   });
 });
 
-test.describe('search words in item, feed and slideshow addresses (R-14)', () => {
+test.describe('search words in item and feed addresses (R-14)', () => {
   test('one search counts once however its results are browsed; new words count as new searches', async ({
     request,
   }) => {
-    // The search itself, then its pages, views, items, feed and slideshow:
+    // The search itself, then its pages, views, items and feed:
     // well past the 10-in-10-seconds limit, and none of it refused.
     expect((await request.get(`${PUBLIC}/search?q=iron`)).status()).toBe(200);
     const sameSearch = [
@@ -391,8 +383,8 @@ test.describe('search words in item, feed and slideshow addresses (R-14)', () =>
       '/item/seymchan-pallasite-slice?q=iron',
       '/feed?q=iron&offset=0&limit=2',
       '/feed?q=iron&offset=1&limit=2',
-      '/slideshow?q=iron',
-      '/slideshow?q=iron&i=1',
+      '/feed?q=iron&offset=2&limit=2',
+      '/feed?q=iron&offset=0&limit=1',
       '/search?q=iron&view=masonry',
       '/item/gibeon-iron-meteorite?q=iron&view=grid',
       '/search?q=iron%20',
@@ -422,15 +414,12 @@ test.describe('search words in item, feed and slideshow addresses (R-14)', () =>
     const page = (await limited?.text()) ?? '';
     expect(page).not.toContain(`q=etched${run}x11`); // shown outside the search
 
-    // Over the limit, a new search's feed and slideshow say "try again later".
+    // Over the limit, a new search's feed says "try again later".
     const feed = await request.get(`${PUBLIC}/feed?q=slice${run}&offset=0&limit=2`);
     expect(feed.status()).toBe(429);
     expect(feed.headers()['cache-control']).toBe('no-store');
     expect(feed.headers()['x-cg-rule']).toBeUndefined();
-    const show = await request.get(`${PUBLIC}/slideshow?q=slice${run}`);
-    expect(show.status()).toBe(429);
-    expect(await show.text()).toContain('Too many searches right now. Please try again later.');
-    expect(show.headers()['retry-after']).toBeUndefined();
+    expect(feed.headers()['retry-after']).toBeUndefined();
     // What this visitor already searched still works.
     expect((await request.get(`${PUBLIC}/feed?q=iron&offset=0&limit=2`)).status()).toBe(200);
     expectNoCookies(feed);
@@ -742,7 +731,7 @@ test.describe('surprise me and shuffle (PUB-09/10, D-83)', () => {
     expect(new URL(again.headers()['location'] ?? '', PUBLIC).pathname).toBe(`/item/${picks[1]}`);
   });
 
-  test('with JavaScript, Surprise me opens an item, and when limited the visitor stays put with a notice beside the button', async ({
+  test('with JavaScript, Surprise me opens an item, and when limited the visitor stays put with a notice under the button', async ({
     page,
     request,
   }) => {
@@ -757,7 +746,7 @@ test.describe('surprise me and shuffle (PUB-09/10, D-83)', () => {
     }
     const before = page.url();
     await page.locator('a[data-surprise]').first().click();
-    // Right beside the button pressed, where the visitor is looking.
+    // Right under the button pressed, where the visitor is looking.
     const notice = page.locator('a[data-surprise] + .surprise-notice');
     await expect(notice).toHaveText('Too many surprises right now. Please try again later.');
     await expect(notice).toHaveAttribute('role', 'status');
@@ -765,74 +754,20 @@ test.describe('surprise me and shuffle (PUB-09/10, D-83)', () => {
     await expect(page.locator('.spin')).toHaveCount(0);
   });
 
-  test("Something completely different: away from the item's top-level categories, walking on (discovery step 2)", async ({
-    request,
+  test('on a shuffled item, Surprise me goes on with the same shuffle, always of everything', async ({
+    page,
   }) => {
-    // Each item names its own top-level categories (Pallasites → Meteorites).
-    const item = await request.get(`${PUBLIC}/item/seymchan-pallasite-slice`);
-    const html = await item.text();
-    expect(html).toContain('href="/shuffle?away=meteorites"');
-    expect(html).toContain('Something completely different');
-    // So does every item in a feed.
-    const feed = await (await request.get(`${PUBLIC}/feed?offset=0&limit=5`)).text();
-    expect(feed.match(/Something completely different/g)?.length).toBe(5);
-    expect(feed).toContain('href="/shuffle?away=books"');
-
-    // Without JavaScript: a new shuffle of the "different" items only.
-    const start = await shuffleGet(request, `${PUBLIC}/shuffle?away=meteorites`);
-    expect(start.status()).toBe(302);
-    expect(start.headers()['cache-control']).toBe('no-store');
-    const first = new URL(start.headers()['location'] ?? '', PUBLIC);
-    expect(first.searchParams.getAll('away')).toEqual(['meteorites']);
-    const books = PUBLIC_SLUGS.filter((s) =>
-      ['first-edition-dune', 'signed-poetry-chapbook'].includes(s),
-    );
-    const picks: string[] = [];
-    let landed: URL | null = null;
-    for (let n = 1; n <= books.length; n++) {
-      const res = await shuffleGet(request, `${PUBLIC}${first.pathname}?away=meteorites&n=${n}`);
-      expect(res.status()).toBe(302);
-      landed = new URL(res.headers()['location'] ?? '', PUBLIC);
-      // Lands in shuffle mode, keeping the scope.
-      expect(landed.searchParams.getAll('away')).toEqual(['meteorites']);
-      expect(landed.searchParams.get('shuffle')).toBeTruthy();
-      picks.push(landed.pathname.replace('/item/', ''));
-    }
-    expect([...picks].sort()).toEqual([...books].sort());
-    // "Another surprise" keeps walking the same "different" list.
-    const page = await (await request.get(`${PUBLIC}${landed?.pathname}${landed?.search}`)).text();
-    expect(page).toMatch(/href="\/shuffle\/[a-z0-9]{8}\?away=meteorites&(amp;)?n=\d+"/);
-
-    // A collection with nothing outside the item's categories falls back to everything.
-    const all = await shuffleGet(
-      request,
-      `${PUBLIC}${first.pathname}?away=meteorites&away=books&n=1`,
-    );
-    expect(all.status()).toBe(302);
-    expect(PUBLIC_SLUGS).toContain(
-      new URL(all.headers()['location'] ?? '', PUBLIC).pathname.replace('/item/', ''),
-    );
-  });
-
-  test("with JavaScript, the button lands outside the item's collection", async ({ page }) => {
-    await page.goto(`${PUBLIC}/item/gibeon-iron-meteorite`);
-    await page
-      .locator('article[data-item]')
-      .first()
-      .getByRole('link', { name: 'Something completely different' })
-      .click();
-    await page.waitForURL(
-      /\/item\/(first-edition-dune|signed-poetry-chapbook)\?away=meteorites&shuffle=/,
-    );
-    await expect(page.locator('.back-link a[data-surprise]')).toHaveText(/Another surprise/);
-  });
-
-  test('a shuffled item offers another surprise of the same shuffle', async ({ page }) => {
+    const surprise = page.locator('.site-nav a[data-surprise]');
     await page.goto(`${PUBLIC}/item/gibeon-iron-meteorite?shuffle=testtest&n=3`);
-    await expect(page.locator('.back-link a[data-surprise]')).toHaveAttribute(
-      'href',
-      '/shuffle/testtest?n=4',
-    );
+    await expect(surprise).toHaveAttribute('href', '/shuffle/testtest?n=4');
+    // An old link to a shuffle of one list starts a new one, of everything.
+    await page.goto(`${PUBLIC}/item/gibeon-iron-meteorite?in=meteorites&shuffle=testtest&n=3`);
+    await expect(surprise).toHaveAttribute('href', '/shuffle');
+    // "Something completely different" is gone; its old links open the item.
+    await expect(page.getByText('Something completely different')).toHaveCount(0);
+    await page.goto(`${PUBLIC}/item/first-edition-dune?away=meteorites&shuffle=testtest&n=1`);
+    await expect(page).toHaveURL(`${PUBLIC}/item/first-edition-dune?n=1&shuffle=testtest`);
+    await expect(surprise).toHaveAttribute('href', '/shuffle/testtest?n=2');
   });
 });
 
@@ -918,11 +853,11 @@ test.describe('browsing lists (owner feedback 2026-11-24)', () => {
     ).toHaveAttribute('href', '/item/gibeon-iron-meteorite');
   });
 
-  test('home is the feed; its switch leads to Collections (D-NEW-C-1)', async ({ page }) => {
+  test('home is the feed; the bar leads to Collections (D-NEW-C-1, D-213)', async ({ page }) => {
     await page.goto(`${PUBLIC}/`);
     await expect(page.locator('main [data-feed] article').first()).toBeVisible();
     await page
-      .getByRole('navigation', { name: 'Browse' })
+      .getByRole('navigation', { name: 'Site', exact: true })
       .getByRole('link', { name: 'Collections' })
       .click();
     await expect(page).toHaveURL(/\/collections$/);
@@ -946,7 +881,6 @@ test.describe('reflow at 400 % zoom (WCAG 1.4.10; M7 step 8)', () => {
     '/category/meteorites',
     '/item/seymchan-pallasite-slice',
     '/search?q=iron',
-    '/slideshow',
     '/contact',
     '/about',
     '/privacy',

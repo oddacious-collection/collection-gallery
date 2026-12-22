@@ -63,7 +63,7 @@ export const ANALYTICS_METRICS = [
   'visit',
   'surprise',
   'another_surprise',
-  'slideshow',
+  'slideshow', // removed (D-213); kept for the counts from before
   'filter',
   'sort',
   'search',

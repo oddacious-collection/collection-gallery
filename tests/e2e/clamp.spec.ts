@@ -57,7 +57,7 @@ test.describe('Show more on long descriptions in a feed (D-181)', () => {
     expect(await isCut(prose)).toBe(true);
     // Everything else under the item stays where it was.
     await expect(item.locator('.item-license')).toBeVisible();
-    await expect(item.locator('.item-different a')).toBeVisible();
+    await expect(item.locator('.item-tags, .item-cats').first()).toBeVisible();
   });
 
   test('works from the keyboard, and the focus stays on the button', async ({ page }) => {

@@ -93,7 +93,6 @@ export function robotsTxt(production: boolean, sitemapUrl: string): string {
     'User-agent: *',
     'Disallow: /feed',
     'Disallow: /shuffle',
-    'Disallow: /slideshow',
     'Disallow: /search',
     'Disallow: /embed/',
     '',

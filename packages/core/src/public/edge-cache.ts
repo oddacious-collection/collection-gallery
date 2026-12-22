@@ -33,7 +33,7 @@
  * What is stored: only an answer our own code gave, with status 200 or 404,
  * no cookie, no refusing rule (`x-cg-rule`), and nothing in its
  * Cache-Control that forbids keeping it (pages that must stay live say
- * `no-store`: search, a search's feed, slideshow, contact, Surprise me,
+ * `no-store`: search, a search's feed, contact, Surprise me,
  * likes, a search over its limit). The public site shows the same page to
  * everyone, so one stored copy per address is right for every visitor.
  * Security headers and CORS are added after the cache, on the way out.

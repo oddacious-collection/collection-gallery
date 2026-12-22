@@ -1,7 +1,7 @@
 /**
  * Remembered searches for the public pages (R-14; core's search-memory.ts).
  * Every page that shows a search's results (the search page, item pages,
- * feed fragments, the slideshow, Surprise me) goes through here, so search
+ * feed fragments, Surprise me) goes through here, so search
  * words in any address are limited the same way: a new search counts
  * against the visitor's search limit (D-105); one remembered at the edge, or
  * that this visitor ran in the last few minutes (their limiter keeps the

@@ -1,5 +1,5 @@
 /**
- * Remembered searches (R-14): search words in item, feed and slideshow
+ * Remembered searches (R-14): search words in item and feed
  * addresses no longer run the search outside the search limit. Real D1 and
  * the runtime's real Cache API inside workerd.
  */

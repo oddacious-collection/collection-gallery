@@ -35,15 +35,12 @@ until launch, signed in as usual), in Safari.
    title, search. The results page says how many were found.
 6. **Filters.** On All items, open "Filter and sort": each checkbox is read
    with its name and count ("Meteorites, 12"), and its state.
-7. **Slideshow.** Start it from a category. "Pause" is read as a button;
-   after double-tapping, it says "Play". Captions or titles are read as the
-   slides change, not constantly interrupting.
-8. **Surprise me.** Double-tap it: you land on an item and its title is
-   read.
-9. **Contact form.** Each field is read with its label; leave the message
+7. **Surprise me.** Double-tap it in the bar at the top: you land on an item
+   and its title is read.
+8. **Contact form.** Each field is read with its label; leave the message
    empty and send: the error is read out and says what to fix.
-10. **Video** (once one is public): "Play video" is a button; captions can
-    be switched on; sound starts off.
+9. **Video** (once one is public): "Play video" is a button; captions can
+   be switched on; sound starts off.
 
 ## Telling Claude
 

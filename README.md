@@ -1,6 +1,6 @@
 # Collection Gallery
 
-A public web gallery for a personal "collection of collections", with a private admin
+A public web gallery for a personal wunderkammer of oddities and curiosities, with a private admin
 area. Built with Astro on Cloudflare Workers, D1, and R2.
 
 - Specification: [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md)
