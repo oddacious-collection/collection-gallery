@@ -48,6 +48,15 @@ const UNUSED = {
   photo_removed: 'the photo was removed from its item',
   moved: `its item is no longer in ${category.name} or a subcategory`,
 };
+// Which place falls back to the automatic cover: the public site shows
+// top-level covers only, and Browse shows drafts' and private items' too.
+const fallsBack = !chosen?.unused
+  ? null
+  : category.parentId === null
+    ? 'The public site'
+    : ['trashed', 'photo_removed', 'moved'].includes(chosen.unused)
+      ? 'Browse'
+      : null;
 
 const byId = new Map(fields.map((f) => [f.id, f]));
 // Ancestors, top first, with the fields they pick (inherited here).
@@ -97,10 +106,10 @@ const moved = (from: number, to: number) => {
         ) : (
           <p>Automatic (newest item).</p>
         )}
-        {chosen?.unused && (
+        {chosen?.unused && fallsBack && (
           <p class="warning">
-            The public site is using the automatic cover for now, because {UNUSED[chosen.unused]}.
-            Your choice is kept, and comes back by itself when that changes.
+            {fallsBack} is using the automatic cover for now, because {UNUSED[chosen.unused]}. Your
+            choice is kept, and comes back by itself when that changes.
           </p>
         )}
         {!chosen && !publicCover && (

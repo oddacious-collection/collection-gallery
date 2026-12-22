@@ -119,6 +119,10 @@
   border-radius: 10px;
 }
 
+.hint + .browse-grid {
+  margin-top: 0.75rem;
+}
+
 /* A photo in the picker: the whole tile is the button. */
 .tile-pick {
   display: block;

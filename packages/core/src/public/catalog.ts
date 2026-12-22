@@ -560,8 +560,9 @@ async function mediaFor(db: Db, ids: ItemIds): Promise<Map<string, PublicImage[]
 
 /**
  * `mediaFor` with each photo's internal ID alongside, for server-side use
- * only (the contact form, D-102; category covers): the IDs are never rendered. Same order and
- * same rules, so "photo 2" here is photo 2 on the item's page.
+ * only (the contact form, D-102; category covers, D-214): the IDs are never
+ * rendered. Same order and same rules, so "photo 2" here is photo 2 on the
+ * item's page.
  */
 async function mediaEntries(
   db: Db,
@@ -734,7 +735,7 @@ export function categoryTrail(
  * of its newest public item. The choice only decides which of the category's
  * public items comes first: a chosen photo whose item isn't public, is in the
  * trash or is no longer filed here matches none of them, so the automatic
- * cover is used and the hidden photo is never even read (INV-1). For the
+ * cover is used and the hidden photo's address is never read (INV-1). For the
  * given category slugs, or for every subcategory of one (`childrenOf`; null:
  * the top-level categories), so a page needn't list its categories first.
  * Categories without a public item have no cover either way.
