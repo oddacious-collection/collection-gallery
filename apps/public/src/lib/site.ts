@@ -17,6 +17,13 @@ import { publicDb } from './db.ts';
 /** Until the owner names the site in Settings (ADM-15). */
 export const DEFAULT_SITE_NAME = 'Collection Gallery';
 
+/**
+ * What the site is, for people who aren't on it yet: search engines, link
+ * previews and RSS (owner's wording, D-213). Never shown on a page.
+ */
+export const SITE_DESCRIPTION =
+  'A modern wunderkammer of oddities and curiosities: meteorites, fossils, stone tools, medical quackery, secret societies, espionage and more.';
+
 /** The contact form has everything it needs (§5.7). */
 export function contactConfigured(): boolean {
   return Boolean(
@@ -30,7 +37,6 @@ export interface SiteInfo {
   owner: string;
   /** The site-wide default licence (RGT-01). */
   license: LicenseInfo;
-  slideshowSeconds: number;
   contactEnabled: boolean;
   /** Switched on in Settings AND set up (Turnstile keys, addresses): the form takes messages. */
   contactOpen: boolean;
@@ -76,12 +82,10 @@ async function readSiteInfo(db: PublicReadDb): Promise<SiteInfo> {
 }
 
 function fromSettings(s: PublicSettings): SiteInfo {
-  const seconds = Number(s.slideshow_seconds);
   return {
     name: s.site_name?.trim() || DEFAULT_SITE_NAME,
     owner: s.owner_name?.trim() || env.OWNER_NAME,
     license: LICENSE_INFO[isLicense(s.default_license) ? s.default_license : SITE_DEFAULT_LICENSE],
-    slideshowSeconds: Number.isInteger(seconds) && seconds >= 3 && seconds <= 15 ? seconds : 6,
     contactEnabled: s.contact_enabled !== '0',
     contactOpen: s.contact_enabled !== '0' && contactConfigured(),
   };

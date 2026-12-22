@@ -4,12 +4,12 @@
  * identifier, no cookie, nothing that could tell two visitors apart (INV-3,
  * PRV-03). What is counted:
  *
- * - **view**: an item on screen for a second (item page, feed, slideshow),
+ * - **view**: an item on screen for a second (item page, feed),
  *   from the first-party beacon; per item, with country and region.
  * - **visit**: a page opened from outside the site, with the referring
  *   site's host only ('' when there was none); with country and region.
- * - **feature use** (Surprise me, another surprise, slideshow starts,
- *   filters and sorts used, searches, embeds shown, "Ask to use this photo"
+ * - **feature use** (Surprise me, another surprise, filters and sorts used,
+ *   searches, embeds shown, "Ask to use this photo"
  *   opened, photo requests sent): site-level counts, read from the request.
  * - **searches that found nothing** (D-106): words visitors typed, in their
  *   own table, capped per day, deleted after 90 days by the admin's daily
@@ -306,7 +306,6 @@ export function featureUse(request: Request, status: number): Count[] {
   if (path === '/shuffle' && status === 302) out.push({ metric: 'surprise' });
   else if (/^\/shuffle\/[^/]+$/.test(path) && status === 302 && Number(p.get('n') ?? '1') > 1)
     out.push({ metric: 'another_surprise' });
-  else if (path === '/slideshow' && ok) out.push({ metric: 'slideshow' });
   else if (path.startsWith('/embed/item/') && ok) out.push({ metric: 'embed', detail: 'item' });
   else if (path.startsWith('/embed/category/') && ok)
     out.push({ metric: 'embed', detail: 'category' });

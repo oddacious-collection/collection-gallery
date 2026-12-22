@@ -45,7 +45,7 @@ test('links the site makes are never redirected', async ({ page }) => {
       as.map((a) => a.getAttribute('href') ?? ''),
     );
     for (const h of hrefs) {
-      if (/^\/(contact|search|shuffle|slideshow|like|media)/.test(h)) continue;
+      if (/^\/(contact|search|shuffle|like|media)/.test(h)) continue;
       seen.add(h);
     }
   }

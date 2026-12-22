@@ -240,7 +240,6 @@ describe('production facts: a small collection', () => {
       '/item/old-thing',
       '/category/secret-shelf',
       '/embed/category/secret-shelf',
-      '/slideshow?in=secret-shelf',
       `/media/${s.pubMedia.original}`,
       `/media/${s.draftMedia.original}`,
       `/media/${s.draftMedia.variant}`,

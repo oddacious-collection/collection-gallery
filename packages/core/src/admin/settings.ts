@@ -15,9 +15,6 @@ import { LICENSES, SITE_DEFAULT_LICENSE, type License } from '../licenses.ts';
 import { audit, run } from './db-util.ts';
 import { singleLine } from './validation.ts';
 
-export const SLIDESHOW_MIN_SECONDS = 3;
-export const SLIDESHOW_MAX_SECONDS = 15;
-
 /**
  * The watermark text may name the pen name and the site's domain with these
  * tokens; they're filled in when photos are made, so changing the pen name
@@ -31,7 +28,6 @@ export interface SiteSettings {
   defaultLicense: License;
   watermarkEnabled: boolean;
   watermarkText: string;
-  slideshowSeconds: number;
   contactEnabled: boolean;
   /** Show like counts on the public site (ANL-03, §16: off). */
   likeCountPublic: boolean;
@@ -67,16 +63,6 @@ const KEYS = {
     schema: singleLine(100).pipe(z.string().min(1)),
     fallback: () => WATERMARK_DEFAULT_TEXT,
   },
-  slideshowSeconds: {
-    key: 'slideshow_seconds',
-    schema: z.coerce
-      .number()
-      .int()
-      .min(SLIDESHOW_MIN_SECONDS)
-      .max(SLIDESHOW_MAX_SECONDS)
-      .transform(String),
-    fallback: () => '6',
-  },
   contactEnabled: { key: 'contact_enabled', schema: Bool, fallback: () => '1' },
   likeCountPublic: { key: 'like_count_public', schema: Bool, fallback: () => '0' },
 } as const;
@@ -105,7 +91,6 @@ export async function getSettings(
     defaultLicense: v('defaultLicense') as License,
     watermarkEnabled: v('watermarkEnabled') === '1',
     watermarkText: v('watermarkText'),
-    slideshowSeconds: Number(v('slideshowSeconds')),
     contactEnabled: v('contactEnabled') === '1',
     likeCountPublic: v('likeCountPublic') === '1',
   };
@@ -118,7 +103,6 @@ export const SettingsPatch = z.strictObject({
   defaultLicense: z.string().optional(),
   watermarkEnabled: z.boolean().optional(),
   watermarkText: z.string().optional(),
-  slideshowSeconds: z.union([z.number(), z.string()]).optional(),
   contactEnabled: z.boolean().optional(),
   likeCountPublic: z.boolean().optional(),
 });

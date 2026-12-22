@@ -54,7 +54,6 @@ export {
   listContextItems,
   LIST_SORTS,
   MAX_FILTER_VALUES,
-  MAX_AWAY,
   listPublicCategories,
   listSitemap,
   type SitemapData,
@@ -233,7 +232,6 @@ export const PUBLIC_SETTING_KEYS = [
   'site_name',
   'owner_name',
   'default_license',
-  'slideshow_seconds',
   'contact_enabled',
   // Like counts on the public site (ANL-03); off unless the owner turns it on.
   'like_count_public',
@@ -590,7 +588,7 @@ export function createPublicPipeline<Env extends object>(
           result = headOnly(await fromApp(appRequest));
         }
       } else if (read && !media && !UNCOUNTED.some((p) => path === p || path.startsWith(`${p}/`))) {
-        // Any other render (slideshow, unknown addresses and their 404s).
+        // Any other render (unknown addresses and their 404s).
         result = (await renderAllowed()) ? await fromApp(request) : await limited();
       } else {
         // Search, Surprise me, contact, likes, beacons, media files: their

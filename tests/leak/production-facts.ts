@@ -72,7 +72,6 @@ export const PUBLIC_SETTING_KEYS_SQL = [
   'site_name',
   'owner_name',
   'default_license',
-  'slideshow_seconds',
   'contact_enabled',
   'like_count_public',
 ];
@@ -448,7 +447,7 @@ export function deriveFacts(input: DeriveInput): ProductionFacts {
         }
         break;
       case 'category slug':
-        for (const path of [`/category/${v}`, `/embed/category/${v}`, `/slideshow?in=${v}`]) {
+        for (const path of [`/category/${v}`, `/embed/category/${v}`]) {
           must404.push({ label: `${label} (${path.replace(v, '…')})`, path });
         }
         c.checked++;

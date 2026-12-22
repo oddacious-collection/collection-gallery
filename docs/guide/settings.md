@@ -25,10 +25,6 @@ The watermark is white text on a faint dark band in the bottom-right corner, dra
 
 After you change the text, switch it on or off, or change your pen name, the line under the watermark settings says how many photos and videos need the new watermark. **Re-make them** opens a page that does it in this browser, one at a time: keep the tab open on a computer. Photos take a few seconds each; a video takes about as long as it plays, or a little longer. Stopping is safe: starting again carries on with what's left, and the old copies stay on the site until each new one is ready.
 
-## Slideshow
-
-**Seconds per photo**: how long the slideshow shows each photo, from 3 to 15. Videos always play to the end.
-
 ## Contact
 
 **Let visitors send permission requests and messages**: turns the contact form, and the "Ask to use this photo" links, on or off.

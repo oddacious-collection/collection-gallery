@@ -146,7 +146,7 @@ const PAGING_PARAMS = new Set(['page', 'view', 'offset', 'limit', 'i', 'shuffle'
 /**
  * The search an address shows results of (R-14), as the crawler tells
  * searches apart, or null for none. Search words on the search page, item
- * pages, feed fragments and the slideshow; paging and views left out.
+ * pages and feed fragments; paging and views left out.
  *
  * Deliberately finer than the Worker's own key (search-memory.ts
  * `searchSignature`, which also lower-cases the words and drops values it
@@ -159,8 +159,7 @@ export function searchKeyOf(path: string, base: string | URL): string | null {
   const u = new URL(path, base);
   if (!(u.searchParams.get('q') ?? '').trim()) return null;
   const searchPage = u.pathname === '/search';
-  const list =
-    u.pathname === '/feed' || u.pathname === '/slideshow' || /^\/item\/[^/]+$/.test(u.pathname);
+  const list = u.pathname === '/feed' || /^\/item\/[^/]+$/.test(u.pathname);
   if (!searchPage && !list) return null;
   const pairs = [...u.searchParams]
     .filter(([k]) => !PAGING_PARAMS.has(k))
@@ -180,7 +179,7 @@ export const TRUST_SEARCH_MS = RECENT_SEARCH_MS - 60_000;
 /**
  * Which per-visitor limit a request counts against (D-105), if any, so the
  * crawler can pace it. Surprise me: every /shuffle request. Search: every
- * search page, and (R-14) item pages, feed fragments and the slideshow with
+ * search page, and (R-14) item pages and feed fragments with
  * search words, unless `runs` says the Worker ran that search within
  * TRUST_SEARCH_MS: it doesn't count a search it remembers (search-memory.ts,
  * visitor-limit.ts `isRecentSearch`), so those go unpaced.
@@ -413,10 +412,6 @@ export function controlPathFor(path: string, tag: string): string {
   const name = `leak-suite-unknown-${tag}`;
   const route = /^(\/(?:embed\/)?(?:item|category)\/)[^/]+(.*)$/.exec(u.pathname);
   if (route) return `${route[1]}${name}${route[2]}${u.search}`;
-  if (u.pathname === '/slideshow' && u.searchParams.has('in')) {
-    u.searchParams.set('in', name);
-    return u.pathname + u.search;
-  }
   return `/${name}`;
 }
 

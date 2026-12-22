@@ -1,18 +1,11 @@
 ---
 /**
  * Settings (ADM-15, M5): the site's name, the pen name (D-49), the default
- * licence (RGT-01), the watermark (MED-06), the slideshow speed (PUB-11) and
+ * licence (RGT-01), the watermark (MED-06) and
  * the contact form switch (CON-01). One form, saved together.
  */
 import { env } from 'cloudflare:workers';
-import {
-  LICENSES,
-  LICENSE_INFO,
-  SLIDESHOW_MAX_SECONDS,
-  SLIDESHOW_MIN_SECONDS,
-  getSettings,
-  watermarkStatus,
-} from '@cg/core/admin';
+import { LICENSES, LICENSE_INFO, getSettings, watermarkStatus } from '@cg/core/admin';
 import Admin from '../layouts/Admin.astro';
 import { watermarkDefaults } from '../lib/watermark.ts';
 
@@ -95,22 +88,6 @@ const outOfDateText = `${count(wm.photos.length, 'photo')} and ${count(wm.videos
     <p class="hint">
       Moving the collection to a new site: check <a href="/tools/move-report">what will move</a>{' '}
       first; on the new site, <a href="/tools/watermark">rebuild every public file</a>.
-    </p>
-
-    <h2>Slideshow</h2>
-    <label for="slideshow-seconds">Seconds per photo</label>
-    <input
-      id="slideshow-seconds"
-      name="slideshowSeconds"
-      type="number"
-      data-type="int"
-      min={SLIDESHOW_MIN_SECONDS}
-      max={SLIDESHOW_MAX_SECONDS}
-      required
-      value={s.slideshowSeconds}
-    />
-    <p class="hint">
-      From {SLIDESHOW_MIN_SECONDS} to {SLIDESHOW_MAX_SECONDS}. Videos always play to the end.
     </p>
 
     <h2>Contact</h2>

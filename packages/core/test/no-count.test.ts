@@ -195,16 +195,16 @@ describe('the public site only skips counting', () => {
     });
     const go = async (cookie?: string) => {
       const ctx = createExecutionContext();
-      const res = await pipeline(nav('/slideshow', cookie), publicEnv(), ctx);
+      const res = await pipeline(nav('/embed/item/x', cookie), publicEnv(), ctx);
       await waitOnExecutionContext(ctx);
       expect(res.headers.getSetCookie()).toEqual([]);
     };
-    const before = await sum("metric = 'slideshow'");
+    const before = await sum("metric = 'embed'");
     await go(MINE);
-    expect(await sum("metric = 'slideshow'")).toBe(before);
+    expect(await sum("metric = 'embed'")).toBe(before);
     await go();
     await go('__Secure-cg_nocount=1'); // production's cookie means nothing here
-    expect(await sum("metric = 'slideshow'")).toBe(before + 2);
+    expect(await sum("metric = 'embed'")).toBe(before + 2);
   });
 
   it('the page is byte for byte the same, from the same kept copy, headers included', async () => {

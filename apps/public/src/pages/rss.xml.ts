@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { listRssItems, rssXml } from '@cg/core/public';
-import { absolute, siteInfo } from '../lib/site.ts';
+import { SITE_DESCRIPTION, absolute, siteInfo } from '../lib/site.ts';
 import { mediaUrl } from '../lib/images.ts';
 import { publicDb } from '../lib/db.ts';
 
@@ -16,7 +16,7 @@ export const GET: APIRoute = async ({ locals }) => {
     {
       title: site.name,
       link: absolute('/'),
-      description: `${site.owner}'s collection of collections.`,
+      description: SITE_DESCRIPTION,
       self: absolute('/rss.xml'),
     },
     items.map((item) => ({
