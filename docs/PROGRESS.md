@@ -45,7 +45,7 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 - Optional read-only MCP server (after M7), takedown helper, copyright registration package.
 - **Not wanted (owner, 2026-12-10):** the CC BY-SA option for Wikimedia ("Let's not do the wikipedia thing"); desktop HEIC decoding ("ok skip the HEIC decoder for desktop": the free workarounds are enough, uploading from the iPhone, the "Most Compatible" camera format, Windows Photos "Save as" JPEG; the decoder would be a 1–1.5 MB LGPL parser in the admin; revisit only if HEIC files from the PC become a regular nuisance).
 
-## Train 19: the posting queue (being built; D-222)
+## Train 19: the posting queue (being built; #194; D-222)
 
 You asked for writeups approved in batches and then posted on a schedule, "like one a day". This is step 1 of that backlog entry: the queue. One pull request, admin only; it waits until Train 18 is in production.
 
