@@ -60,7 +60,7 @@ forbid(
     [/cf-access-jwt-assertion/i, 'Access JWT handling in public bundle'],
     [/ADMIN_EMAIL|ACCESS_AUD|ACCESS_TEAM_DOMAIN/, 'admin configuration in public bundle'],
     [/MEDIA_PRIVATE/, 'private media bucket in public bundle'],
-    [/api\.indexnow\.org/, 'the call to IndexNow in public bundle'],
+    [/api\.indexnow/, 'the call to IndexNow in public bundle'],
     [/x-cg-request/i, 'admin CSRF handling in public bundle'],
     [/CG_DEV_ONLY_ACCESS_BYPASS/, 'dev-only code in public bundle'],
     // A Workers AI model ID: the AI call (Suggest tags) is admin-only. (Table
