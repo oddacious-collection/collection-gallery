@@ -34,6 +34,7 @@ export * from './category-tags.ts';
 export * from './tag-guide.ts';
 export * from './suggest.ts';
 export * from './settings.ts';
+export * from './search-engines.ts';
 export * from './pages.ts';
 export * from './watermark.ts';
 export * from './move-report.ts';

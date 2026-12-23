@@ -19,6 +19,13 @@ Filters, views and surprises are all in the page's address, so a visitor can sha
 
 On the live site, search engines can find every public item, collection and list. Each page has a short description made from its own words, and each photo carries its licence and your credit, so image search can show the "Licensable" label. Variations of a list (filters, sorts, views, surprises) and search results are kept out of search engines' results, so the real pages are what people find. Crawlers that collect pages to train AI models are asked to stay away. The test site is never indexed.
 
+What helps them, without you doing anything:
+
+- **Photos.** Google's and Bing's image results can open your photo itself, at full size.
+- **Descriptions.** A category without a description is described by its first items, and an item whose caption doesn't say what it is starts with its title. Your own words are always better: write a category's description on **Categories**.
+- **Dates.** The list of pages search engines read (the sitemap) says when a page last changed. Only changes visitors can see count, never a price or a private note. A page has no date until it next changes.
+- **New and changed items.** Within about an hour, the site tells Bing and the search engines that share its service which items to look at again, including ones you hid. Only the address is sent. **Settings** shows when that last happened. Google doesn't take part and finds changes by itself.
+
 ## On other websites
 
 You can show an item, or a whole category, on another website (a blog, a forum that allows it, a friend's page):
@@ -28,7 +35,7 @@ You can show an item, or a whole category, on another website (a blog, a forum t
 
 Paste the code where the other site lets you add HTML. It shows the photo (or the six latest items of the category), the title, your credit and licence, and links back here. Nothing else from this site can be shown inside another website.
 
-Other websites can't show your photo files directly on their own pages either ("hotlinking"): they see an error instead. Link previews (for example when someone shares a link in a chat app) and search engines still work.
+Other websites can't show your photo files directly on their own pages either ("hotlinking"): they see an error instead. Link previews (for example when someone shares a link in a chat app) and search engines still work: Google's and Bing's result pages are the only ones allowed to show your photos, and never your videos.
 
 ## What visitors never see
 

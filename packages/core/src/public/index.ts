@@ -31,6 +31,7 @@ import {
 } from './edge-cache.ts';
 import { cacheableAddress } from './cache-keys.ts';
 import { mediaNotFound } from './media.ts';
+import { SEARCH_PHOTO_HEADER, fromSearchResults } from './search-hosts.ts';
 import { currentPublicVersion } from './public-version.ts';
 import { bindPublicReads, drizzleRead, type PublicReadDb } from './read-session.ts';
 
@@ -56,6 +57,7 @@ export {
   MAX_FILTER_VALUES,
   listPublicCategories,
   listSitemap,
+  sitemapPaths,
   type SitemapData,
   listPublicFilterFields,
   listPublicTags,
@@ -131,6 +133,7 @@ export {
   type PublicReadDb,
 } from './read-session.ts';
 export { hotlinkAllowed, hotlinkRefused } from './hotlink.ts';
+export { SEARCH_PHOTO_HEADER, SEARCH_RESULT_ORIGINS, fromSearchResults } from './search-hosts.ts';
 export {
   ContactForm,
   DAILY_NOTIFY,
@@ -156,7 +159,9 @@ export { PAGE_SLUGS, type PageSlug } from './page-defaults.ts';
 export {
   AI_TRAINING_CRAWLERS,
   DESCRIPTION_MAX,
+  categoryFallback,
   itemDescription,
+  itemSearchDescription,
   jsonLd,
   robotsTxt,
   SECURITY_TXT_EXPIRES,
@@ -546,7 +551,13 @@ export function createPublicPipeline<Env extends object>(
             ? { ...headerOpts, embeddable }
             : contact
               ? { ...headerOpts, turnstile: true }
-              : headerOpts,
+              : // A photo on a Google or Bing result page (D-218): the media
+                // route's note, and the request itself, checked again here.
+                mediaFile &&
+                  response.headers.get(SEARCH_PHOTO_HEADER) === '1' &&
+                  fromSearchResults(request)
+                ? { ...headerOpts, searchPhoto: true }
+                : headerOpts,
         ),
         rule,
       );

@@ -1087,6 +1087,23 @@ export async function getPublicItemDetail(
 }
 
 /**
+ * Every public item's page data, newest first, in one round trip. For the
+ * admin's hourly look at what changed (admin/search-engines.ts, D-219): the
+ * same query parts and rules as an item page, so nothing a visitor can't see
+ * is in it. Never called while serving a visitor.
+ */
+export async function allPublicItemDetails(d1: PublicReadDb): Promise<PublicItemDetail[]> {
+  const db = drizzleRead(d1);
+  const where = sql`WHERE ${publiclyVisible}`;
+  const [rows, parts] = await Promise.all([
+    db.all<ItemRowLite>(sql`SELECT ${ITEM_ROW_COLUMNS} FROM items ${where}
+      ORDER BY items.posted_at DESC, items.slug DESC`),
+    detailParts(d1, db, sql`SELECT items.id FROM items ${where}`),
+  ]);
+  return assembleDetails(rows, parts);
+}
+
+/**
  * A public item's photos as numbered on its page (1 = the first), with their
  * internal IDs, for recording which photos a permission request names
  * (D-102). Server-side only: never render the IDs. Null for anything not
@@ -1222,22 +1239,32 @@ export async function publicTagRedirect(d1: PublicReadDb, oldSlug: string): Prom
 }
 
 export interface SitemapData {
-  /** Public items, newest first, each with its photos' largest public size (or a video's poster). */
-  items: Array<{ slug: string; images: string[] }>;
+  /**
+   * Public items, newest first, each with its photos' largest public size (or
+   * a video's poster) and when its page last changed (D-219; null: not known).
+   */
+  items: Array<{ slug: string; images: string[]; changedAt: string | null }>;
   /** Public categories (those with at least one public item). */
-  categories: string[];
+  categories: Array<{ slug: string; changedAt: string | null }>;
+  /** When each of the site's other pages last changed, by path; a page not here has no known date. */
+  pages: Record<string, string>;
 }
+
+/** The sitemap's pages that aren't an item or a category. */
+export const SITEMAP_PAGES = ['/', '/collections', '/about', '/using-photos', '/privacy'] as const;
 
 /**
  * Everything the sitemap lists (PUB-14, D-93): only public items and their
  * public image sizes, under the same visibility rule as every other public
- * query (INV-1), and only categories that show publicly.
+ * query (INV-1), and only categories that show publicly. An item's date is
+ * read through the item, so a hidden item's date is never read.
  */
 export async function listSitemap(d1: PublicReadDb): Promise<SitemapData> {
   const db = drizzleRead(d1);
-  const [rows, images, cats] = await Promise.all([
-    db.all<{ id: string; slug: string }>(sql`
-      SELECT items.id AS id, items.slug AS slug FROM items
+  const [rows, images, cats, dated, saved] = await Promise.all([
+    db.all<{ id: string; slug: string; changedAt: string | null }>(sql`
+      SELECT items.id AS id, items.slug AS slug, p.changed_at AS changedAt FROM items
+      LEFT JOIN public_pages p ON p.path = '/item/' || items.slug
       WHERE ${publiclyVisible}
       ORDER BY items.posted_at IS NULL, items.posted_at DESC, items.id DESC`),
     db.all<{ itemId: string; mediaId: string; key: string }>(sql`
@@ -1250,6 +1277,14 @@ export async function listSitemap(d1: PublicReadDb): Promise<SitemapData> {
           SELECT 1 FROM media_variants vv WHERE vv.media_id = m.id AND vv.role = 'video'))
       ORDER BY m.item_id, m.position, m.id, v.width DESC`),
     listPublicCategories(d1),
+    // Home, Collections and the categories: never an item's.
+    db.all<{ path: string; changedAt: string }>(sql`
+      SELECT path, changed_at AS changedAt FROM public_pages
+      WHERE changed_at IS NOT NULL AND path NOT LIKE '/item/%'`),
+    // The owner's own pages show this date themselves ("Last updated").
+    db.all<{ path: string; changedAt: string }>(
+      sql`SELECT '/' || slug AS path, updated_at AS changedAt FROM site_pages`,
+    ),
   ]);
   // The first row per photo is its largest size.
   const seen = new Set<string>();
@@ -1259,8 +1294,42 @@ export async function listSitemap(d1: PublicReadDb): Promise<SitemapData> {
     seen.add(img.mediaId);
     byItem.set(img.itemId, [...(byItem.get(img.itemId) ?? []), img.key]);
   }
+  const dates = new Map([...dated, ...saved].map((r) => [r.path, r.changedAt]));
   return {
-    items: rows.map((r) => ({ slug: r.slug, images: byItem.get(r.id) ?? [] })),
-    categories: cats.map((c) => c.slug),
+    items: rows.map((r) => ({
+      slug: r.slug,
+      images: byItem.get(r.id) ?? [],
+      changedAt: r.changedAt,
+    })),
+    // Looked up by the categories that are public now, so nothing else leaves.
+    categories: cats.map((c) => ({
+      slug: c.slug,
+      changedAt: dates.get(`/category/${c.slug}`) ?? null,
+    })),
+    pages: Object.fromEntries(
+      SITEMAP_PAGES.flatMap((path) => {
+        const at = dates.get(path);
+        return at ? [[path, at]] : [];
+      }),
+    ),
   };
+}
+
+/** Every address the sitemap lists, as paths, in its order. */
+export function sitemapPaths(
+  data: SitemapData,
+): Array<{ path: string; changedAt: string | null; images: string[] }> {
+  return [
+    ...SITEMAP_PAGES.map((path) => ({ path, changedAt: data.pages[path] ?? null, images: [] })),
+    ...data.categories.map((c) => ({
+      path: `/category/${encodeURIComponent(c.slug)}`,
+      changedAt: c.changedAt,
+      images: [],
+    })),
+    ...data.items.map((i) => ({
+      path: `/item/${encodeURIComponent(i.slug)}`,
+      changedAt: i.changedAt,
+      images: i.images,
+    })),
+  ];
 }

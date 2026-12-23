@@ -19,6 +19,8 @@ import {
 interface Props {
   title: string;
   description?: string;
+  /** For link previews, which show the title above it; left out: `description`. */
+  previewDescription?: string;
   /** Path of the canonical URL (no query), e.g. /item/slug. Omit for none. */
   canonical?: string;
   image?: { url: string; width: number; height: number; alt: string } | null;
@@ -50,6 +52,7 @@ interface Props {
 const {
   title,
   description = SITE_DESCRIPTION,
+  previewDescription = description,
   canonical,
   image = null,
   ogType = 'website',
@@ -80,7 +83,9 @@ const path = errorPage ? '' : Astro.url.pathname;
 const onLatest = path === '/' ? 'page' : undefined;
 const onCollections =
   path === '/collections' ? 'page' : path.startsWith('/category/') ? 'true' : undefined;
-const robots = noindex || variant || errorPage ? 'noindex, follow' : null;
+// An indexable page also says that search results may show its photos large
+// (D-218): without it, Google may use a small thumbnail.
+const robots = noindex || variant || errorPage ? 'noindex, follow' : 'max-image-preview:large';
 ---
 
 <!doctype html>
@@ -97,7 +102,7 @@ const robots = noindex || variant || errorPage ? 'noindex, follow' : null;
     {canonicalUrl && <link rel="canonical" href={canonicalUrl} />}
     <meta property="og:site_name" content={site.name} />
     <meta property="og:title" content={title} />
-    <meta property="og:description" content={description} />
+    <meta property="og:description" content={previewDescription} />
     <meta property="og:type" content={ogType} />
     {canonicalUrl && <meta property="og:url" content={canonicalUrl} />}
     {image && (
@@ -109,7 +114,7 @@ const robots = noindex || variant || errorPage ? 'noindex, follow' : null;
       </>
     )}
     <meta name="twitter:card" content={image ? 'summary_large_image' : 'summary'} />
-    {robots && <meta name="robots" content={robots} />}
+    <meta name="robots" content={robots} />
     {structuredData !== undefined && (
       <script is:inline type="application/ld+json" set:html={jsonLd(structuredData)} />
     )}

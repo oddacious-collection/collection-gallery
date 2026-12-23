@@ -5,8 +5,9 @@
  * with the pen name, address and default licence filled in. Restricted
  * Markdown (SEC-06); links may be relative to this site.
  */
-import { getPublicPage, renderMarkdown, type PageSlug } from '@cg/core/public';
+import { getPublicPage, listContextCards, renderMarkdown, type PageSlug } from '@cg/core/public';
 import Base from '../layouts/Base.astro';
+import { previewImage } from '../lib/images.ts';
 import { absolute, formatDate, siteInfo } from '../lib/site.ts';
 import { publicDb } from '../lib/db.ts';
 
@@ -18,19 +19,28 @@ interface Props {
 }
 const { slug } = Astro.props;
 // NFR-01: the settings (shared with the layout through Astro.locals) and the
-// page's own text are read together: one database round trip.
-const page = await getPublicPage(
-  db,
-  slug,
-  siteInfo(Astro.locals).then((site) => ({
-    owner: site.owner,
-    domain: new URL(absolute('/')).host,
-    license: site.license,
-  })),
-);
+// page's own text are read together: one database round trip. About also gets
+// a link preview (D-218): the newest public item's cover, read alongside.
+const [page, newest] = await Promise.all([
+  getPublicPage(
+    db,
+    slug,
+    siteInfo(Astro.locals).then((site) => ({
+      owner: site.owner,
+      domain: new URL(absolute('/')).host,
+      license: site.license,
+    })),
+  ),
+  slug === 'about' ? listContextCards(db, { kind: 'all' }, 0, 1) : null,
+]);
 ---
 
-<Base title={page.title} description={page.description} canonical={`/${slug}`}>
+<Base
+  title={page.title}
+  description={page.description}
+  canonical={`/${slug}`}
+  image={previewImage(newest?.cards[0]?.cover, page.title)}
+>
   <article class="static-page">
     <h1>{page.title}</h1>
     <div

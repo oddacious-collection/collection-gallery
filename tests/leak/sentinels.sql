@@ -118,6 +118,22 @@ INSERT OR IGNORE INTO category_tag_suggestions (category_id, tag_name, position)
 INSERT OR IGNORE INTO item_fix_marks (item_id, note, marked_at) VALUES
   ('01SENTP0000000000000000001', 'SENTINEL-SQL-FIX-NOTE', '1901-02-03T04:05:06.000Z');
 
+-- Train 18 (D-219): when pages last changed, for the sitemap. Rows for hidden
+-- items and a hidden category (a page that was public once keeps its row for
+-- up to an hour) carry the forbidden 1901 date; each toggle item has a date
+-- of its own, forbidden while that item is private. The fingerprint and the
+-- "waiting to be told" marks must appear nowhere.
+INSERT OR IGNORE INTO public_pages (path, fingerprint, changed_at, pending, gone) VALUES
+  ('/item/sentinel-sql-draft', 'SENTINEL-SQL-FINGERPRINT-1', '1901-02-03T04:05:06.000Z', 0, 0),
+  ('/item/sentinel-sql-private', 'SENTINEL-SQL-FINGERPRINT-2', '1901-02-03T04:05:06.000Z', 1, 1),
+  ('/item/sentinel-sql-wishlist', 'SENTINEL-SQL-FINGERPRINT-3', '1901-02-03T04:05:06.000Z', 0, 0),
+  ('/item/sentinel-sql-trashed', 'SENTINEL-SQL-FINGERPRINT-4', '1901-02-03T04:05:06.000Z', 1, 1),
+  ('/category/sentinel-sql-hidden-category', 'SENTINEL-SQL-FINGERPRINT-5', '1901-02-03T04:05:06.000Z', 0, 0),
+  ('/category/sentinel-sql-hidden-subcategory', 'SENTINEL-SQL-FINGERPRINT-6', '1901-02-03T04:05:06.000Z', 0, 0),
+  ('/item/leak-test-public-item', 'SENTINEL-SQL-FINGERPRINT-7', '2001-06-06T04:05:06.000Z', 0, 0),
+  ('/item/leak-test-toggle-alpha', 'SENTINEL-SQL-FINGERPRINT-8', '2001-07-07T04:05:06.000Z', 0, 0),
+  ('/item/leak-test-toggle-beta', 'SENTINEL-SQL-FINGERPRINT-9', '2001-08-08T04:05:06.000Z', 0, 0);
+
 -- An old slug of a private item must 404 (never redirect); one of a public item redirects.
 INSERT OR IGNORE INTO slug_redirects (old_slug, item_id, created_at) VALUES
   ('sentinel-sql-private-old-slug', '01SENTV0000000000000000001', '1901-02-03T04:05:06.000Z'),

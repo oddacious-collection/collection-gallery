@@ -8,6 +8,7 @@ import { categoryCovers, listPublicCategories, type PublicCategory } from '@cg/c
 import Base from '../layouts/Base.astro';
 import CategoryList from '../components/CategoryList.astro';
 import CategoryTiles from '../components/CategoryTiles.astro';
+import { previewImage } from '../lib/images.ts';
 import { siteInfo } from '../lib/site.ts';
 import { publicDb } from '../lib/db.ts';
 
@@ -28,9 +29,16 @@ for (const c of all) {
   byParent.set(c.parentSlug, list);
 }
 const top = byParent.get(null) ?? [];
+// The link preview: the first tile that has a cover.
+const cover = top.map((c) => covers.get(c.slug)).find((c) => c?.og);
 ---
 
-<Base title="Collections" description="Every collection, at a glance." canonical="/collections">
+<Base
+  title="Collections"
+  description="Every collection, at a glance."
+  canonical="/collections"
+  image={previewImage(cover, 'Collections')}
+>
   <h1>Collections</h1>
   {all.length === 0 ? (
     <p class="muted">Nothing posted yet.</p>

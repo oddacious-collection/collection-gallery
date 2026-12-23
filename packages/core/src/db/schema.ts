@@ -975,3 +975,42 @@ export const publicVersion = sqliteTable(
   },
   (t) => [check('public_version_one_row', sql`${t.id} = 1`)],
 );
+
+// ------------------------------------------------------------------- search engines (Train 18, D-219)
+
+/**
+ * What each public page showed when last looked at (admin/search-engines.ts):
+ * one row per public address, made only from what the public layer returns, so
+ * a hidden item never gets one. The sitemap reads `changed_at` for the
+ * pages it lists; the rest is ADMIN.
+ */
+export const publicPages = sqliteTable('public_pages', {
+  /** The address path, such as `/item/<slug>`. */
+  path: text('path').primaryKey(),
+  /** A digest of what a visitor sees there (with the digest's version). ADMIN. */
+  fingerprint: text('fingerprint').notNull(),
+  /** PUBLIC (sitemap): when that last changed; NULL while no change has been seen. */
+  changedAt: text('changed_at'),
+  /** Search engines still have to be told of this address (IndexNow). ADMIN. */
+  pending: integer('pending', { mode: 'boolean' }).notNull().default(false),
+  /** No longer public: kept only until search engines are told. ADMIN. */
+  gone: integer('gone', { mode: 'boolean' }).notNull().default(false),
+});
+
+/** One row: where the hourly look and the telling have got to. ADMIN. */
+export const searchEngineState = sqliteTable(
+  'search_engine_state',
+  {
+    id: integer('id').primaryKey(),
+    /** The public change counter's value at the last look; NULL before the first. */
+    seenVersion: text('seen_version'),
+    /** The last time IndexNow was told something, how many addresses, and its answer. */
+    toldAt: text('told_at'),
+    toldCount: integer('told_count'),
+    /** `ok`, or why the last attempt failed. */
+    lastResult: text('last_result'),
+    /** When every page was last sent at once. */
+    allToldAt: text('all_told_at'),
+  },
+  (t) => [check('search_engine_state_one_row', sql`${t.id} = 1`)],
+);

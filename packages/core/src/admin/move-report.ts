@@ -68,6 +68,8 @@ export const MOVE_TABLES: Record<string, { rule: MoveRule; why: string }> = {
   media_upload_chunks: { rule: 'stays', why: 'unfinished uploads' },
   ai_usage: { rule: 'stays', why: 'Suggest tags’ daily count' },
   search_index: { rule: 'rebuilt', why: 'the search index, rebuilt after loading' },
+  public_pages: { rule: 'rebuilt', why: 'when each public page last changed (search engines)' },
+  search_engine_state: { rule: 'rebuilt', why: 'when search engines were last told of changes' },
   d1_migrations: { rule: 'rebuilt', why: 'the schema version, made by the migrations' },
   public_version: {
     rule: 'rebuilt',

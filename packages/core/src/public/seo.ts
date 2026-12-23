@@ -42,6 +42,58 @@ export function itemDescription(item: {
   return summarize([item.title, ...facts, where ? `In ${where}` : ''].filter(Boolean).join('. '));
 }
 
+/** Lower case, without accents, as words: for comparing a title with a text. */
+function wordsOf(text: string): string[] {
+  return text
+    .normalize('NFD')
+    .replace(/\p{M}+/gu, '')
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+/** Words that say nothing about what an item is. */
+const SMALL_WORDS = new Set(
+  'a an and as at by de der des die for from in into is it its la le my no of on or the this to with'.split(
+    ' ',
+  ),
+);
+
+/**
+ * The item's description for search results (D-218): {@link itemDescription},
+ * starting with the title when the caption's first `DESCRIPTION_MAX`
+ * characters have fewer than half of the title's own words, so a result says
+ * what the thing is. Link previews and RSS show the title above the text and
+ * keep the caption alone.
+ */
+export function itemSearchDescription(item: Parameters<typeof itemDescription>[0]): string {
+  const text = itemDescription(item);
+  const words = wordsOf(item.title).filter((w) => !SMALL_WORDS.has(w));
+  const there = new Set(wordsOf(text));
+  if (words.filter((w) => there.has(w)).length * 2 >= words.length) return text;
+  const title = item.title.trim();
+  const stop = /[.!?…]$/.test(title) ? '' : '.';
+  return summarize(`${title}${stop} ${markdownToText(item.description)}`);
+}
+
+/**
+ * A category's description when the owner wrote none (D-218): its size and
+ * the names of its first items, as many as fit whole.
+ */
+export function categoryFallback(name: string, count: number, titles: readonly string[]): string {
+  const size = `${name}: ${count} item${count === 1 ? '' : 's'}`;
+  let best = `${size}.`;
+  for (let n = 1; n <= titles.length; n++) {
+    const some = titles.slice(0, n).map((t) => t.trim());
+    const list = n === 1 ? some[0] : `${some.slice(0, -1).join(', ')} and ${some[n - 1]}`;
+    const text = n < count ? `${size}, including ${list}` : `${name}: ${list}`;
+    const whole = /[.!?…]$/.test(text) ? text : `${text}.`;
+    if (whole.length > DESCRIPTION_MAX) break;
+    best = whole;
+  }
+  return best;
+}
+
 /**
  * JSON for a `<script type="application/ld+json">` block. The JSON is made
  * safe to sit inside HTML: `<`, `>` and `&` become \u escapes, so no title or
@@ -152,6 +204,8 @@ const xml = (s: string) => s.replace(/[&<>"']/g, (c) => XML_ESCAPES[c] ?? c);
 export interface SitemapEntry {
   /** Absolute URL. */
   loc: string;
+  /** When what the page shows last changed (ISO); left out when not known (D-219). */
+  lastmod?: string | null;
   images?: Array<{ loc: string; title?: string }>;
 }
 
@@ -163,6 +217,7 @@ export function sitemapXml(entries: readonly SitemapEntry[]): string {
   ];
   for (const e of entries) {
     out.push('  <url>', `    <loc>${xml(e.loc)}</loc>`);
+    if (e.lastmod) out.push(`    <lastmod>${xml(e.lastmod)}</lastmod>`);
     for (const img of e.images ?? []) {
       out.push(
         '    <image:image>',

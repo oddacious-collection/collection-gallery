@@ -21,6 +21,7 @@
  */
 import { sql } from 'drizzle-orm';
 import { RANDOM_KEY_PATTERN } from '../ids.ts';
+import { hotlinkRefused } from './hotlink.ts';
 import { publiclyVisible } from './items.ts';
 import {
   cachedFile,
@@ -87,6 +88,8 @@ export async function servePublicMedia(
   request: Request,
   /** The edge cache (M7 step 5), when it is on. */
   edge: EdgeCache | null = null,
+  /** Photos only (a search result page asked, D-218): a public video or caption file is refused. */
+  photosOnly = false,
 ): Promise<Response | null> {
   if (!RANDOM_KEY_PATTERN.test(key)) return null;
   let format = edge ? await cachedVerdict(edge, request) : undefined;
@@ -103,6 +106,7 @@ export async function servePublicMedia(
     if (edge) storeVerdict(edge, request, format);
   }
   if (format === null) return null;
+  if (photosOnly && !format.startsWith('image/')) return hotlinkRefused();
   const row = { format };
 
   // Visible: the bytes may come from the edge cache, which answers the

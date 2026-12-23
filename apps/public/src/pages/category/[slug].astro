@@ -9,6 +9,7 @@
  * 2026-11-24. Categories without any public item give the standard 404.
  */
 import {
+  categoryFallback,
   categoryTrail,
   listContextCards,
   listContextItems,
@@ -39,7 +40,7 @@ import {
   pageFromUrl,
   viewFromUrl,
 } from '../../lib/context.ts';
-import { mediaUrl } from '../../lib/images.ts';
+import { previewImage } from '../../lib/images.ts';
 import { siteInfo } from '../../lib/site.ts';
 import { publicDb } from '../../lib/db.ts';
 
@@ -103,14 +104,8 @@ const total = grid?.total ?? feed?.total ?? 0;
 const shown = grid?.cards.length ?? feed?.items.length ?? 0;
 if (shown === 0 && page > 1) return new Response(null, { status: 404 });
 
-const og = grid?.cards[0]?.cover?.og ?? feed?.items[0]?.media[0]?.og ?? null;
-// The preview photo's alt text, else its item's title (photoAlt), else the category.
-const ogAlt =
-  grid?.cards[0]?.cover?.alt ||
-  grid?.cards[0]?.title ||
-  feed?.items[0]?.media[0]?.alt ||
-  feed?.items[0]?.title ||
-  category.name;
+// The link preview: the first item's cover.
+const cover = grid?.cards[0]?.cover ?? feed?.items[0]?.media[0];
 const trail = categoryTrail(all, slug);
 const self = `/category/${encodeURIComponent(slug)}`;
 const keep = view === 'feed' ? '' : `?view=${view}`;
@@ -120,7 +115,11 @@ const keep = view === 'feed' ? '' : `?view=${view}`;
 const itemsEager = 4;
 const description = category.description
   ? summarize(markdownToText(category.description))
-  : `${category.name}: ${category.itemCount} item${category.itemCount === 1 ? '' : 's'}.`;
+  : categoryFallback(
+      category.name,
+      category.itemCount,
+      (grid?.cards ?? feed?.items ?? []).map((i) => i.title),
+    );
 // Only items filed directly here | Include subcategories: beside the header
 // on computers, inside "Feed · Filter" on phones (D-205).
 const toggle =
@@ -138,7 +137,7 @@ const toggle =
   title={category.name}
   description={description}
   canonical={self}
-  image={og ? { url: mediaUrl(og.key), width: og.width, height: og.height, alt: ogAlt } : null}
+  image={previewImage(cover, category.name)}
 >
   <nav class="breadcrumbs" aria-label="Breadcrumb">
     <ol>

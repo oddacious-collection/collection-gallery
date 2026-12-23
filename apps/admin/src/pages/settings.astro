@@ -2,11 +2,19 @@
 /**
  * Settings (ADM-15, M5): the site's name, the pen name (D-49), the default
  * licence (RGT-01), the watermark (MED-06) and
- * the contact form switch (CON-01). One form, saved together.
+ * the contact form switch (CON-01). One form, saved together. Below it, what
+ * search engines were last told (IndexNow, D-220).
  */
 import { env } from 'cloudflare:workers';
-import { LICENSES, LICENSE_INFO, getSettings, watermarkStatus } from '@cg/core/admin';
+import {
+  LICENSES,
+  LICENSE_INFO,
+  getSettings,
+  searchEngineStatus,
+  watermarkStatus,
+} from '@cg/core/admin';
 import Admin from '../layouts/Admin.astro';
+import { shortDateTime } from '../lib/format.ts';
 import { watermarkDefaults } from '../lib/watermark.ts';
 
 const s = await getSettings(env.DB, { ownerName: env.OWNER_NAME });
@@ -14,6 +22,8 @@ const s = await getSettings(env.DB, { ownerName: env.OWNER_NAME });
 const wm = await watermarkStatus(env.DB, watermarkDefaults());
 const outOfDate = wm.photos.length + wm.videos.length;
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const search = await searchEngineStatus(env.DB);
+const live = env.ENVIRONMENT === 'production';
 const outOfDateText = `${count(wm.photos.length, 'photo')} and ${count(wm.videos.length, 'video')} need the current watermark.`;
 ---
 
@@ -112,4 +122,41 @@ const outOfDateText = `${count(wm.photos.length, 'photo')} and ${count(wm.videos
       </button>
     </div>
   </form>
+
+  <section class="card" data-api-scope>
+    <h2>Search engines</h2>
+    <p>
+      When an item appears, changes or stops being public, the site tells Bing and the search
+      engines that share its service to look at that address again, within about an hour. Only the
+      address is sent. Google doesn't take part; it reads the sitemap.
+    </p>
+    {live ? (
+      <>
+        <p class={search.failed ? 'warning' : 'hint'}>
+          {search.toldAt
+            ? `Last told ${shortDateTime(search.toldAt)}: ${search.toldCount} address${search.toldCount === 1 ? '' : 'es'}.`
+            : 'Nothing sent yet.'}{' '}
+          {search.waiting > 0 && `${search.waiting} waiting for the next hour. `}
+          {search.failed && 'The last try failed; it is tried again every hour.'}
+        </p>
+        <p class="hint">
+          Sending every page is for the first time, or after a change to the whole site
+          {search.allToldAt ? ` (last sent ${shortDateTime(search.allToldAt)})` : ''}.
+        </p>
+        <p data-api-message role="status"></p>
+        <div class="actions">
+          <button
+            type="button"
+            data-api="/api/search-engines"
+            data-method="POST"
+            data-confirm="Send the address of every public page to the search engines now?"
+          >
+            Send every page now
+          </button>
+        </div>
+      </>
+    ) : (
+      <p class="hint">Only the live site does this. Nothing is sent from here.</p>
+    )}
+  </section>
 </Admin>

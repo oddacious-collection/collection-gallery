@@ -357,8 +357,13 @@ const ALWAYS: Record<string, () => Promise<TableCase>> = {
   },
 };
 
-/** The tables migration 0026 gives triggers to (and the rest of this file tests). */
-const TRIGGERED = ['items', ...Object.keys(ITEM_CHILDREN), ...Object.keys(ALWAYS)].sort();
+/** The tables with triggers: migration 0026's, and 0029's `public_pages` (its own test below). */
+const TRIGGERED = [
+  'items',
+  'public_pages',
+  ...Object.keys(ITEM_CHILDREN),
+  ...Object.keys(ALWAYS),
+].sort();
 
 describe('public change counter: every write bumps it', () => {
   it('starts from a number at least the migration time in milliseconds', async () => {
@@ -403,6 +408,27 @@ describe('public change counter: every write bumps it', () => {
       expect(await bumps(...c.insert)).toBe(false);
       expect(await bumps(...c.delete)).toBe(false);
     });
+  });
+
+  it('public_pages (D-219): only a new, changed or removed date bumps', async () => {
+    const path = `/item/x-${ulid().toLowerCase()}`;
+    const add = 'INSERT INTO public_pages (path, fingerprint, changed_at) VALUES (?, ?, ?)';
+    expect(await bumps(q(add, path, '1:a', null))).toBe(false);
+    // What isn't public (the fingerprint, who was told) moves nothing.
+    expect(
+      await bumps(
+        q("UPDATE public_pages SET fingerprint = '1:b', pending = 1 WHERE path = ?", path),
+      ),
+    ).toBe(false);
+    expect(
+      await bumps(q('UPDATE public_pages SET changed_at = ? WHERE path = ?', now(), path)),
+    ).toBe(true);
+    expect(await bumps(q('DELETE FROM public_pages WHERE path = ?', path))).toBe(true);
+    expect(await bumps(q(add, path, '1:a', now()))).toBe(true);
+    expect(await bumps(q('UPDATE public_pages SET changed_at = NULL WHERE path = ?', path))).toBe(
+      true,
+    );
+    expect(await bumps(q('DELETE FROM public_pages WHERE path = ?', path))).toBe(false);
   });
 
   it('media_variants: moving a file between a draft and a public photo bumps', async () => {

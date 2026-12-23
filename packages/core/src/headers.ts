@@ -45,6 +45,13 @@ export interface HeaderOptions {
    * echo of the request's Origin, so a cached copy is right for everyone.
    */
   corsOrigin?: string;
+  /**
+   * A public photo that a Google or Bing result page asked for (MED-11,
+   * D-218; public/search-hosts.ts): `Cross-Origin-Resource-Policy:
+   * cross-origin`, so that page can show it. The pipeline decides this per
+   * request, after the edge cache; nothing else in the header set changes.
+   */
+  searchPhoto?: boolean;
 }
 
 /** Turnstile's only origin (CON-07). */
@@ -160,6 +167,11 @@ export function securityHeaders(opts: HeaderOptions): Record<string, string> {
     headers['Cross-Origin-Resource-Policy'] = 'same-site';
     headers['Access-Control-Allow-Origin'] = opts.corsOrigin;
   }
+  if (opts.searchPhoto && opts.host === 'public') {
+    headers['Cross-Origin-Resource-Policy'] = 'cross-origin';
+    // A browser that keeps this answer uses it for the same Referer only.
+    headers['Vary'] = 'Referer';
+  }
   // Staging and local must never be indexed; admin never, anywhere.
   if (opts.host === 'admin' || opts.environment !== 'production') {
     headers['X-Robots-Tag'] = 'noindex, nofollow, noarchive';
@@ -181,6 +193,8 @@ const STRIPPED_HEADERS = [
   'x-cg-rule',
   'x-cg-edge-stored',
   'x-cg-edge-cc',
+  // The media route's note about a search result page (public/search-hosts.ts).
+  'x-cg-search-photo',
   // CORS comes only from securityHeaders (the media host), never from the app.
   'access-control-allow-origin',
   'access-control-allow-credentials',
