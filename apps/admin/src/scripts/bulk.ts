@@ -6,6 +6,7 @@
  * Messages use textContent only (Trusted Types). Apply is never silently
  * greyed out: pressed too soon, it says what to do first (D-161).
  */
+import { BEFORE_PUBLISHING } from '../lib/format.ts';
 import { block, reveal } from './why.ts';
 
 const CSRF = { 'x-cg-request': '1' };
@@ -14,6 +15,8 @@ const REASON: Record<string, string> = {
   needs_media: 'no photo',
   wishlist: 'wishlist item',
   in_trash: 'in the trash',
+  already_public: 'already public',
+  not_a_draft: 'private, not a draft',
   not_found: 'not found',
   tag_in_trash: 'that tag is in the trash',
   invalid: 'too many tags or categories',
@@ -30,6 +33,8 @@ const NEEDS: Record<string, string | undefined> = {
 const CONFIRM: Record<string, (n: number) => string> = {
   trash: (n) => `Move ${n} item(s) to the trash? You can restore them for 30 days.`,
   publish: (n) => `Publish ${n} item(s)? Items that aren't ready are skipped and listed.`,
+  queue: (n) =>
+    `Approve ${n} item(s) and add them to the posting queue, in this order? The site then posts them by itself. First ${BEFORE_PUBLISHING} Items that aren't ready are left out and listed.`,
 };
 
 const bar = document.querySelector<HTMLElement>('[data-bulk]');

@@ -3,7 +3,8 @@
  * public Worker and the local data (npm run build, db:migrate:local and
  * db:seed:local first):
  *
- *   1. add the sentinel data (tests/leak/sentinels.sql), phase A;
+ *   1. add the sentinel data (tests/leak/sentinels.sql, and queue-local.sql:
+ *      a draft waiting in the posting queue), phase A;
  *   2. start the public site and crawl it;
  *   3. flip two items private <-> public (toggle-b.sql), restart, crawl again;
  *   4. always: put the toggle back and remove the sentinel rows.
@@ -87,6 +88,7 @@ try {
   await freePort();
   mediaHost = startMediaHost();
   applySql(local, 'sentinels.sql');
+  applySql(local, 'queue-local.sql');
   // Phase B only re-checks the private files that are new since phase A.
   const checked = new Set<string>();
   for (const phase of ['a', 'b'] as const) {

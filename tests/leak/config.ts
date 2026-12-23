@@ -45,6 +45,8 @@ export const ADMIN_ONLY_404: ReadonlyArray<{ label: string; path: string }> = [
   { label: 'spreadsheet page', path: '/items/sheet' },
   // The full archive (IMP-07) is admin-only too.
   { label: 'archive page', path: '/archive' },
+  // Train 19: the posting queue is admin-only.
+  { label: 'posting queue', path: '/queue' },
   // M6: the dashboard, messages, conversations and grants are admin-only.
   { label: 'dashboard', path: '/dashboard' },
   { label: 'dashboard with a range', path: '/dashboard?range=all' },

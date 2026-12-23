@@ -137,6 +137,10 @@ const REASONS: Record<string, string> = {
     'search engines were sent every page less than a day ago, and sending it all again so soon counts as spam there; try again tomorrow',
   search_engines_refused:
     "the search engines' service didn't take the list; nothing on the site changed, so try again later",
+  not_in_queue: "it isn't waiting in the queue any more; reload the page",
+  queue_no_schedule: 'save the schedule first',
+  already_public: 'it is already public',
+  not_a_draft: 'only a draft can wait in the queue; press Back to draft first',
   captions_missing: "the captions file is missing from storage (it's in the backup; ask for help)",
 };
 

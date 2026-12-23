@@ -6,8 +6,9 @@
  * The daily Cron Trigger purges items, photos and tags (D-84) that have been in the
  * trash for more than 30 days (ADM-04), and the security log's old rows; it
  * also sends the security log's daily digest. The hourly one runs the
- * security log's detections (M7 step 2), then notes which public pages
- * changed and tells search engines (Train 18, D-219, D-220).
+ * security log's detections (M7 step 2), posts what is due from the posting
+ * queue (Train 19, D-222), then notes which public pages changed and tells
+ * search engines (Train 18, D-219, D-220).
  */
 import { handle } from '@astrojs/cloudflare/handler';
 import {
@@ -16,6 +17,7 @@ import {
   checkLogSize,
   cleanupStaleUploads,
   createAdminPipeline,
+  postFromQueue,
   purgeRequestLog,
   runDetections,
   searchEnginesHourly,
@@ -82,14 +84,16 @@ const DAILY: Array<[string, (env: Env) => Promise<unknown>]> = [
 
 /**
  * Every hour: the security log's detections (b)–(e) over the last few hours; an
- * attack path answered is emailed at once. Then the public pages' change dates
- * and, on production only, IndexNow (search-engines.ts).
+ * attack path answered is emailed at once. Then the posting queue, before the
+ * public pages' change dates and, on production only, IndexNow
+ * (search-engines.ts), so a new post is in the same hour's news.
  */
 const HOURLY: Array<[string, (env: Env) => Promise<unknown>]> = [
   ['detections', (env) => runDetections(env.SECLOG, env.DB, new Date(), alerts(env))],
+  ['posting_queue', (env) => postFromQueue(env.DB)],
   ['search_engines', (env) => searchEnginesHourly(env.DB, loadConfig(AdminConfigSchema, env))],
 ];
-/** Must match the hourly schedule in wrangler.jsonc. */
+/** Must match the hourly schedule in wrangler.jsonc, and QUEUE_RUN_MINUTE (post-schedule.ts). */
 const HOURLY_CRON = '47 * * * *';
 
 const scheduled: ExportedHandlerScheduledHandler<Env> = async (controller, env, ctx) => {

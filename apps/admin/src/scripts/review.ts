@@ -1,6 +1,6 @@
 /**
  * The review queue page (IMP-04, D-62 (7)): hashtag suggestions add to the
- * tags box; Publish & next / Save & next / Not an item send everything in one
+ * tags box; Publish & next / Approve, add to queue & next / Save & next / Not an item send everything in one
  * request and go to the next draft. A blocked publish stays on the draft and
  * says why. Messages use textContent only (Trusted Types).
  */
@@ -136,10 +136,11 @@ if (form) {
           );
           return;
         }
-        if (then === 'publish' && data['published'] !== true) {
+        const done = then === 'queue' ? data['queued'] : data['published'];
+        if ((then === 'publish' || then === 'queue') && done !== true) {
           const reasons = Array.isArray(data['reasons']) ? (data['reasons'] as string[]) : [];
           say(
-            `Saved, but not published yet: ${reasons.map((r) => REASON[r] ?? r).join('; ') || 'check the item'}.`,
+            `Saved, but not ${then === 'queue' ? 'added to the queue' : 'published'} yet: ${reasons.map((r) => REASON[r] ?? r).join('; ') || 'check the item'}.`,
             false,
           );
           return;

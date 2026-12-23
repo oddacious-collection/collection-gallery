@@ -16,7 +16,7 @@ A new item starts as a **draft**: only you can see it.
 - **Private**: finished, but kept to yourself; only you see it.
 - **Public**: everyone can see it on the public site.
 
-To publish, an item needs at least one **photo** and at least one **category**. The editor lists anything missing. Before you publish, it reminds you to check the photos for faces, addresses, receipts or other personal details, and to fill in alt text.
+To publish, an item needs at least one **photo** and at least one **category**. The editor lists anything missing. Before you publish, it reminds you to check the photos for faces, addresses, receipts or other personal details, and to fill in alt text. **Approve, add to queue** next to it lets the site publish the item later by itself: see [The posting queue](posting-queue.md).
 
 Making an item private (or moving it to the trash) removes it from the public site at once: its page, lists, search, link previews and its photos.
 

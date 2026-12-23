@@ -1014,3 +1014,99 @@ export const searchEngineState = sqliteTable(
   },
   (t) => [check('search_engine_state_one_row', sql`${t.id} = 1`)],
 );
+
+// ------------------------------------------------------------------- the posting queue (Train 19, D-222)
+
+/** Why an item is out of the line until the owner looks at it (admin/post-queue.ts). */
+export const QUEUE_SKIP_REASONS = [
+  'needs_category',
+  'needs_media',
+  'wishlist',
+  'in_trash',
+  'changed',
+  'error',
+] as const;
+export const QUEUE_MAX_PER_DAY = 10;
+
+/**
+ * Drafts the owner approved for posting, in order. Being here changes nothing
+ * about the item: it stays a draft until the moment it is posted (INV-1), and
+ * no public code reads these tables. ADMIN.
+ *
+ * Two hand-written triggers (migration 0030; Drizzle doesn't model triggers)
+ * keep the approval honest whatever code path writes:
+ * - `post_queue_not_a_draft`: an item that stops being an owned draft outside
+ *   the trash (posted, made private, trashed, moved to the wishlist) leaves;
+ * - `post_queue_changed_by_other`: an audit entry about the item or its photos
+ *   by anyone but the approver takes it out of the line (`skipped_at` set,
+ *   reason `changed`) until the owner approves it again. It rests on every
+ *   change writing its audit entry in the same transaction (SEC-13).
+ */
+export const postQueue = sqliteTable(
+  'post_queue',
+  {
+    itemId: text('item_id')
+      .primaryKey()
+      .references(() => items.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+    approvedBy: text('approved_by').notNull(),
+    approvedAt: text('approved_at').notNull(),
+    /** Set = out of the line, with the reason, until approved again or removed. */
+    skippedAt: text('skipped_at'),
+    skipReason: text('skip_reason', { enum: QUEUE_SKIP_REASONS }),
+    /** For `changed`: who changed it (the audit log's actor). */
+    skippedBy: text('skipped_by'),
+  },
+  (t) => [
+    index('post_queue_order_idx').on(t.position, t.itemId),
+    check(
+      'post_queue_reason_check',
+      sql`(${t.skippedAt} IS NULL) = (${t.skipReason} IS NULL)
+        AND (${t.skipReason} IS NULL OR ${inList(t.skipReason, QUEUE_SKIP_REASONS)})`,
+    ),
+  ],
+);
+
+/**
+ * What the queue has posted: one row per post, numbered within its day (the
+ * owner's timezone). The primary key is the daily limit's lock: a post and its
+ * row are one transaction, so two runs at once can't both take the same place.
+ * No link to `items`: deleting an item for good must not free its place. ADMIN.
+ */
+export const postQueuePosts = sqliteTable(
+  'post_queue_posts',
+  {
+    /** YYYY-MM-DD in the timezone set when it was posted. */
+    day: text('day').notNull(),
+    slot: integer('slot').notNull(),
+    itemId: text('item_id').notNull(),
+    postedAt: text('posted_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.day, t.slot] }),
+    index('post_queue_posts_at_idx').on(t.postedAt),
+  ],
+);
+
+/** One row, made when the owner first saves a schedule; until then nothing is posted. ADMIN. */
+export const postQueueState = sqliteTable(
+  'post_queue_state',
+  {
+    id: integer('id').primaryKey(),
+    paused: integer('paused', { mode: 'boolean' }).notNull().default(false),
+    perDay: integer('per_day').notNull(),
+    /** 0 to 23, in `timezone`: posts go out at the first hourly run from then on. */
+    hour: integer('hour').notNull(),
+    /** An IANA name, such as Europe/Berlin. */
+    timezone: text('timezone').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (t) => [
+    check('post_queue_state_one_row', sql`${t.id} = 1`),
+    check(
+      'post_queue_state_per_day_check',
+      sql`${t.perDay} BETWEEN 1 AND ${sql.raw(String(QUEUE_MAX_PER_DAY))}`,
+    ),
+    check('post_queue_state_hour_check', sql`${t.hour} BETWEEN 0 AND 23`),
+  ],
+);

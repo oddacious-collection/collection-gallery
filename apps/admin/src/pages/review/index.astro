@@ -2,7 +2,7 @@
 /**
  * Review imported drafts, one at a time (IMP-04; D-62 (7)): the plan's flags,
  * the photos, title, caption, categories and tags (hashtag suggestions one
- * click away), then Publish & next / Save & next / Skip / Not an item. The
+ * click away), then Publish & next / Approve, add to queue & next / Save & next / Skip / Not an item. The
  * "Needs a look" view shows what the plan or the importer flagged; "Repeats"
  * the same object posted more than once (keep one).
  */
@@ -25,6 +25,7 @@ import SuggestTags from '../../components/SuggestTags.astro';
 import Admin from '../../layouts/Admin.astro';
 import ChangedBanner from '../../components/ChangedBanner.astro';
 import { editHref } from '../../lib/browse.ts';
+import { BEFORE_PUBLISHING } from '../../lib/format.ts';
 
 const requested = Astro.url.searchParams.get('filter') ?? 'all';
 const filter: QueueFilter = (QUEUE_FILTERS as readonly string[]).includes(requested)
@@ -196,10 +197,17 @@ const here = `${hereUrl.pathname}${hereUrl.search}`;
           </>
         )}
 
+        <p class="hint">
+          Before publishing or approving: {BEFORE_PUBLISHING} An approved draft waits in the{' '}
+          <a href="/queue">posting queue</a>, and the site posts it when its turn comes.
+        </p>
         <p data-review-message role="status"></p>
         <div class="actions">
           <button type="button" class="primary" data-then="publish">
             Publish &amp; next
+          </button>
+          <button type="button" data-then="queue">
+            Approve, add to queue &amp; next
           </button>
           <button type="button" data-then="save">
             Save &amp; next

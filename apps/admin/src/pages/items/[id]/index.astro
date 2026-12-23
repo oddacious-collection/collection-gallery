@@ -14,6 +14,7 @@ import {
   listRecords,
   listTags,
   publishBlockers,
+  queuePlace,
   returnAfterChange,
   safeReturnPath,
   sortTagNames,
@@ -26,7 +27,15 @@ import CategoryChecks from '../../../components/CategoryChecks.astro';
 import CollectorRecords from '../../../components/CollectorRecords.astro';
 import ItemFixPanel from '../../../components/ItemFixPanel.astro';
 import SuggestTags from '../../../components/SuggestTags.astro';
-import { LICENSE_LABEL, STATUS_LABEL, centsToInput, shortDateTime } from '../../../lib/format.ts';
+import {
+  BEFORE_PUBLISHING,
+  LICENSE_LABEL,
+  STATUS_LABEL,
+  centsToInput,
+  shortDateTime,
+  skipText,
+  whenThere,
+} from '../../../lib/format.ts';
 import { embedSnippet } from '../../../lib/embed.ts';
 import { watermarkDefaults } from '../../../lib/watermark.ts';
 
@@ -40,18 +49,30 @@ try {
   }
   throw err;
 }
-const [tree, blockers, photos, inboxCount, fieldsView, allTags, categoryTags, records, grants] =
-  await Promise.all([
-    listCategoryTree(env.DB),
-    publishBlockers(env.DB, id),
-    listItemMedia(env.DB, id),
-    countInbox(env.DB),
-    itemFieldsView(env.DB, id),
-    listTags(env.DB),
-    suggestedTagsForItem(env.DB, id),
-    listRecords(env.DB, id),
-    listGrants(env.DB, { itemId: id }),
-  ]);
+const [
+  tree,
+  blockers,
+  photos,
+  inboxCount,
+  fieldsView,
+  allTags,
+  categoryTags,
+  records,
+  grants,
+  queued,
+] = await Promise.all([
+  listCategoryTree(env.DB),
+  publishBlockers(env.DB, id),
+  listItemMedia(env.DB, id),
+  countInbox(env.DB),
+  itemFieldsView(env.DB, id),
+  listTags(env.DB),
+  suggestedTagsForItem(env.DB, id),
+  listRecords(env.DB, id),
+  listGrants(env.DB, { itemId: id }),
+  // Its place in the posting queue, if the owner approved it (D-222).
+  queuePlace(env.DB, id),
+]);
 // The watermark text for this item's new photos and video posters (D-100).
 const watermark = (await watermarkFor(env.DB, id, watermarkDefaults())) ?? '';
 // Existing tag names, for suggestions and "Did you mean…?" (scripts/item-tags.ts).
@@ -96,6 +117,8 @@ const REASON: Record<string, string> = {
 const publishWhy = blockers.length
   ? `Can't publish yet: ${blockers.map((b) => REASON[b] ?? b).join(' ')}`
   : undefined;
+const queuedAt = queued?.place ?? null;
+const queueWhy = publishWhy?.replace("Can't publish yet", "Can't join the posting queue yet");
 // The page the owner came from (Train 12): the list with its filters and page,
 // Drafts, Browse or the review scroll or queue. Only those admin pages are
 // accepted (safeReturnPath); anything else falls back to the item list.
@@ -144,9 +167,21 @@ const nothingToSave = isPublic
       </ul>
     )}
     {!isPublic && blockers.length === 0 && (
-      <p class="hint">
-        Before publishing: check alt text, and that no faces, addresses, receipts or other personal
-        details are visible in the photos.
+      <p class="hint">Before publishing or approving: {BEFORE_PUBLISHING}</p>
+    )}
+    {queuedAt !== null && (
+      <p data-queue-place>
+        Number {queuedAt} in the <a href="/queue">posting queue</a>
+        {queued?.expected && queued.timezone
+          ? `, expected ${whenThere(queued.expected, queued.timezone)}.`
+          : ". The queue isn't posting now (paused, or not started yet)."}{' '}
+        Your own edits keep it there.
+      </p>
+    )}
+    {queued?.skipped && (
+      <p class="message error" data-queue-skipped>
+        Taken out of the <a href="/queue">posting queue</a>:{' '}
+        {skipText(queued.skipped.reason, queued.skipped.by)} Look it over, then approve it again.
       </p>
     )}
     {!trashed && item.kind === 'wishlist' && (
@@ -186,6 +221,27 @@ const nothingToSave = isPublic
             Publish
           </button>
         )}
+        {item.status === 'draft' &&
+          (queuedAt !== null ? (
+            <button
+              data-api={`/api/queue/${id}`}
+              data-method="DELETE"
+              data-then="reload"
+              data-queue-remove
+            >
+              Take out of the queue
+            </button>
+          ) : (
+            <button
+              data-api={`/api/queue/${id}`}
+              aria-disabled={queueWhy ? 'true' : undefined}
+              data-why={queueWhy}
+              data-queue-add
+              data-then={afterChange}
+            >
+              Approve, add to queue
+            </button>
+          ))}
         {item.status !== 'draft' && (
           <button
             data-api={`/api/items/${id}/status`}

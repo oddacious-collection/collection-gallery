@@ -14,7 +14,7 @@ You can stop and start again: running the import again **adds nothing twice**, a
 
 ## The review queue
 
-While imported drafts are waiting, **Review** appears in the menu. It shows one draft at a time, with any flags from the plan (an uncertain title, a possible repeat post, a caption that was edited). For each: **Publish & next**, **Save & next** or **Skip**.
+While imported drafts are waiting, **Review** appears in the menu. It shows one draft at a time, with any flags from the plan (an uncertain title, a possible repeat post, a caption that was edited). For each: **Publish & next**, **Approve, add to queue & next** (see [The posting queue](posting-queue.md)), **Save & next** or **Skip**.
 
 ## Hashtag rules
 

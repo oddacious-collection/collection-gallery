@@ -1427,3 +1427,61 @@ a.button-link:hover {
   font-size: 11px;
   opacity: 0.75;
 }
+
+/* The posting queue (D-222): place, photo, title and time; the buttons in a
+   row of their own, all big enough for a thumb. */
+.queue-list li {
+  align-items: flex-start;
+}
+
+/* Narrow enough to stay beside the photo on a phone. */
+.queue-list .title {
+  flex-basis: 8rem;
+}
+
+.queue-list .title .hint {
+  font-weight: 400;
+}
+
+.queue-list .actions {
+  flex: 1 1 100%;
+  align-items: center;
+  margin-top: 0;
+}
+
+.queue-place {
+  min-width: 2ch;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.queue-to {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.queue-to label {
+  margin: 0;
+  font-weight: 400;
+}
+
+.queue-list button[data-queue-move] {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+.queue-to input {
+  width: 4.5rem;
+  min-height: 2.25rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--fg);
+}
+
+.badge.queued {
+  color: var(--accent);
+}

@@ -10,6 +10,7 @@ How to use your collection's admin, in plain words. Search above, or pick a topi
 ## Adding and editing
 
 - [Items](items.md): creating, editing, publishing, private records and notes, history, the trash.
+- [The posting queue](posting-queue.md): approving drafts, and letting the site post them by itself.
 - [Photos and videos](photos-and-videos.md): adding them from your phone or computer, the inbox, alt text, order, video.
 - [Categories](categories.md): the category tree, moving and ordering categories.
 - [Fields](fields.md): your own fields, such as Author or Weight (g), and which are public.
