@@ -1321,6 +1321,40 @@ body.bare :focus-visible {
   font-size: 0.9rem;
 }
 
+/* A category's full list by title, closed above its items (D-221). */
+.cat-index {
+  margin-bottom: 1rem;
+}
+
+.cat-index summary {
+  display: list-item;
+  width: fit-content;
+  padding: 0.6rem 0;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.cat-index[open] {
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.cat-index ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: 0 1.25rem;
+}
+
+.cat-index a {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  overflow-wrap: anywhere;
+}
+
 /*
  * Masonry: covers at their own height. Without CSS grid lanes or the script
  * it is plain columns (reading down each column); scripts/masonry.ts turns

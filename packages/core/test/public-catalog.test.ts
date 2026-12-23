@@ -27,12 +27,14 @@ import {
   categoryCovers,
   contextPosition,
   getPublicItemDetail,
+  listCategoryIndex,
   listContextCards,
   listContextItems,
   listPublicCategories,
   parseRange,
   servePublicMedia,
   toFtsQuery,
+  type ListContext,
 } from '../src/public/index.ts';
 import type { PlannedPart } from '../src/media/index.ts';
 import { randomKey, ulid } from '../src/ids.ts';
@@ -111,6 +113,50 @@ async function searchSlugs(q: string, category?: string): Promise<string[]> {
   );
   return cards.map((c) => c.slug);
 }
+
+describe('a category’s full list by title (D-221)', () => {
+  type CategoryContext = ListContext & { kind: 'category' };
+  const of = (slug: string, more: Partial<CategoryContext> = {}): CategoryContext => ({
+    kind: 'category',
+    slug,
+    descendants: true,
+    ...more,
+  });
+
+  it('has the items its page counts, each once, and no hidden one (INV-1)', async () => {
+    const top = await category('Index top');
+    const sub = await category('Index sub', top.id);
+    const other = await category('Index other');
+    const tag = `green-${uid()}`;
+    const b = await item('beryl', [top.id]);
+    const a = await item('Azurite', [sub.id, top.id]);
+    const c = await item('Calcite', [sub.id], { tags: [tag] });
+    await item('Elsewhere', [other.id], { tags: [tag] });
+    await item('Aa draft', [top.id], { status: 'draft', tags: [tag] });
+    await item('Aa private', [sub.id], { status: 'private', tags: [tag] });
+    const wish = await item('Aa wish', [top.id], { status: 'draft' });
+    await updateItem(env.DB, wish.id, { kind: 'wishlist' }, ACTOR);
+    const trashed = await item('Aa trashed', [top.id]);
+    await trashItem(env.DB, trashed.id, ACTOR);
+
+    const cases: Array<[CategoryContext, string[]]> = [
+      [of(top.slug), [a.slug, b.slug, c.slug]],
+      [of(top.slug, { sort: 'oldest' }), [a.slug, b.slug, c.slug]],
+      [of(top.slug, { descendants: false }), [a.slug, b.slug]],
+      [of(top.slug, { filters: { tags: [tag] } }), [c.slug]],
+      [of(sub.slug), [a.slug, c.slug]],
+      [of('no-such-category'), []],
+      [of("x' OR 1=1 --"), []],
+    ];
+    for (const [ctx, slugs] of cases) {
+      expect((await listCategoryIndex(env.DB, ctx)).map((e) => e.slug)).toEqual(slugs);
+      expect((await listContextCards(env.DB, ctx, 0, 1)).total).toBe(slugs.length);
+    }
+    // Nothing but the address and the title leaves.
+    const [first] = await listCategoryIndex(env.DB, of(top.slug));
+    expect(Object.keys(first ?? {}).sort()).toEqual(['slug', 'title']);
+  });
+});
 
 describe('search index holds only public items (INV-1, PUB-08)', () => {
   it('follows every visibility change in the same transaction', async () => {

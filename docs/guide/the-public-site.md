@@ -3,6 +3,7 @@
 ## What visitors can do
 
 - Browse **collections** (categories) and **all items**, newest first.
+- Find one item in a category: **All items by name**, above the items, opens a list of everything there.
 - Choose a view: **Feed** (one item after another, swipe or scroll), **Grid**, **List** (small photo, title, date, categories) or **Masonry** (photos at their own shapes).
 - **Search** titles, descriptions, tags, category names and public field values.
 - **Filter and sort** any list: by categories (any of them), tags (all of them), posting month, and public choice or number fields; sort newest, oldest, by title or by category.

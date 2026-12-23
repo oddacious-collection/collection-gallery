@@ -384,3 +384,85 @@ test.describe('photos on search result pages (MED-11)', () => {
     await context.close();
   });
 });
+
+test.describe('a category’s full list by name (D-221)', () => {
+  test('closed until asked for; then every item at its real address', async ({ page }) => {
+    await page.goto(`${PUBLIC}/category/meteorites`);
+    const list = page.locator('.cat-index');
+    const links = list.locator('a');
+    const total = Number.parseInt(await page.locator('#items-h').innerText(), 10);
+    await expect(list.locator('summary')).toHaveText(`All items by name (${total})`);
+    await expect(links.first()).toBeHidden();
+
+    // The keyboard opens it too.
+    await list.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    await expect(links.first()).toBeVisible();
+    const hrefs = await links.evaluateAll((as) => as.map((a) => a.getAttribute('href') ?? ''));
+    expect(hrefs.length).toBe(total);
+    expect(hrefs).toContain('/item/seymchan-pallasite-slice');
+    for (const h of hrefs) expect(h).toMatch(/^\/item\/[a-z0-9-]+$/);
+    for (const s of HIDDEN_SLUGS) expect(hrefs).not.toContain(`/item/${s}`);
+    const titles = await links.allInnerTexts();
+    expect(titles).toEqual(
+      [...titles].sort((a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : 1)),
+    );
+  });
+
+  test('lists what the page counts, on every view, filter and sort', async ({ page }) => {
+    for (const p of ['?view=grid', '?sort=title', '?sub=0', '?tag=iron', '?tag=iron&view=list']) {
+      await page.goto(`${PUBLIC}/category/meteorites${p}`);
+      const total = Number.parseInt(await page.locator('#items-h').innerText(), 10);
+      await expect(page.locator('.cat-index a'), p).toHaveCount(total);
+    }
+  });
+
+  test('every public item has a crawlable link: from its category, and from home’s pages', async ({
+    request,
+  }) => {
+    const get = async (p: string) => {
+      const res = await request.get(`${PUBLIC}${p}`);
+      expect(res.status(), p).toBe(200);
+      return res.text();
+    };
+    const itemLinks = (html: string) =>
+      [...html.matchAll(/href="(\/item\/[a-z0-9-]+)"/g)].map((m) => m[1] ?? '');
+    const paths = [...(await get('/sitemap.xml')).matchAll(/<loc>([^<]+)<\/loc>/g)].map(
+      (m) => new URL(m[1] ?? '').pathname,
+    );
+    const items = paths.filter((p) => p.startsWith('/item/'));
+    expect(items.length).toBeGreaterThan(3);
+    const categories = await Promise.all(paths.filter((p) => p.startsWith('/category/')).map(get));
+    const listed = new Set(categories.flatMap(itemLinks));
+    expect(items.filter((p) => !listed.has(p))).toEqual([]);
+    // An item filed nowhere would still be on home's numbered pages.
+    const fromHome = new Set<string>();
+    let next: string | undefined = '/';
+    while (next) {
+      const html: string = await get(next);
+      for (const p of itemLinks(html)) fromHome.add(p);
+      next = /<a href="(\/\?page=\d+)" rel="next"/.exec(html)?.[1];
+    }
+    expect(items.filter((p) => !fromHome.has(p))).toEqual([]);
+  });
+});
+
+test('an item opened from a category points to the real page; other variants stay out', async ({
+  page,
+}) => {
+  const item = '/item/seymchan-pallasite-slice';
+  for (const [query, robots] of [
+    ['?in=meteorites', 'max-image-preview:large'],
+    ['?in=meteorites&sub=0', 'max-image-preview:large'],
+    ['?in=meteorites&sort=oldest', 'noindex, follow'],
+    ['?in=meteorites&tag=olivine', 'noindex, follow'],
+    ['?q=olivine&in=meteorites', 'noindex, follow'],
+  ] as const) {
+    await page.goto(`${PUBLIC}${item}${query}`);
+    await expect(meta(page, 'robots'), query).toHaveAttribute('content', robots);
+    await expect(page.locator('link[rel="canonical"]'), query).toHaveAttribute(
+      'href',
+      `${PUBLIC}${item}`,
+    );
+  }
+});

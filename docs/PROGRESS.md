@@ -41,9 +41,9 @@ Claude acts as the developer and a partner: it challenges ideas, numbers and des
 - Optional read-only MCP server (after M7), takedown helper, copyright registration package.
 - **Not wanted (owner, 2026-12-10):** the CC BY-SA option for Wikimedia ("Let's not do the wikipedia thing"); desktop HEIC decoding ("ok skip the HEIC decoder for desktop": the free workarounds are enough, uploading from the iPhone, the "Most Compatible" camera format, Windows Photos "Save as" JPEG; the decoder would be a 1–1.5 MB LGPL parser in the admin; revisit only if HEIC files from the PC become a regular nuisance).
 
-## Train 18: search engines (being built; D-218 to D-220)
+## Train 18: search engines (being built; D-218 to D-221)
 
-You asked: "build all but video in a new session", from the search plan of 2026-12-22, plus showing your photos on Google's and Bing's result pages. Two pull requests: this one (A), then (B) list links and `robots.txt` (the plan's change 8, amending D-93).
+You asked: "build all but video in a new session", from the search plan of 2026-12-22, plus showing your photos on Google's and Bing's result pages. Two pull requests: A (#191, merged), then B, list links and `robots.txt` (the plan's change 8, amending D-93).
 
 - **Your photos can show on Google's and Bing's result pages** (D-218). Every other website is still refused, as you asked.
 - **Home has one line about the site** above the items, the same words search engines get, and tells them the site's name.
@@ -54,6 +54,9 @@ You asked: "build all but video in a new session", from the search plan of 2026-
 - **Bing and others are told about new, changed and hidden items** within about an hour (IndexNow, D-220). Only the address is sent, and only from the live site. Settings has a **Search engines** card with the last time and a **Send every page now** button. **Not pressed yet: once, after the production deploy, on your go.**
 - **Speed and load (D-204):** every page stays cacheable, with no extra round trip. `/about` reads one more item and the sitemap two more small lists, on a cache miss only. Photos from Google and Bing come from the same edge cache. The hourly look runs in the admin and reads almost nothing when nothing changed; a recorded change refreshes the cached pages once more. Free.
 - **Migration 0029** adds two tables; the old Workers don't know them, so nothing breaks while it is applied. No new dependency.
+- **Every category page lists all its items by name** (B, D-221): a closed line above the items, "All items by name (57)". It gives visitors a quick way to one item and search engines a link to every item's real address.
+- **Search engines are asked to skip copies of lists** (B): filtered, sorted or shown another way, the contact form for one photo, and "See more like this". Every item keeps a link that isn't refused.
+- **Deviation from the plan (B):** the links in category lists stay as they are instead of moving the category behind a `#`, because visitors without scripts would have lost previous and next within the category. The coordinating session decided this; you can still change it.
 - **After release:** watch media requests in Cloudflare for a week (Google asks for one photo per opened result, Bing for three).
 
 ## Train 17: maintenance (in production 2026-12-22: train-final run 51155194818, main f500d49; #187, #188; D-216)

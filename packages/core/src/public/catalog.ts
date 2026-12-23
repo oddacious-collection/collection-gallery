@@ -871,6 +871,31 @@ export async function publicCardsFor(
   return cardsFor(drizzleRead(d1), ids, withCategories);
 }
 
+/** One line of a category's full list: an item's address and its title. */
+export interface CategoryIndexEntry {
+  slug: string;
+  title: string;
+}
+
+/**
+ * Every item a category page counts, by title (D-221): the same condition as
+ * its list (subcategories or not, filters), whatever the sort or page. Its
+ * links are the items' real addresses. One statement, so it joins the page's
+ * one round trip (NFR-01).
+ */
+export async function listCategoryIndex(
+  d1: PublicReadDb,
+  ctx: ListContext & { kind: 'category' },
+): Promise<CategoryIndexEntry[]> {
+  const cond = contextCondition(ctx);
+  if (!cond) return [];
+  const { order } = orderOf({ ...ctx, sort: 'title' });
+  return drizzleRead(d1).all<CategoryIndexEntry>(sql`
+    SELECT items.slug AS slug, items.title AS title FROM items
+    WHERE ${publiclyVisible} AND ${cond}
+    ORDER BY ${order}`);
+}
+
 /** Where an item sits in a context (0-based), or null if it isn't in it. */
 export async function contextPosition(
   d1: PublicReadDb,

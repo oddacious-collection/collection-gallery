@@ -1,0 +1,28 @@
+---
+/**
+ * Every item of a category by name (D-221): a quick way to one item, and the
+ * links by which search engines reach every item at its real address (no
+ * list in the address, unlike the feed's own links). Closed, above the
+ * items: the feed goes on loading, so a list under it might never be
+ * reached. It is in the page either way and opens without a script. Names
+ * only: every view already shows the photos, and the page's first image
+ * stays the first item's (NFR-01).
+ */
+import type { CategoryIndexEntry } from '@cg/core/public';
+
+interface Props {
+  items: CategoryIndexEntry[];
+}
+const { items } = Astro.props;
+---
+
+<details class="cat-index">
+  <summary>All items by name ({items.length})</summary>
+  <ul>
+    {items.map((item) => (
+      <li>
+        <a href={`/item/${encodeURIComponent(item.slug)}`}>{item.title}</a>
+      </li>
+    ))}
+  </ul>
+</details>

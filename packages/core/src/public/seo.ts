@@ -154,6 +154,13 @@ export function robotsTxt(production: boolean, sitemapUrl: string): string {
     'Disallow: /shuffle',
     'Disallow: /search',
     'Disallow: /embed/',
+    // Variants of pages that are crawled at their own address (D-221): lists
+    // filtered, sorted or shown another way, the contact form for one photo,
+    // and "See more like this". Every item keeps a link that isn't refused:
+    // its categories' full lists, and the sitemap.
+    ...['tag', 'sort', 'view'].flatMap((p) => [`Disallow: /*?${p}=`, `Disallow: /*&${p}=`]),
+    'Disallow: /contact?item=',
+    'Disallow: /item/*/similar',
     '',
     '# Crawlers that collect pages to train AI models are not (RGT-06).',
     ...AI_TRAINING_CRAWLERS.map((ua) => `User-agent: ${ua}`),
