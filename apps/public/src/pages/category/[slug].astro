@@ -6,11 +6,12 @@
  * those in subcategories (toggle with ?sub=0). The items start on the first
  * screen, and the first item's photo is the page's first image. Items show as
  * the vertical feed by default, or as a grid (?view=grid); owner feedback
- * 2026-11-24. Categories without any public item give the standard 404.
+ * 2026-11-24. Above them, closed, every item by name (D-221). Categories without any public item give the standard 404.
  */
 import {
   categoryFallback,
   categoryTrail,
+  listCategoryIndex,
   listContextCards,
   listContextItems,
   listPublicCategories,
@@ -27,6 +28,7 @@ import {
 import Base from '../../layouts/Base.astro';
 import CardGrid from '../../components/CardGrid.astro';
 import CardList from '../../components/CardList.astro';
+import CategoryIndex from '../../components/CategoryIndex.astro';
 import FilterPanel from '../../components/FilterPanel.astro';
 import FeedList from '../../components/FeedList.astro';
 import Pager from '../../components/Pager.astro';
@@ -53,7 +55,7 @@ const slug = String(Astro.params['slug']);
 const kept = rememberedOnly<PublicCategory[]>('categories');
 if (kept && !kept.some((c) => c.slug === slug)) return new Response(null, { status: 404 });
 const descendants = Astro.url.searchParams.get('sub') !== '0';
-const context: ListContext = {
+const context: ListContext & { kind: 'category' } = {
   kind: 'category',
   slug,
   descendants,
@@ -69,13 +71,14 @@ const offset = (page - 1) * size;
 // list), and each applies the public rules itself (INV-1). For an
 // unknown or hidden category their answers are simply not used.
 const allPending = listPublicCategories(db);
-const [all, moved, allTags, filterFields, grid, feed] = await Promise.all([
+const [all, moved, allTags, filterFields, grid, feed, index] = await Promise.all([
   allPending,
   oldTagRedirect(Astro.url, (t) => publicTagRedirect(db, t)),
   listPublicTags(db),
   listPublicFilterFields(db),
   view !== 'feed' ? listContextCards(db, context, offset, size) : null,
   view === 'feed' ? listContextItems(db, context, offset, size, { categories: allPending }) : null,
+  listCategoryIndex(db, context),
   // The layout's settings (lib/site.ts), read alongside.
   siteInfo(Astro.locals),
 ]);
@@ -216,6 +219,7 @@ const toggle =
           <a href={toggle.href}>{toggle.label}</a>
         </p>
       )}
+      {index.length > 0 && <CategoryIndex items={index} />}
       {shown === 0 && <p class="muted">No items filed directly here.</p>}
       {grid && view === 'grid' && (
         <CardGrid cards={grid.cards} context={context} eagerCount={itemsEager} />

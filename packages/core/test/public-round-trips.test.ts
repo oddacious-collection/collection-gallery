@@ -23,6 +23,7 @@ import {
   categoryCovers,
   contextPosition,
   getPublicItemDetail,
+  listCategoryIndex,
   listContextCards,
   listContextItems,
   listPublicCategories,
@@ -208,6 +209,13 @@ describe('sequential database round trips (NFR-01)', () => {
       expect([label, r.sequential()]).toEqual([label, 1]);
       expect(r.queries()).toBeGreaterThan(1);
     }
+  });
+
+  it('a category page with its full list still takes one round trip (D-221)', async () => {
+    const ctx = { kind: 'category', slug: c.top.slug, descendants: true } as const;
+    const r = recorder(env.DB);
+    await Promise.all([listContextItems(r.db, ctx, 0, 6), listCategoryIndex(r.db, ctx)]);
+    expect(r.sequential()).toBe(1);
   });
 
   it('a page that shares its category list reads it once', async () => {

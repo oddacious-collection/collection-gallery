@@ -137,6 +137,50 @@ describe('robots.txt (RGT-06, D-93)', () => {
     expect(txt).toContain('Sitemap: https://example.org/sitemap.xml');
   });
 
+  it('refuses variants of pages, never a page that is the only way to an item (D-221)', () => {
+    const rules = (robotsTxt(true, 'https://example.org/sitemap.xml').split('\n\n')[0] ?? '')
+      .split('\n')
+      .filter((l) => l.startsWith('Disallow: '))
+      .map((l) => l.slice('Disallow: '.length));
+    // As search engines read a rule: from the start, `*` is anything.
+    const refused = (path: string) =>
+      rules.some((r) =>
+        new RegExp(
+          `^${r
+            .split('*')
+            .map((s) => s.replace(/[.?+^$()[\]{}|\\]/g, '\\$&'))
+            .join('.*')}`,
+        ).test(path),
+      );
+    for (const p of [
+      '/?tag=iron',
+      '/?view=grid',
+      '/?cat=books&sort=title',
+      '/category/minerals?sub=0&view=list',
+      '/item/beryl?in=minerals&tag=green',
+      '/contact?item=beryl&photo=1',
+      '/item/beryl/similar',
+      '/item/beryl/similar?view=list',
+    ])
+      expect(refused(p), p).toBe(true);
+    for (const p of [
+      '/',
+      '/?page=2',
+      '/collections',
+      '/contact',
+      '/category/minerals',
+      '/category/minerals?page=2',
+      '/category/tag-sort-view',
+      '/item/beryl',
+      '/item/similar',
+      '/item/beryl?in=minerals',
+      '/item/beryl?in=minerals&sub=0',
+      '/item/beryl/photo/1',
+      '/sitemap.xml',
+    ])
+      expect(refused(p), p).toBe(false);
+  });
+
   it('D-97: AI search fetchers that cite and link are not turned away (but Meta’s is, D-216)', () => {
     const txt = robotsTxt(true, 'https://example.org/sitemap.xml');
     for (const ua of [

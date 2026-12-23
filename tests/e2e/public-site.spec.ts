@@ -460,7 +460,11 @@ test.describe('item page and feed (PUB-04, PUB-05)', () => {
     page,
   }) => {
     await page.goto(`${PUBLIC}/category/meteorites`);
-    await page.getByRole('link', { name: 'Seymchan pallasite slice' }).click();
+    // The feed's own link (the full list below it links outside any list, D-221).
+    await page
+      .locator('[data-feed]')
+      .getByRole('link', { name: 'Seymchan pallasite slice' })
+      .click();
     await expect(page).toHaveURL(/\/item\/seymchan-pallasite-slice\?in=meteorites$/);
     await expect(page.locator('[data-feed] > article')).toHaveCount(3); // prefetched 2 ahead
     await page.getByRole('link', { name: /Next item/ }).click();

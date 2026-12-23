@@ -35,6 +35,12 @@ interface Props {
    * filters, sorts, views, shuffle and feed context are variants (D-93).
    */
   noindex?: boolean;
+  /**
+   * Query parameters that make this address a plain copy, not a variant: it
+   * isn't marked `noindex`, so its canonical link alone tells search engines
+   * which page to show (an item opened from a category, D-221).
+   */
+  copyParams?: readonly string[];
   /** schema.org JSON-LD for this page (RGT-04), public data only. */
   structuredData?: unknown;
   /**
@@ -59,6 +65,7 @@ const {
   bare = false,
   query = '',
   noindex = false,
+  copyParams = [],
   structuredData,
   surpriseHref = '/shuffle',
   errorPage,
@@ -76,7 +83,9 @@ const pageNo = Number(Astro.url.searchParams.get('page') ?? '1');
 const canonicalUrl = canonical
   ? absolute(Number.isInteger(pageNo) && pageNo > 1 ? `${canonical}?page=${pageNo}` : canonical)
   : null;
-const variant = [...Astro.url.searchParams.keys()].some((k) => k !== 'page');
+const variant = [...Astro.url.searchParams.keys()].some(
+  (k) => k !== 'page' && !copyParams.includes(k),
+);
 // The bar's current link (D-213): the page itself, or the section it is in.
 // Never on an error page: every not-found answer must be the same (PUB-15).
 const path = errorPage ? '' : Astro.url.pathname;
