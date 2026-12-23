@@ -12,8 +12,8 @@ test.describe('public site', () => {
     const res = await page.goto(`${PUBLIC}/`);
     expect(res?.status()).toBe(200);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Collection Gallery');
-    // The name in the bar is enough: no line about the site (owner, D-213).
-    await expect(page.locator('main').getByText('wunderkammer')).toHaveCount(0);
+    // One line about the site, the words search engines get (D-218, amends D-213).
+    await expect(page.locator('main').getByText('wunderkammer')).toHaveCount(1);
     // Search engines and link previews are told what is here, and the old
     // phrase is nowhere, hidden text included.
     await expect(page.locator('meta[name="description"]')).toHaveAttribute(
