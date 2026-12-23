@@ -1,10 +1,13 @@
 ---
 /**
  * One responsive public photo (MED-05): WebP sizes in srcset, explicit width
- * and height so nothing shifts while loading (NFR-01).
+ * and height so nothing shifts while loading (NFR-01). `src` is the largest
+ * size, the one the item's structured data and the sitemap name, because
+ * search engines take the photo from `src` (D-218); every browser that knows
+ * srcset picks a size from there, as before.
  */
 import type { PublicImage } from '@cg/core/public';
-import { srcset, sourceFor } from '../lib/images.ts';
+import { largest, mediaUrl, srcset } from '../lib/images.ts';
 
 interface Props {
   image: PublicImage;
@@ -14,11 +17,12 @@ interface Props {
   class?: string;
 }
 const { image, sizes, eager = false, class: className } = Astro.props;
+const full = largest(image);
 ---
 
 <img
   class={className}
-  src={sourceFor(image, 800)}
+  src={full ? mediaUrl(full.key) : ''}
   srcset={srcset(image)}
   sizes={sizes}
   width={image.width}

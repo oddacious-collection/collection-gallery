@@ -45,7 +45,8 @@ export interface PublicVersionStamp {
 
 /**
  * The tables whose every insert, update and delete bumps the counter
- * (migration 0026's triggers, `public_version_<table>_<ins|upd|del>`).
+ * (migration 0026's triggers, `public_version_<table>_<ins|upd|del>`; for
+ * `public_pages`, 0029's, whenever a page's date changes).
  * The test public-version-triggers.test.ts checks this list against the
  * tables the public layer reads; the smoke tests check the triggers exist.
  */
@@ -60,6 +61,7 @@ export const PUBLIC_VERSION_TABLES = [
   'items',
   'media',
   'media_variants',
+  'public_pages',
   'settings',
   'site_pages',
   'slug_redirects',

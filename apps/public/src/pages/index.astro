@@ -3,21 +3,41 @@
  * Home (D-NEW-C-1, amending PUB-01): every public item as the feed, newest
  * first, with Newest / Oldest in view.
  * The old `/items` is a 301 to this page, query kept (D-NEW-P-1).
+ * The page itself (not its filters or later pages) also says in one line
+ * what the site is, and names the site for search engines (D-218).
  */
 import Base from '../layouts/Base.astro';
 import HomeFeed from '../components/HomeFeed.astro';
 import { loadAllItems } from '../lib/all-items.ts';
-import { siteInfo } from '../lib/site.ts';
+import { previewImage } from '../lib/images.ts';
+import { SITE_DESCRIPTION, absolute, siteInfo } from '../lib/site.ts';
 
 const [site, list] = await Promise.all([
   siteInfo(Astro.locals),
   loadAllItems(Astro.url, Astro.locals),
 ]);
 if (list instanceof Response) return list;
+const plain = Astro.url.search === '';
+const cover = list.grid?.cards[0]?.cover ?? list.feed?.items[0]?.media[0];
+// The name search results show for the site (WebSite, Google's "site name").
+const structuredData = plain
+  ? {
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: site.name,
+      ...(site.owner === site.name ? {} : { alternateName: site.owner }),
+      url: absolute('/'),
+    }
+  : undefined;
 ---
 
-<Base title={site.name} canonical="/">
-  <HomeFeed list={list} name={site.name} />
+<Base
+  title={site.name}
+  canonical="/"
+  image={previewImage(cover, site.name)}
+  structuredData={structuredData}
+>
+  <HomeFeed list={list} name={site.name} intro={plain ? SITE_DESCRIPTION : undefined} />
 </Base>
 
 <script>

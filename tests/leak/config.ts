@@ -28,8 +28,9 @@ export const SQL_FORBIDDEN: Forbidden[] = [
 ];
 
 const TOGGLE = {
-  alpha: { title: 'LEAKTOGGLE-SQL-ALPHA', slug: 'leak-test-toggle-alpha' },
-  beta: { title: 'LEAKTOGGLE-SQL-BETA', slug: 'leak-test-toggle-beta' },
+  // `changed`: its page's date in the sitemap (D-219).
+  alpha: { title: 'LEAKTOGGLE-SQL-ALPHA', slug: 'leak-test-toggle-alpha', changed: '2001-07-07' },
+  beta: { title: 'LEAKTOGGLE-SQL-BETA', slug: 'leak-test-toggle-beta', changed: '2001-08-08' },
 };
 
 /**
@@ -72,6 +73,7 @@ export function phaseChecks(
     forbidden: [
       ...SQL_FORBIDDEN,
       { label: `the private toggle item's title (phase ${phase})`, value: hidden.title },
+      { label: `the private toggle item's change date (phase ${phase})`, value: hidden.changed },
     ],
     must404: [
       ...['draft', 'private', 'wishlist', 'trashed'].map((k) => ({

@@ -19,10 +19,13 @@
  *    environment and in the build. Originals, captions and documents live
  *    in the private bucket, so the public site can't serve them whatever
  *    its code does; the leak crawls only spot-check those addresses.
+ * 9. The IndexNow key file (D-220) in the public build holds exactly the key
+ *    the admin sends, and the public bundle never calls IndexNow.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { INDEXNOW_KEY } from '../packages/core/src/indexnow-key.ts';
 import { readJsonc } from './lib/jsonc.ts';
 
 const root = path.join(import.meta.dirname, '..');
@@ -57,6 +60,7 @@ forbid(
     [/cf-access-jwt-assertion/i, 'Access JWT handling in public bundle'],
     [/ADMIN_EMAIL|ACCESS_AUD|ACCESS_TEAM_DOMAIN/, 'admin configuration in public bundle'],
     [/MEDIA_PRIVATE/, 'private media bucket in public bundle'],
+    [/api\.indexnow/, 'the call to IndexNow in public bundle'],
     [/x-cg-request/i, 'admin CSRF handling in public bundle'],
     [/CG_DEV_ONLY_ACCESS_BYPASS/, 'dev-only code in public bundle'],
     // A Workers AI model ID: the AI call (Suggest tags) is admin-only. (Table
@@ -218,6 +222,16 @@ const realAi = (c: AiConfig | undefined) =>
   if (existsSync(built) && !onlyPublic(JSON.parse(readFileSync(built, 'utf8')) as R2Config)) {
     failures.push(
       'apps/public/dist/server/wrangler.json: R2 must be exactly MEDIA_PUBLIC on a cg-media-public- bucket',
+    );
+  }
+}
+
+// 9. IndexNow's key file.
+{
+  const file = path.join(root, 'apps/public/dist/client', `${INDEXNOW_KEY}.txt`);
+  if (!existsSync(file) || readFileSync(file, 'utf8') !== INDEXNOW_KEY) {
+    failures.push(
+      'apps/public/public/<key>.txt: missing, or not exactly the key in packages/core/src/indexnow-key.ts',
     );
   }
 }

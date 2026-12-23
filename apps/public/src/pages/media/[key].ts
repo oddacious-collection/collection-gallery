@@ -6,7 +6,9 @@
  * change counter and the bytes by address (media.ts, edge-cache.ts): the
  * pipeline has confirmed the counter, so `edgeCacheFor` keys by it, or
  * gives null (live) when it is too old. Other websites can't show our files on their
- * pages (MED-11): checked first, the same for every key.
+ * pages (MED-11): checked first, the same for every key. Google's and Bing's
+ * result pages may show photos (D-218): those answers carry a note for the
+ * pipeline, set here on the answer only, after anything was stored.
  *
  * With MEDIA_ORIGIN set (production, M7 step 4) this route answers on the
  * media host only; the pipeline turns /media/ on the public host into the
@@ -16,7 +18,9 @@ import type { APIRoute } from 'astro';
 import { env, waitUntil } from 'cloudflare:workers';
 import { PublicConfigSchema, loadConfig } from '@cg/core/config';
 import {
+  SEARCH_PHOTO_HEADER,
   edgeCacheFor,
+  fromSearchResults,
   hotlinkAllowed,
   hotlinkRefused,
   knownPublicVersion,
@@ -33,7 +37,9 @@ export const GET: APIRoute = async ({ params, request, locals }) => {
   const own = config.MEDIA_ORIGIN
     ? [config.PUBLIC_ORIGIN, config.MEDIA_ORIGIN]
     : [config.PUBLIC_ORIGIN];
-  if (!hotlinkAllowed(request, own)) return hotlinkRefused();
+  const allowed = hotlinkAllowed(request, own);
+  const search = fromSearchResults(request);
+  if (!allowed && !search) return hotlinkRefused();
   // Verdicts are keyed by the stamp this request's read session was opened
   // under (lane D), never a newer one another request confirmed meanwhile:
   // with read replication the verdict may come from a database copy that is
@@ -46,15 +52,22 @@ export const GET: APIRoute = async ({ params, request, locals }) => {
     Date.now,
     env.CF_VERSION_METADATA.id,
   );
-  return (
-    (await servePublicMedia(
-      publicDb(locals),
-      env.MEDIA_PUBLIC,
-      String(params['key']),
-      request,
-      edge,
-    )) ?? mediaNotFound()
+  const file = await servePublicMedia(
+    publicDb(locals),
+    env.MEDIA_PUBLIC,
+    String(params['key']),
+    request,
+    edge,
+    search,
   );
+  if (!file) return mediaNotFound();
+  // A new Response: its headers are this answer's alone.
+  if (search && file.status !== 403) {
+    const out = new Response(file.body, file);
+    out.headers.set(SEARCH_PHOTO_HEADER, '1');
+    return out;
+  }
+  return file;
 };
 
 export const HEAD = GET;

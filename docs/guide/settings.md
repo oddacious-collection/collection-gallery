@@ -34,3 +34,9 @@ After you change the text, switch it on or off, or change your pen name, the lin
 Visitors can like an item (a heart button under it), once per item per day. The site remembers a like for the day without knowing who made it: it keeps a scrambled code that can't be turned back into the visitor's address, and throws it away after two days.
 
 **Show how many likes each item has on the public site**: off at first, so only you see the counts. Likes work either way.
+
+## Search engines
+
+When an item appears, changes or stops being public, the live site tells Bing and the search engines that share its service, within about an hour. This part shows when that last happened, how many items are waiting, and whether the last try failed (it is tried again every hour).
+
+**Send every page now** sends the address of every public page. It's for the first time, or after a change to the whole site, and works once a day.

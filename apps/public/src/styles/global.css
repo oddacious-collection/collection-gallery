@@ -947,6 +947,13 @@ main {
   color: var(--muted);
 }
 
+/* Home only: one line on what the site is (D-218). */
+.site-intro {
+  max-width: 60ch;
+  margin: 1.25rem 0 0;
+  color: var(--muted);
+}
+
 /* Feed | Grid: a segmented control. */
 .view-switch {
   display: inline-flex;

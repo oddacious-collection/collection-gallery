@@ -8,7 +8,9 @@ import { createItem, setItemCategories, setItemStatus } from '../src/admin/items
 import { listSitemap } from '../src/public/catalog.ts';
 import {
   AI_TRAINING_CRAWLERS,
+  categoryFallback,
   itemDescription,
+  itemSearchDescription,
   jsonLd,
   SECURITY_TXT_EXPIRES,
   robotsTxt,
@@ -43,6 +45,58 @@ describe('descriptions', () => {
     expect(itemDescription({ ...base, description: '' })).toBe(
       'NWA 6254. Weight (g): 10. In Meteorites › Carbonaceous',
     );
+  });
+});
+
+describe('descriptions for search results (D-218)', () => {
+  const base = { title: 'Seymchan pallasite slice', fields: [], categories: [] };
+  it('start with the title when the caption’s start doesn’t say what the item is', () => {
+    expect(itemSearchDescription({ ...base, description: 'Look at this beauty!' })).toBe(
+      'Seymchan pallasite slice. Look at this beauty!',
+    );
+    // The name only turns up after what a result shows.
+    const late = `${'Some words about nothing much. '.repeat(6)}Seymchan pallasite slice.`;
+    const out = itemSearchDescription({ ...base, description: late });
+    expect(out.startsWith('Seymchan pallasite slice. Some words')).toBe(true);
+    expect(out.length).toBeLessThanOrEqual(155);
+  });
+
+  it('leave a caption that does, whatever its case, accents or markup', () => {
+    for (const description of [
+      'A slice of the **SEYMCHAN** pallasite.',
+      'Séymchan, a pallasite from Russia.',
+    ])
+      expect(itemSearchDescription({ ...base, description })).toBe(
+        itemDescription({ ...base, description }),
+      );
+  });
+
+  it('never repeat the title when there is no caption, or a title of small words', () => {
+    expect(itemSearchDescription({ ...base, description: '' })).toBe('Seymchan pallasite slice');
+    expect(itemSearchDescription({ ...base, title: 'To the', description: 'Hello.' })).toBe(
+      'Hello.',
+    );
+  });
+
+  it('a title that ends a sentence gets no second full stop', () => {
+    expect(itemSearchDescription({ ...base, title: 'What a rock!', description: 'Heavy.' })).toBe(
+      'What a rock! Heavy.',
+    );
+  });
+
+  it('a category without one: its size and as many first items as fit whole', () => {
+    expect(categoryFallback('Minerals', 57, ['Azurite', 'Beryl', 'Calcite'])).toBe(
+      'Minerals: 57 items, including Azurite, Beryl and Calcite.',
+    );
+    expect(categoryFallback('Minerals', 2, ['Azurite', 'Beryl'])).toBe(
+      'Minerals: Azurite and Beryl.',
+    );
+    expect(categoryFallback('Minerals', 1, ['Azurite'])).toBe('Minerals: Azurite.');
+    expect(categoryFallback('Minerals', 3, [])).toBe('Minerals: 3 items.');
+    expect(categoryFallback('Minerals', 3, ['x'.repeat(200)])).toBe('Minerals: 3 items.');
+    const long = categoryFallback('Books', 80, Array(20).fill('A fairly long book title'));
+    expect(long.length).toBeLessThanOrEqual(155);
+    expect(long).toMatch(/title and A fairly long book title\.$/);
   });
 });
 
@@ -121,6 +175,17 @@ describe('sitemap (PUB-14, INV-1)', () => {
     ]);
     expect(xml).toContain('<loc>https://x/item/a?b=1&amp;c=2</loc>');
     expect(xml).toContain('<image:loc>https://x/media/k</image:loc>');
+  });
+
+  it('gives a page its date only when there is one (D-219)', () => {
+    const xml = sitemapXml([
+      { loc: 'https://x/a', lastmod: '2027-01-01T10:47:00.000Z' },
+      { loc: 'https://x/b', lastmod: null },
+    ]);
+    expect(xml).toContain(
+      '<loc>https://x/a</loc>\n    <lastmod>2027-01-01T10:47:00.000Z</lastmod>',
+    );
+    expect(xml.match(/<lastmod>/g)).toHaveLength(1);
   });
 
   it('lists public items with their photos, and never a private or draft item', async () => {

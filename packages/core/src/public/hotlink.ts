@@ -4,7 +4,8 @@
  * browsers, most crawlers), when the Referer is one of our own hosts (our
  * pages and our embeds, PUB-13), or when it comes from a known link-preview
  * or search crawler. Anything else, another website showing our files on its
- * own pages, gets 403.
+ * own pages, gets 403. One exception, photos only: Google's and Bing's result
+ * pages (search-hosts.ts, D-218), decided in the media route.
  *
  * The check runs before the file is looked up and answers the same for every
  * key, so it says nothing about whether a file exists or is public (PUB-15).

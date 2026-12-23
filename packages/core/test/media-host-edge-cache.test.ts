@@ -17,8 +17,18 @@ import {
   storePage,
   type EdgeCache,
 } from '../src/public/index.ts';
-import { cachedFile, storeFile, type SharedAnswer } from '../src/public/edge-cache.ts';
-import { resetPublicVersionForTests } from '../src/public/public-version.ts';
+import { createItem, setItemCategories, setItemStatus } from '../src/admin/items.ts';
+import { randomKey } from '../src/ids.ts';
+import {
+  cachedFile,
+  edgeCacheFor,
+  storeFile,
+  type SharedAnswer,
+} from '../src/public/edge-cache.ts';
+import { servePublicMedia } from '../src/public/media.ts';
+import { knownPublicVersion, resetPublicVersionForTests } from '../src/public/public-version.ts';
+import { SEARCH_PHOTO_HEADER, fromSearchResults } from '../src/public/search-hosts.ts';
+import { ACTOR, insertCategory, insertMedia } from './db-helpers.ts';
 import { PUBLIC_ORIGIN, publicEnv } from './helpers.ts';
 
 const MEDIA_ORIGIN = 'https://media.example.test';
@@ -126,6 +136,144 @@ describe('media on its own host (M7 step 4)', () => {
     ).toBe(30);
   });
 });
+
+describe('photos on Google and Bing result pages (MED-11, D-218)', () => {
+  const google = { referer: 'https://www.google.com/' };
+  const noted = async () =>
+    new Response('bytes', {
+      headers: { 'content-type': 'image/webp', 'x-cg-search-photo': '1' },
+    });
+  const corp = (r: Response) => r.headers.get('cross-origin-resource-policy');
+
+  it('the route’s note relaxes that answer, and never leaves', async () => {
+    const res = await call(noted, `${MEDIA_ORIGIN}/media/abc`, { init: { headers: google } });
+    expect(corp(res)).toBe('cross-origin');
+    expect(res.headers.get('vary')).toBe('Referer');
+    expect(res.headers.get('x-cg-search-photo')).toBeNull();
+  });
+
+  it('the note alone does nothing: the pipeline checks the request itself', async () => {
+    for (const referer of [undefined, 'https://evil.test/', `${PUBLIC_ORIGIN}/`]) {
+      const res = await call(noted, `${MEDIA_ORIGIN}/media/abc`, {
+        init: referer ? { headers: { referer } } : {},
+      });
+      expect(corp(res), referer).toBe('same-site');
+      expect(res.headers.get('vary')).toBeNull();
+      expect(res.headers.get('x-cg-search-photo')).toBeNull();
+    }
+  });
+
+  it('the Referer alone does nothing either, and a page can’t be relaxed', async () => {
+    const plain = async () => new Response('x', { headers: { 'content-type': 'text/plain' } });
+    expect(
+      corp(await call(plain, `${MEDIA_ORIGIN}/media/abc`, { init: { headers: google } })),
+    ).toBe('same-site');
+    expect(corp(await call(noted, `${PUBLIC_ORIGIN}/about`, { init: { headers: google } }))).toBe(
+      'same-origin',
+    );
+  });
+});
+
+describe('servePublicMedia for a search result page (D-218)', () => {
+  /** A public item with one photo and one video file, really in the bucket. */
+  async function files() {
+    const item = await createItem(testEnv.DB, { title: 'Shown in results' }, ACTOR);
+    const cat = await insertCategory('Results', `results-${randomKey()}`);
+    await setItemCategories(testEnv.DB, item.id, [cat], ACTOR);
+    const media = await insertMedia(item.id);
+    await setItemStatus(testEnv.DB, item.id, 'public', ACTOR);
+    const keys = { image: randomKey(), video: randomKey(), captions: randomKey() };
+    const formats = { image: 'image/webp', video: 'video/mp4', captions: 'text/vtt' } as const;
+    for (const role of ['image', 'video', 'captions'] as const) {
+      await testEnv.DB.prepare(
+        `INSERT INTO media_variants (key, media_id, role, width, height, format, bytes)
+         VALUES (?, ?, ?, 1, 1, ?, 5)`,
+      )
+        .bind(keys[role], media, role, formats[role])
+        .run();
+      await testEnv.MEDIA_PUBLIC.put(keys[role], 'bytes');
+    }
+    return { item, keys };
+  }
+
+  it('gives photos, refuses videos and captions, and hides what isn’t public', async () => {
+    const { item, keys } = await files();
+    const ask = (key: string) =>
+      servePublicMedia(
+        testEnv.DB,
+        testEnv.MEDIA_PUBLIC,
+        key,
+        new Request(`${MEDIA_ORIGIN}/media/${key}`),
+        null,
+        true,
+      );
+    expect((await ask(keys.image))?.status).toBe(200);
+    expect((await ask(keys.video))?.status).toBe(403);
+    expect((await ask(keys.captions))?.status).toBe(403);
+    expect(await ask(randomKey())).toBeNull();
+    await setItemStatus(testEnv.DB, item.id, 'private', ACTOR);
+    for (const key of Object.values(keys)) expect(await ask(key)).toBeNull();
+    await setItemStatus(testEnv.DB, item.id, 'public', ACTOR);
+    await testEnv.DB.prepare('UPDATE items SET deleted_at = ? WHERE id = ?')
+      .bind(new Date().toISOString(), item.id)
+      .run();
+    for (const key of Object.values(keys)) expect(await ask(key)).toBeNull();
+  });
+
+  it('a photo a Google request put in the edge cache is stored plain, and served plain', async () => {
+    const { keys } = await files();
+    const cache = await freshCache();
+    resetPublicVersionForTests();
+    const url = `${MEDIA_ORIGIN}/media/${keys.image}`;
+    const cachingEnv = publicEnv({ MEDIA_ORIGIN, EDGE_CACHE_SECONDS: '3600' });
+    // The media route's own steps, against the real cache.
+    const route = async (req: Request): Promise<Response> => {
+      const search = fromSearchResults(req);
+      const edge = edgeCacheFor(3600, (p) => void waits.push(p), cache, knownPublicVersion());
+      const file = await servePublicMedia(
+        testEnv.DB,
+        testEnv.MEDIA_PUBLIC,
+        keys.image,
+        req,
+        edge,
+        search,
+      );
+      if (!file) return new Response(null, { status: 404 });
+      const out = new Response(file.body, file);
+      if (search) out.headers.set(SEARCH_PHOTO_HEADER, '1');
+      return out;
+    };
+    const waits: Array<Promise<unknown>> = [];
+    const put = vi.spyOn(cache, 'put');
+    const ask = async (referer?: string) => {
+      const res = await call(route, url, {
+        env: cachingEnv,
+        cache,
+        init: referer ? { headers: { referer } } : {},
+      });
+      expect(await res.text()).toBe('bytes');
+      await Promise.all(waits);
+      return res;
+    };
+    expect(corpOf(await ask('https://www.google.de/'))).toBe('cross-origin');
+    // Stored: the file's own headers, nothing of the exception.
+    const stored = put.mock.calls.map(([, r]) => r.headers);
+    expect(stored.length).toBeGreaterThan(0);
+    for (const h of stored) {
+      expect(h.get('cross-origin-resource-policy')).toBeNull();
+      expect(h.get('x-cg-search-photo')).toBeNull();
+      expect(h.get('vary')).toBeNull();
+    }
+    const get = vi.spyOn(testEnv.MEDIA_PUBLIC, 'get');
+    const after = await ask();
+    expect(get).not.toHaveBeenCalled(); // it came from the cache
+    expect(corpOf(after)).toBe('same-site');
+    expect(after.headers.get('vary')).toBeNull();
+    expect(corpOf(await ask('https://www.bing.com/'))).toBe('cross-origin');
+    get.mockRestore();
+  });
+});
+const corpOf = (r: Response) => r.headers.get('cross-origin-resource-policy');
 
 describe('edge caching of pages (M7 step 5)', () => {
   const cachingEnv = publicEnv({ EDGE_CACHE_SECONDS: '3600' });

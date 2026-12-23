@@ -17,6 +17,7 @@ import {
   getPublicItemDetail,
   listContextCards,
   itemDescription,
+  itemSearchDescription,
   knownPublicItemSlugs,
   listPublicCategories,
   loadPublicItemSlugs,
@@ -172,7 +173,8 @@ const structuredData = {
 
 <Base
   title={item.title}
-  description={itemDescription(item)}
+  description={itemSearchDescription(item)}
+  previewDescription={itemDescription(item)}
   structuredData={structuredData}
   canonical={`/item/${encodeURIComponent(item.slug)}`}
   ogType="article"

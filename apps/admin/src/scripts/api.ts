@@ -132,6 +132,11 @@ const REASONS: Record<string, string> = {
   unknown_provenance_event: 'that provenance event was deleted; reload the page',
   limiter_unreachable: "the visitor's limit couldn't be reached; try again in a moment",
   no_previous_captions: 'there are no previous captions any more; reload the page',
+  search_engines_live_only: 'only the live site tells search engines anything',
+  search_engines_told_today:
+    'search engines were sent every page less than a day ago, and sending it all again so soon counts as spam there; try again tomorrow',
+  search_engines_refused:
+    "the search engines' service didn't take the list; nothing on the site changed, so try again later",
   captions_missing: "the captions file is missing from storage (it's in the backup; ask for help)",
 };
 

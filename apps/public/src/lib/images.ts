@@ -44,6 +44,17 @@ export function photoAlt(img: Pick<PublicImage, 'alt'>, title: string): string {
   return img.alt.trim() || title;
 }
 
+/** A page's link-preview picture (og:image): this photo's preview file, if it has one. */
+export function previewImage(img: PublicImage | null | undefined, title: string) {
+  if (!img?.og) return null;
+  return {
+    url: mediaUrl(img.og.key),
+    width: img.og.width,
+    height: img.og.height,
+    alt: photoAlt(img, title),
+  };
+}
+
 export function largest(img: PublicImage) {
   return img.sources[img.sources.length - 1] ?? null;
 }

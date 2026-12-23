@@ -6,7 +6,8 @@
  * The daily Cron Trigger purges items, photos and tags (D-84) that have been in the
  * trash for more than 30 days (ADM-04), and the security log's old rows; it
  * also sends the security log's daily digest. The hourly one runs the
- * security log's detections (M7 step 2).
+ * security log's detections (M7 step 2), then notes which public pages
+ * changed and tells search engines (Train 18, D-219, D-220).
  */
 import { handle } from '@astrojs/cloudflare/handler';
 import {
@@ -17,6 +18,7 @@ import {
   createAdminPipeline,
   purgeRequestLog,
   runDetections,
+  searchEnginesHourly,
   sendDigest,
   purgeExpiredTagTrash,
   purgeOldMessages,
@@ -78,9 +80,14 @@ const DAILY: Array<[string, (env: Env) => Promise<unknown>]> = [
   ['tag_trash', (env) => purgeExpiredTagTrash(env.DB)],
 ];
 
-/** Every hour: the security log's detections (b)–(e) over the last few hours; an attack path answered is emailed at once. */
+/**
+ * Every hour: the security log's detections (b)–(e) over the last few hours; an
+ * attack path answered is emailed at once. Then the public pages' change dates
+ * and, on production only, IndexNow (search-engines.ts).
+ */
 const HOURLY: Array<[string, (env: Env) => Promise<unknown>]> = [
   ['detections', (env) => runDetections(env.SECLOG, env.DB, new Date(), alerts(env))],
+  ['search_engines', (env) => searchEnginesHourly(env.DB, loadConfig(AdminConfigSchema, env))],
 ];
 /** Must match the hourly schedule in wrangler.jsonc. */
 const HOURLY_CRON = '47 * * * *';

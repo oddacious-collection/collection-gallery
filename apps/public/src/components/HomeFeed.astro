@@ -18,12 +18,15 @@ import { contextQuery, hasListFilters } from '../lib/context.ts';
 interface Props {
   list: AllItems;
   name: string;
+  /** One line about the site, on the plain home page only (D-218). */
+  intro?: string | undefined;
 }
-const { list, name } = Astro.props;
+const { list, name, intro } = Astro.props;
 const { context, view, grid, feed, total, page, size, offset } = list;
 ---
 
 <h1 class="visually-hidden">{name}</h1>
+{intro && <p class="site-intro">{intro}</p>}
 <div class="list-head">
   <p class="list-count muted">
     {total} item{total === 1 ? '' : 's'}
