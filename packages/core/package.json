@@ -30,8 +30,8 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "1.11.3",
-    "@cloudflare/workers-types": "5.20261211.1",
+    "@cloudflare/vitest-plugin": "1.12.1",
+    "@cloudflare/workers-types": "5.20261214.1",
     "drizzle-kit": "0.31.11",
     "mediabunny": "1.66.7",
     "vitest": "5.1.2"
