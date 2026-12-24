@@ -650,17 +650,46 @@ export async function updateItem(
   return next;
 }
 
+/**
+ * Why each of these items can't be public right now (§4.1); empty = can
+ * publish. Items that don't exist are left out. One small query per 90 items.
+ */
+export async function publishBlockersFor(
+  d1: D1Database,
+  ids: readonly string[],
+): Promise<Map<string, { status: ItemRow['status']; reasons: string[] }>> {
+  const db = drizzle(d1);
+  const out = new Map<string, { status: ItemRow['status']; reasons: string[] }>();
+  for (const part of slices(ids)) {
+    const rows = await db
+      .select({
+        id: items.id,
+        kind: items.kind,
+        status: items.status,
+        deletedAt: items.deletedAt,
+        filed: sql<number>`EXISTS (SELECT 1 FROM item_categories c WHERE c.item_id = items.id)`,
+        photos: sql<number>`EXISTS (SELECT 1 FROM media m
+          WHERE m.item_id = items.id AND m.deleted_at IS NULL)`,
+      })
+      .from(items)
+      .where(inArray(items.id, part));
+    for (const row of rows) {
+      const reasons: string[] = [];
+      if (row.kind === 'wishlist') reasons.push('wishlist');
+      if (row.deletedAt !== null) reasons.push('in_trash');
+      if (!row.filed) reasons.push('needs_category');
+      if (!row.photos) reasons.push('needs_media');
+      out.set(row.id, { status: row.status, reasons });
+    }
+  }
+  return out;
+}
+
 /** Why an item can't be public right now (§4.1); empty = can publish. */
 export async function publishBlockers(d1: D1Database, id: string): Promise<string[]> {
-  const db = drizzle(d1);
-  const row = await getRow(db, id);
-  const rel = await readRelations(db, id);
-  const reasons: string[] = [];
-  if (row.kind === 'wishlist') reasons.push('wishlist');
-  if (row.deletedAt !== null) reasons.push('in_trash');
-  if (rel.categoryIds.length === 0) reasons.push('needs_category');
-  if (rel.mediaIds.length === 0) reasons.push('needs_media');
-  return reasons;
+  const found = (await publishBlockersFor(d1, [id])).get(id);
+  if (!found) throw new DomainError('not_found');
+  return found.reasons;
 }
 
 /** The Public/Private toggle and Save-draft (ADM-02). */
@@ -670,6 +699,11 @@ export async function setItemStatus(
   status: (typeof ITEM_STATUSES)[number],
   actor: string,
   now: Date = new Date(),
+  /**
+   * Internal only (the posting queue, D-222): statements that run first in the
+   * same transaction. If one fails, nothing is changed.
+   */
+  first: Op[] = [],
 ): Promise<ItemRow> {
   const target = ItemStatus.parse(status);
   const db = drizzle(d1);
@@ -688,6 +722,7 @@ export async function setItemStatus(
     updatedAt: at,
   };
   await run(db, [
+    ...first,
     db
       .update(items)
       .set({ status: next.status, postedAt: next.postedAt, updatedAt: at })

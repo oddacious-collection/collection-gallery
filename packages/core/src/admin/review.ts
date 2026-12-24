@@ -8,7 +8,8 @@
  * - **hashtag rules**: the owner maps a hashtag once to a category and/or a
  *   tag, and applying the rules adds them to every imported draft with that
  *   hashtag (an explicit owner choice, so D-42's "no automatic tags" stands);
- * - **bulk actions** on any items: publish, trash, add a category.
+ * - **bulk actions** on any items: publish, add to the posting queue, trash,
+ *   add a category.
  *
  * Everything goes through the normal item functions, so revisions, the audit
  * log, the search index and the publish rules all apply as usual.
@@ -31,6 +32,7 @@ import {
   trashItem,
   updateItem,
 } from './items.ts';
+import { approveForQueue, approveOne } from './post-queue.ts';
 import {
   DESCRIPTION_MAX,
   MAX_CATEGORIES_PER_ITEM,
@@ -160,7 +162,7 @@ export const ReviewSave = z.strictObject({
   description: z.string().max(DESCRIPTION_MAX),
   categoryIds: z.array(z.string().regex(ULID_PATTERN)).max(MAX_CATEGORIES_PER_ITEM),
   tags: TagNames,
-  then: z.enum(['save', 'publish', 'trash']),
+  then: z.enum(['save', 'publish', 'queue', 'trash']),
 });
 export type ReviewSaveInput = z.input<typeof ReviewSave>;
 
@@ -176,8 +178,9 @@ async function markReviewed(d1: D1Database, id: string, actor: string, at: strin
 }
 
 /**
- * Saves one reviewed draft. "publish" that the publish rules block (no
- * category, no photo) is saved but not marked reviewed, and returns why.
+ * Saves one reviewed draft. "publish" or "queue" (approve for the posting
+ * queue, D-222) that the publish rules block (no category, no photo) is saved
+ * but not marked reviewed, and returns why.
  */
 export async function saveReview(
   d1: D1Database,
@@ -185,7 +188,7 @@ export async function saveReview(
   input: ReviewSaveInput,
   actor: string,
   now: Date = new Date(),
-): Promise<{ published: boolean; reasons?: string[]; note?: string }> {
+): Promise<{ published: boolean; queued?: boolean; reasons?: string[]; note?: string }> {
   const data = ReviewSave.parse(input);
   if (!ULID_PATTERN.test(id)) throw new DomainError('not_found');
   const item = await getItem(d1, id);
@@ -203,14 +206,17 @@ export async function saveReview(
   // A tag in the trash named here is restored (2026-12-08); `note` says so.
   const note = restoredNote((await setItemTags(d1, id, data.tags, actor, now)).restored);
   const noted = note ? { note } : {};
-  if (data.then === 'publish') {
+  const queue = data.then === 'queue';
+  if (data.then === 'publish' || queue) {
     try {
-      await setItemStatus(d1, id, 'public', actor, now);
+      if (queue) await approveOne(d1, id, actor, now);
+      else await setItemStatus(d1, id, 'public', actor, now);
     } catch (err) {
       if (err instanceof DomainError && err.code === 'cannot_publish') {
         const reasons = err.details['reasons'];
         return {
           published: false,
+          ...(queue ? { queued: false } : {}),
           reasons: Array.isArray(reasons) ? (reasons as string[]) : [],
           ...noted,
         };
@@ -219,7 +225,7 @@ export async function saveReview(
     }
   }
   await markReviewed(d1, id, actor, at);
-  return { published: data.then === 'publish', ...noted };
+  return { published: data.then === 'publish', ...(queue ? { queued: true } : {}), ...noted };
 }
 
 // ------------------------------------------------------------------ hashtag rules
@@ -417,6 +423,7 @@ export const BULK_MAX = 50;
  */
 export const BULK_ACTIONS = [
   'publish',
+  'queue',
   'private',
   'draft',
   'add-category',
@@ -483,6 +490,8 @@ export async function bulkItems(
       .where(inArray(categories.id, [data.categoryId ?? '']));
     if (found.length === 0) throw new DomainError('invalid', { reason: 'unknown_category' });
   }
+  // Approved in the order given, which is the list's own order (D-222).
+  if (data.action === 'queue') return approveForQueue(d1, data.ids, actor, now);
   const categoryId = data.categoryId ?? '';
   const tagName = data.tagName ?? '';
   const results: BulkResult[] = [];

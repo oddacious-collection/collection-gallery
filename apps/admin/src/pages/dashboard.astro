@@ -14,6 +14,7 @@ import {
   VISITOR_TEXT_RETENTION_DAYS,
   collectionSummary,
   dashboardRange,
+  queueNote,
   trafficSummary,
 } from '@cg/core/admin';
 import Admin from '../layouts/Admin.astro';
@@ -21,9 +22,10 @@ import ColumnChart from '../components/ColumnChart.astro';
 import { STATUS_LABEL, shortDateTime, usd } from '../lib/format.ts';
 
 const range = dashboardRange(Astro.url.searchParams);
-const [collection, traffic] = await Promise.all([
+const [collection, traffic, queue] = await Promise.all([
   collectionSummary(env.DB),
   trafficSummary(env.DB, range),
+  queueNote(env.DB),
 ]);
 const n = (v: number) => v.toLocaleString('en-US');
 const items = (v: number) => `${n(v)} item${v === 1 ? '' : 's'}`;
@@ -66,6 +68,17 @@ const referredVisits = traffic.searchShare.referred;
 
 <Admin title="Dashboard · Admin">
   <h1>Dashboard</h1>
+  {queue && (
+    <p class="message" data-queue-note>
+      {queue.lowDays === 0 && 'The posting queue is empty: nothing more will be posted. '}
+      {queue.lowDays !== null &&
+        queue.lowDays > 0 &&
+        `The posting queue is running low: ${queue.lowDays} day${queue.lowDays === 1 ? '' : 's'} left. `}
+      {queue.paused && `The posting queue isn't running, and ${items(queue.waiting)} waiting. `}
+      {queue.skipped > 0 && `${items(queue.skipped)} taken out of the posting queue. `}
+      <a href="/queue">Open the queue</a>
+    </p>
+  )}
 
   <section class="card" aria-labelledby="col-h">
     <h2 id="col-h">The collection now</h2>

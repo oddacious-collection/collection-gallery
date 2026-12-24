@@ -15,6 +15,7 @@ import {
   listTags,
   tagNamesForItems,
   parseAdminListQuery,
+  queuedAmong,
   scrollHref,
   searchAdminItems,
 } from '@cg/core/admin';
@@ -51,7 +52,7 @@ const clearHref = adminListHref({
 });
 const indent = (depth: number) => '– '.repeat(depth);
 const bulk = view !== 'trash';
-const [thumbs, marks, rowTags] = await Promise.all([
+const [thumbs, marks, rowTags, queued] = await Promise.all([
   coverThumbKeys(
     env.DB,
     rows.map((r) => r.id),
@@ -65,6 +66,11 @@ const [thumbs, marks, rowTags] = await Promise.all([
   tagNamesForItems(
     env.DB,
     rows.map((r) => r.id),
+  ),
+  // Drafts waiting in the posting queue, or taken out of it (D-222).
+  queuedAmong(
+    env.DB,
+    rows.filter((r) => r.status === 'draft').map((r) => r.id),
   ),
 ]);
 // Each item's editor link carries the way back here, filters and page included (Train 12).
@@ -369,6 +375,7 @@ const labels: Record<View, string> = {
             <select id="bulk-action" data-bulk-action>
               <option value="">Choose an action…</option>
               <option value="publish">Publish</option>
+              <option value="queue">Approve, add to queue</option>
               <option value="private">Make private</option>
               <option value="draft">Back to draft</option>
               <option value="add-category">Add a category…</option>
@@ -474,6 +481,11 @@ const labels: Record<View, string> = {
               <span class="badge wishlist">Wishlist</span>
             ) : (
               <span class={`badge ${item.status}`}>{STATUS_LABEL[item.status]}</span>
+            )}
+            {queued.has(item.id) && (
+              <a class="badge queued" href="/queue">
+                {queued.get(item.id) === 'waiting' ? 'Queued' : 'Out of the queue: see why'}
+              </a>
             )}
             {item.openToParting && <span class="badge">Parting</span>}
             {marks.has(item.id) && <span class="badge fix">Needs fixing</span>}

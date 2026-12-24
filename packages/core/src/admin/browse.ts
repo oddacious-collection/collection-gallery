@@ -18,6 +18,7 @@ import { ULID_PATTERN } from '../ids.ts';
 import { slices } from './db-util.ts';
 import { DomainError } from './domain-error.ts';
 import { getItem } from './items.ts';
+import { queuePlace } from './post-queue.ts';
 
 /** Items per Browse page. */
 export const BROWSE_PAGE = 60;
@@ -308,6 +309,7 @@ const RETURN_PAGES: ReadonlyArray<{ path: string; under: boolean; label: string 
   { path: '/browse', under: true, label: 'Back to browse' },
   { path: '/review/scroll', under: false, label: 'Back to the review scroll' },
   { path: '/review', under: false, label: 'Back to the review queue' },
+  { path: '/queue', under: false, label: 'Back to the posting queue' },
   { path: '/items', under: false, label: 'Back to the item list' },
 ];
 const BASE = 'https://admin.invalid';
@@ -371,6 +373,8 @@ export interface ChangedNote {
   status: 'draft' | 'public' | 'private';
   /** The public page, for a public item only. */
   url: string | null;
+  /** A draft waiting in the posting queue: its place, from 1 (D-222). */
+  queuePlace: number | null;
 }
 
 /**
@@ -400,5 +404,6 @@ export async function changedNote(
       item.status === 'public'
         ? new URL(`/item/${encodeURIComponent(item.slug)}`, publicOrigin).href
         : null,
+    queuePlace: item.status === 'draft' ? ((await queuePlace(d1, raw))?.place ?? null) : null,
   };
 }

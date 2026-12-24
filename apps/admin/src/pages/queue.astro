@@ -1,0 +1,312 @@
+---
+/**
+ * The posting queue (Train 19, D-222): approved drafts in the order the site
+ * will post them, with the expected time of each; reorder, remove, post now;
+ * what was taken out and why; pause, and the schedule. The rules live in
+ * post-queue.ts; reordering is scripts/queue.ts, the rest is scripts/api.ts.
+ */
+import { env } from 'cloudflare:workers';
+import { QUEUE_MAX_PER_DAY, QUEUE_RUN_MINUTE, coverThumbKeys, readQueue } from '@cg/core/admin';
+import Admin from '../layouts/Admin.astro';
+import ChangedBanner from '../components/ChangedBanner.astro';
+import { editHref } from '../lib/browse.ts';
+import { BEFORE_PUBLISHING, clockTime, skipText, whenThere } from '../lib/format.ts';
+
+const now = new Date();
+const { state, postedToday, waiting, skipped, last } = await readQueue(env.DB, now);
+const thumbs = await coverThumbKeys(
+  env.DB,
+  [...waiting, ...skipped].map((r) => r.id),
+);
+const zone = state?.timezone ?? 'UTC';
+const next = waiting[0]?.expected ?? null;
+
+/** Where the hourly run falls on the clock there (not every zone is whole hours from UTC). */
+const run = new Date(now);
+run.setUTCMinutes(QUEUE_RUN_MINUTE, 0, 0);
+const runMinute = Number(
+  new Intl.DateTimeFormat('en-US', { timeZone: zone, minute: 'numeric' }).format(run),
+);
+
+// Every timezone by region, for the list; the saved one always among them.
+const zones = new Set([...Intl.supportedValuesOf('timeZone'), 'UTC', ...(state ? [zone] : [])]);
+const regions = new Map<string, string[]>();
+for (const z of [...zones].sort()) {
+  const region = z.includes('/') ? z.slice(0, z.indexOf('/')) : 'Other';
+  regions.set(region, [...(regions.get(region) ?? []), z]);
+}
+const zoneName = (z: string) => z.slice(z.indexOf('/') + 1).replaceAll('_', ' ');
+const BLOCKED: Record<string, string> = {
+  needs_category: 'add at least one category',
+  needs_media: 'add at least one photo',
+  wishlist: 'wishlist items can never be public',
+  in_trash: 'restore it from the trash',
+};
+const oldDate = (postedAt: string) =>
+  `Was public before: keeps its old date, ${postedAt.slice(0, 10)}, so it won't show as new.`;
+---
+
+<Admin title="Posting queue · Admin">
+  <h1>Posting queue</h1>
+  <ChangedBanner />
+  <p class="hint">
+    Drafts you approved, posted by the site in this order. Until its turn, an item is a draft that
+    only you can see. Approve drafts in <a href="/items?view=draft">Items → Drafts</a>, in an item's
+    editor or while <a href="/review">reviewing</a>.
+  </p>
+
+  <section class="card" aria-labelledby="now-h">
+    <h2 id="now-h">
+      {state === null ? 'Not started' : state.paused ? 'Paused' : 'Posting by itself'}
+    </h2>
+    {state === null ? (
+      <p>
+        Nothing is posted yet. Choose <a href="#schedule-h">how many a day and when</a> to start.
+      </p>
+    ) : (
+      <>
+        <p data-queue-summary>
+          {state.perDay} a day, from {clockTime(state.hour)} ({zone.replaceAll('_', ' ')}). Posted
+          today: {postedToday} of {state.perDay}.{' '}
+          {state.paused
+            ? 'Nothing is posted until you resume.'
+            : next
+              ? `Next: ${whenThere(next, zone, now)}.`
+              : 'Nothing is waiting.'}
+        </p>
+        {last && (
+          <p class="hint">
+            Last posted: <a href={editHref(last.id, '/queue')}>{last.title}</a>,{' '}
+            {whenThere(new Date(last.postedAt), zone, now)}.
+          </p>
+        )}
+        <div class="actions">
+          <button
+            type="button"
+            class={state.paused ? 'primary' : ''}
+            data-api="/api/queue/pause"
+            data-body={JSON.stringify({ paused: !state.paused })}
+          >
+            {state.paused ? 'Resume posting' : 'Pause posting'}
+          </button>
+        </div>
+      </>
+    )}
+  </section>
+
+  {skipped.length > 0 && (
+    <section class="card" aria-labelledby="skipped-h">
+      <h2 id="skipped-h">Taken out of the queue ({skipped.length})</h2>
+      <p class="hint">
+        These won't be posted unless you approve them again. Before approving: {BEFORE_PUBLISHING}
+      </p>
+      <ul class="item-list queue-list">
+        {skipped.map((r) => {
+          const why = r.blockers.length
+            ? `Can't join the queue yet: ${r.blockers.map((b) => BLOCKED[b] ?? b).join('; ')}.`
+            : undefined;
+          return (
+            <li data-queue-skipped={r.id}>
+              {thumbs.has(r.id) ? (
+                <img
+                  class="thumb"
+                  src={`/media/${thumbs.get(r.id)}`}
+                  width="48"
+                  height="48"
+                  loading="lazy"
+                  decoding="async"
+                  alt=""
+                />
+              ) : (
+                <span class="thumb" aria-hidden="true" />
+              )}
+              <div class="title">
+                <a href={editHref(r.id, '/queue')}>{r.title}</a>
+                <p class="hint">
+                  {skipText(r.reason, r.by)} {whenThere(new Date(r.skippedAt), zone, now)}.
+                </p>
+              </div>
+              <div class="actions">
+                <button
+                  type="button"
+                  class="small"
+                  data-api={`/api/queue/${r.id}`}
+                  aria-label={`Approve again: ${r.title}`}
+                  aria-disabled={why ? 'true' : undefined}
+                  data-why={why}
+                >
+                  Approve again
+                </button>
+                <button
+                  type="button"
+                  class="small"
+                  data-api={`/api/queue/${r.id}`}
+                  data-method="DELETE"
+                  aria-label={`Remove ${r.title} from this list`}
+                >
+                  Remove
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  )}
+
+  <section class="card" aria-labelledby="waiting-h">
+    <h2 id="waiting-h">Waiting ({waiting.length})</h2>
+    {waiting.length === 0 ? (
+      <p class="muted">Nothing is waiting.</p>
+    ) : (
+      <>
+        <p class="hint">
+          {next
+            ? 'Times are what to expect if nothing is taken out before then.'
+            : 'No times are shown while nothing is being posted.'}
+        </p>
+        <p class="visually-hidden" role="status" data-queue-status></p>
+        <ol class="item-list queue-list" data-queue-list>
+          {waiting.map((r, i) => (
+            <li data-queue-item={r.id} data-title={r.title}>
+              <span class="queue-place" data-queue-number>
+                {i + 1}
+              </span>
+              {thumbs.has(r.id) ? (
+                <img
+                  class="thumb"
+                  src={`/media/${thumbs.get(r.id)}`}
+                  width="48"
+                  height="48"
+                  loading="lazy"
+                  decoding="async"
+                  alt=""
+                />
+              ) : (
+                <span class="thumb" aria-hidden="true" />
+              )}
+              <div class="title">
+                <a href={editHref(r.id, '/queue')}>{r.title}</a>
+                <p class="hint" data-queue-when>
+                  {r.expected ? whenThere(r.expected, zone, now) : ''}
+                </p>
+                {r.postedAt && <p class="hint">{oldDate(r.postedAt)}</p>}
+              </div>
+              <div class="actions">
+                <button
+                  type="button"
+                  class="small"
+                  data-queue-move="up"
+                  aria-label={`Move ${r.title} earlier`}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  class="small"
+                  data-queue-move="down"
+                  aria-label={`Move ${r.title} later`}
+                >
+                  ↓
+                </button>
+                <form class="queue-to" data-queue-to>
+                  <label for={`to-${r.id}`}>Place</label>
+                  <input
+                    id={`to-${r.id}`}
+                    type="number"
+                    inputmode="numeric"
+                    name="to"
+                    min="1"
+                    max={waiting.length}
+                    value={i + 1}
+                    required
+                    aria-label={`New place for ${r.title}`}
+                  />
+                  <button type="submit" class="small" aria-label={`Move ${r.title} to that place`}>
+                    Move
+                  </button>
+                </form>
+                <button
+                  type="button"
+                  class="small"
+                  data-api={`/api/queue/${r.id}/post`}
+                  data-confirm={`Post "${r.title}" now? It goes on the public site straight away and counts as one of today's.`}
+                  data-then={`redirect:/queue?changed=${r.id}`}
+                  aria-label={`Post now: ${r.title}`}
+                >
+                  Post now
+                </button>
+                <button
+                  type="button"
+                  class="small"
+                  data-api={`/api/queue/${r.id}`}
+                  data-method="DELETE"
+                  aria-label={`Remove ${r.title} from the queue`}
+                >
+                  Remove
+                </button>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </>
+    )}
+  </section>
+
+  <form class="card" data-api="/api/queue" data-method="PUT" data-label="Schedule">
+    <h2 id="schedule-h">Schedule</h2>
+    <div class="row">
+      <div>
+        <label for="q-per-day">How many a day</label>
+        <select id="q-per-day" name="perDay" data-type="int">
+          {Array.from({ length: QUEUE_MAX_PER_DAY }, (_, i) => i + 1).map((k) => (
+            <option value={k} selected={k === (state?.perDay ?? 1)}>
+              {k}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label for="q-hour">From this hour</label>
+        <select id="q-hour" name="hour" data-type="int">
+          {Array.from({ length: 24 }, (_, h) => (
+            <option value={h} selected={h === (state?.hour ?? 9)}>
+              {clockTime(h)}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label for="q-zone">Timezone</label>
+        <select id="q-zone" name="timezone" required data-queue-zone={state ? undefined : 'guess'}>
+          {!state && <option value="">Choose your timezone…</option>}
+          {[...regions].map(([region, names]) => (
+            <optgroup label={region}>
+              {names.map((z) => (
+                <option value={z} selected={state !== null && z === zone}>
+                  {zoneName(z)}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </div>
+    </div>
+    <p class="hint">
+      The site looks once an hour, at {runMinute} minutes past, and posts at the first look from the
+      hour you choose. So {clockTime(state?.hour ?? 9)} means about{' '}
+      {clockTime(state?.hour ?? 9, runMinute)}. All of a day's items go out together. A day that was
+      missed is not made up for later.
+    </p>
+    <p data-api-message role="status"></p>
+    <div class="actions">
+      <button class="primary" type="submit">
+        {state ? 'Save schedule' : 'Save and start posting'}
+      </button>
+    </div>
+  </form>
+</Admin>
+
+<script>
+  import '../scripts/queue.ts';
+</script>

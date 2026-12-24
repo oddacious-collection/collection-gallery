@@ -1,6 +1,6 @@
 ---
 /**
- * After Publish, Make private or Back to draft in the editor, the editor
+ * After Publish, Approve, Make private or Back to draft in the editor, the editor
  * returns to the page the owner came from with `?changed=<id>` (Train 12,
  * returnAfterChange). This confirms what happened, from the item's status as
  * it is now (changedNote), with a link to the public page when it is public.
@@ -19,6 +19,11 @@ const note = await changedNote(env.DB, Astro.url.searchParams.get('changed'), en
       </>
     ) : note.status === 'private' ? (
       <>“{note.title}” is private: only you can see it.</>
+    ) : note.queuePlace !== null ? (
+      <>
+        “{note.title}” is approved: number {note.queuePlace} in the{' '}
+        <a href="/queue">posting queue</a>. Only you can see it until it's posted.
+      </>
     ) : (
       <>“{note.title}” is a draft: only you can see it.</>
     )}

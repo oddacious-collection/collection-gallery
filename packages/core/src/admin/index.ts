@@ -60,6 +60,7 @@ export * from './media.ts';
 export * from './captions.ts';
 export * from './import.ts';
 export * from './review.ts';
+export * from './post-queue.ts';
 export * from './sheet.ts';
 export * from './archive.ts';
 export * from './records.ts';

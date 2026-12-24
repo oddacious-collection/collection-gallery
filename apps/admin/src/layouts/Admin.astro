@@ -23,6 +23,7 @@ const nav = [
     label: inbox > 0 ? `Inbox (${inbox})` : 'Inbox',
     current: path === '/inbox',
   },
+  { href: '/queue', label: 'Queue', current: path === '/queue' },
   { href: '/categories', label: 'Categories', current: path === '/categories' },
   { href: '/fields', label: 'Fields', current: path.startsWith('/fields') },
   { href: '/tags', label: 'Tags', current: path === '/tags' },

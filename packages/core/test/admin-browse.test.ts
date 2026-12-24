@@ -33,6 +33,7 @@ import {
   searchAdminItems,
   type AdminListQuery,
 } from '../src/admin/item-list.ts';
+import { approveOne } from '../src/admin/post-queue.ts';
 import {
   createItem,
   restoreItem,
@@ -555,12 +556,21 @@ describe('the confirmation after a status change (Train 12)', () => {
       title: item.title,
       status: 'draft',
       url: null,
+      queuePlace: null,
+    });
+    // Approved for the posting queue (D-222): still a draft, with its place.
+    await approveOne(env.DB, item.id, ACTOR);
+    expect(await changedNote(env.DB, item.id, ORIGIN)).toMatchObject({
+      status: 'draft',
+      url: null,
+      queuePlace: 1,
     });
     const published = await setItemStatus(env.DB, item.id, 'public', ACTOR);
     expect(await changedNote(env.DB, item.id, ORIGIN)).toEqual({
       title: item.title,
       status: 'public',
       url: `${ORIGIN}/item/${published.slug}`,
+      queuePlace: null,
     });
     await setItemStatus(env.DB, item.id, 'private', ACTOR);
     expect((await changedNote(env.DB, item.id, ORIGIN))?.status).toBe('private');

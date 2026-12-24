@@ -2,6 +2,8 @@
 
 **Dashboard** in the menu shows your collection in numbers, and how visitors use the site. Nothing on it is ever shown to visitors.
 
+A note at the top tells you when the [posting queue](posting-queue.md) is running low, isn't running, or had to leave an item out.
+
 ## The collection now
 
 - **Items**: everything you own that isn't in the trash, split into public, private and draft, plus how many are on the wishlist.
