@@ -62,6 +62,7 @@ You asked for writeups approved in batches and then posted on a schedule, "like 
 - **Speed and load (D-204):** no public page or query changes. The admin's item list, editor and Dashboard each read one or two small lists more. Free.
 - **Migration 0030** adds three tables and two triggers; the old Workers don't know them, so nothing breaks while it is applied. No new dependency.
 - **Headings and the site name in Literata** (#195, D-223) instead of Fraunces, whose J, j and f end in a hook that curls back on itself. Same set-up, about 20 KB instead of 18.
+- **Phones: the count above a list has more room** beside a short Filter button (#195). With two-digit counts ("13 items, including subcategories") it broke onto three lines at 360 and 375 px, already with the old font.
 - **Left out on purpose:** an MCP or AI connection (step 2, not approved), posting to Instagram, and dragging to reorder.
 
 ## Train 18: search engines (in production 2026-12-24 UTC: train-final run 51483317667, main 3224b7c; #191, #193; D-218 to D-221)
