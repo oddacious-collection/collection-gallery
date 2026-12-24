@@ -93,7 +93,18 @@ const clear = (() => {
 })();
 ---
 
-<details class:list={['filter-panel', { 'has-quick': quick, 'is-on': active }]} open={active}>
+<details
+  class:list={[
+    'filter-panel',
+    {
+      'has-quick': quick,
+      'is-on': active,
+      // A short button ("Feed · Filter", no dot) leaves the count more room on phones.
+      'is-short': view && view !== 'masonry' && !active,
+    },
+  ]}
+  open={active}
+>
   <summary>
     <span class="fp-wide">Filter and sort</span>
     {quick && (
