@@ -1990,6 +1990,12 @@ body.bare :focus-visible {
     line-height: 1.3;
   }
 
+  /* 11.75rem fits "Masonry · Filter" with its dot. The short buttons need
+     less, and "90 items, including subcategories" then fits on two lines. */
+  .list-head:has(> .filter-panel.is-short) .list-count {
+    padding-right: 10rem;
+  }
+
   .list-head > .filter-panel.has-quick {
     grid-row: 1;
     grid-column: 1;
@@ -2092,7 +2098,8 @@ body.bare :focus-visible {
 /* Very narrow (320 px, or a phone zoomed in): the button gets its own row
    under the count, and the view switch inside stays on one line. */
 @media (max-width: 21.99rem) {
-  .list-head .list-count {
+  .list-head .list-count,
+  .list-head:has(> .filter-panel.is-short) .list-count {
     padding-right: 0;
   }
 

@@ -109,6 +109,20 @@ for (const size of [
       await expect(page.getByRole('button', { name: 'Show', exact: true })).toBeVisible();
     });
 
+    test('a two-digit count still fits on two lines beside the button', async ({ page }) => {
+      await page.goto(`${PUBLIC}/category/meteorites`);
+      await page.evaluate(() => document.fonts.ready);
+      const lines = await page.locator('.list-count').evaluate((h) => {
+        h.textContent = '90 items, including subcategories';
+        const r = document.createRange();
+        r.selectNodeContents(h);
+        return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size;
+      });
+      expect(lines).toBeLessThanOrEqual(2);
+      const count = await box(page.locator('.list-count'));
+      expect(Math.abs((await box(button(page))).y - count.y)).toBeLessThan(2);
+    });
+
     test('the keyboard opens it and reaches the view switch', async ({ page, browserName }) => {
       await page.goto(`${PUBLIC}/category/meteorites`);
       const summary = button(page);
